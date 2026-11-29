@@ -157,7 +157,7 @@ document.getElementById('btn-fetch-cover').onclick = async () => {
   const j = await r.json();
   if (j.ok) {
     document.querySelector('.cover-big').src = `{{ url_for('cover', game_id=g.id) }}?t=${Date.now()}`;
-    msg.textContent = '✓ 已存入游戏目录 [DLFetch]/';
+    msg.textContent = '✓ 封面已存入工具目录 covers/';
   } else {
     msg.textContent = '✗ ' + (j.message || '失败');
   }

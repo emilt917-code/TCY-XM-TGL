@@ -25,6 +25,10 @@
   <div class="opsgroup">
     <div class="opsgroup-title">🌐 批量抓取 DLsite 元数据</div>
     <div class="opsrow">
+      <label class="fenable" title="勾选后忽略缓存并覆盖已有元数据（新版格式全量刷新，含 DLsite 评分）">
+        <input type="checkbox" id="batch-force">强制重抓
+      </label>
+      <button id="btn-clear-cache" title="清空 DLsite 缓存/元数据/游戏目录内 [DLFetch] 工具产物（配合批量全量重抓）">🧹 清空抓取缓存</button>
       <button id="btn-batch" title="批量抓取所有未抓取游戏的 DLsite 元数据（限速 3 秒/请求 + 抖动）">▶ 开始批量抓取</button>
       <button id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled>⏹ 停止</button>
       <span id="ops-status" class="mono">空闲</span>
@@ -73,9 +77,16 @@ async function pollOps() {
   document.getElementById('btn-batch-stop').disabled = !j.running;
 }
 document.getElementById('btn-batch')?.addEventListener('click', async () => {
-  const j = await (await fetch('/api/batch_fetch/start', {method: 'POST'})).json();
+  const force = document.getElementById('batch-force')?.checked ? 'force=1' : '';
+  const j = await (await fetch('/api/batch_fetch/start', {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: force})).json();
   setOps(j.ok ? '已启动…' : '❌ ' + (j.message || ''));
   pollOps();
+});
+document.getElementById('btn-clear-cache')?.addEventListener('click', async () => {
+  if (!confirm('将清空 DLsite 缓存/元数据，并删除游戏目录内 [DLFetch] 工具产物（封面图文件），继续？')) return;
+  const j = await (await fetch('/api/clear_fetch_cache', {method: 'POST'})).json();
+  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
 });
 document.getElementById('btn-batch-stop')?.addEventListener('click', async () => {
   await fetch('/api/batch_fetch/stop', {method: 'POST'});

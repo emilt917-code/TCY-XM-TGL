@@ -256,6 +256,34 @@ def c9_anchors() -> str:
     return f"{len(_BEHAVIOR_ANCHORS)} 条行为锚点全在"
 
 
+# C10 路由对账锁：模板 JS 调用的每个 API 路径必须有对应路由（分段手术丢路由事故）
+def c10_routes() -> str:
+    import re as _re
+    app_src = (ROOT / "tgl" / "web" / "app.py").read_text(encoding="utf-8")
+    routes = _re.findall(r'@app\.route\("([^"]+)"', app_src)
+    missing = set()
+    for tf in (ROOT / "tgl" / "web" / "templates").glob("*.html"):
+        tpl = tf.read_text(encoding="utf-8")
+        for m in _re.finditer(r"fetch\((['\"`])(/[^'\"`?\$]+)", tpl):
+            path = m.group(2)
+            if path.endswith("/"):
+                path += "1"   # 模板字符串 ${gid} 的动态段占位（/api/cover/ → /api/cover/1）
+            hit = False
+            for p in routes:
+                rp_segs = p.strip("/").split("/")
+                px_segs = path.strip("/").split("/")
+                if len(rp_segs) == len(px_segs) and all(
+                        a == b or (a.startswith("<") and a.endswith(">") and b)
+                        for a, b in zip(rp_segs, px_segs)):
+                    hit = True
+                    break
+            if not hit:
+                missing.add(f"{tf.name}:{path}")
+    if missing:
+        raise AssertionError("UI 调用但无路由: " + ", ".join(sorted(missing)))
+    return f"{len(routes)} 条路由与模板调用全部对齐"
+
+
 def main() -> int:
     print("=" * 56)
     print("TGL 功能完整性校验")
@@ -269,6 +297,7 @@ def main() -> int:
     check("C7 pyflakes 静态名检查（幽灵变量名锁）", c7_pyflakes)
     check("C8 跨模块 import AST 校验（幽灵 import 锁）", c8_imports)
     check("C9 行为特征锚点（调用链断裂锁）", c9_anchors)
+    check("C10 路由对账锁（分段手术丢路由事故）", c10_routes)
     print("=" * 56)
     failed = [r for r in RESULTS if not r[1]]
     print(f"结果: {len(RESULTS) - len(failed)}/{len(RESULTS)} 通过")

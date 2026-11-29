@@ -15,7 +15,7 @@ if not exist .venv (
 )
 .venv\Scripts\python -m pip install -i https://mirrors.aliyun.com/pypi/simple/ -r requirements.txt
 taskkill /f /im TGL.exe >nul 2>nul
-.venv\Scripts\python -m PyInstaller --onefile --windowed --name TGL --add-data "tgl\web\templates;tgl\web\templates" --add-data "tgl\web\static;tgl\web\static" run.py
+.venv\Scripts\python -m PyInstaller --onefile --windowed --name TGL --add-data "tgl\web\templates;tgl\web\templates" --add-data "tgl\web\static;tgl\web\static" --add-data "CHANGELOG.md;." run.py
 if errorlevel 1 (
     echo.
     echo [ERROR] PyInstaller failed.

@@ -400,7 +400,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/cover_from_dlsite/<int:game_id>", methods=["POST"])
     def api_cover_from_dlsite(game_id: int):
-        """DLsite 官方封面下载，落盘到游戏目录 [DLFetch]/（TCY 指定）。"""
+        """DLsite 官方封面下载，统一落盘到工具目录 covers/（TCY 2026-11-30 定）。"""
         g = db.get_game(game_id)
         if not g:
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
@@ -419,9 +419,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             cookie=settings.get("dlsite_cookie") or "",
             proxy=settings.get("proxy") or "")
         code = (g.get("codes") or {}).get("dlsite", [""])[0] or "cover"
-        fetch_dir = os.path.join(g["path"], "[DLFetch]")
-        os.makedirs(fetch_dir, exist_ok=True)
-        save_path = os.path.join(fetch_dir, f"cover_{code}.jpg")
+        cover_dir = data_file("covers")     # 统一存工具目录（TCY 2026-11-30 定：游戏目录不存工具产物）
+        os.makedirs(cover_dir, exist_ok=True)
+        save_path = os.path.join(cover_dir, f"{code}.jpg")
         if dlsite_mod.DLsiteFetcher.download_cover(fetcher, url, save_path):
             db.set_cover(game_id, save_path)
             oplog.log("COVER-DL", f"封面已存游戏目录 [{code}]：{save_path}")
@@ -473,51 +473,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
         db.set_tags(game_id, result["tags_new"])          # B5: 标签落库
         db.set_dlsite_meta(game_id, merged)
-        # 信息文件同步落盘到游戏目录 [DLFetch]/（TCY 指定：封面、信息文件存游戏目录）
-        try:
-            fetch_dir = os.path.join(g["path"], "[DLFetch]")
-            os.makedirs(fetch_dir, exist_ok=True)
-            code0 = codes[0] or "meta"
-            with open(os.path.join(fetch_dir, f"{code0}_dlsite.json"),
-                      "w", encoding="utf-8") as f:
-                json.dump(merged, f, ensure_ascii=False, indent=2)
-        except OSError:
-            pass
+        oplog.log("DLSITE-FETCH-SAVE", "元数据汇总至 dlsite_cache.json（统一文件，不再写游戏目录）")
         oplog.log("DLSITE-FETCH", f"抓取成功 [{codes[0]}] 新标签: {result['tags_added'] or '无'}")
         return jsonify({"ok": True, "meta": merged,
                         "tags_added": result["tags_added"]})
-
-    @app.route("/logs")
-    def logs_page():
-        """全局操作日志页（TCY 要求可复盘，样式对齐 TVD 流水线）。"""
-        from tgl.core.batch_fetch import batch_log_tail
-        src = request.args.get("src", "ops")
-        if src == "batch":
-            lines = batch_log_tail(data_file, 300)
-        else:
-            lines = oplog.tail(300)
-        return render_template("logs.html", lines=lines, src=src,
-                               version=tgl.VERSION, author=tgl.AUTHOR)
-
-    @app.route("/version")
-    def version_page():
-        """版本页：工具简介 + 更新日志（CHANGELOG.md，样式对齐 TVD）。"""
-        import re as _re
-        changelog_path = os.path.join(os.path.dirname(os.path.dirname(
-            os.path.dirname(os.path.abspath(__file__)))), "CHANGELOG.md")
-        entries = []
-        try:
-            text = open(changelog_path, encoding="utf-8").read()
-            blocks = _re.split(r"\n## ", text)[1:]
-            for b in blocks:
-                lines = b.strip().splitlines()
-                header = lines[0].strip()
-                body = [l.lstrip("- ") for l in lines[1:] if l.strip().startswith("-")]
-                entries.append({"version": header, "items": body})
-        except OSError:
-            entries = []
-        return render_template("version.html", entries=entries,
-                               version=tgl.VERSION, author=tgl.AUTHOR)
 
     def _get_batch_runner():
         nonlocal _batch_runner
@@ -547,15 +506,15 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.route("/api/batch_fetch/start", methods=["POST"])
     def api_batch_start():
         runner = _get_batch_runner()
-        started = runner.start(include_fetched=bool(request.form.get("all")))
+        started = runner.start(include_fetched=bool(request.form.get("all")),
+                               force=bool(request.form.get("force")))
         if not started:
             return jsonify({"ok": False, "message": "批量抓取已在进行"}), 400
         return jsonify({"ok": True})
 
     @app.route("/api/batch_fetch/stop", methods=["POST"])
     def api_batch_stop():
-        runner = _get_batch_runner()
-        runner.stop()
+        _get_batch_runner().stop()
         return jsonify({"ok": True})
 
     @app.route("/api/batch_fetch/status")
@@ -596,19 +555,52 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         oplog.log("RATING-EXPORT", f"导出 {n} 条 → {path}")
         return jsonify({"ok": True, "message": f"已导出 {n} 条评分 → {path}"})
 
+    @app.route("/api/import_ratings", methods=["POST"])
+    def api_import_ratings():
+        """评分导入：按番号匹配更新评分（工具目录的导出文件，方便迁移/回填）。"""
+        import csv as _csv
+        path = data_file(_RATING_CSV)
+        if not os.path.isfile(path):
+            return jsonify({"ok": False,
+                            "message": "工具目录没有 TGL评分导出.csv，请先导出"}), 400
+        rating_by_code = {}
+        bad = 0
+        with open(path, encoding="utf-8-sig") as f:
+            for row in _csv.DictReader(f):
+                code = (row.get("番号") or "").strip()
+                rating_raw = row.get("个人评分") if "个人评分" in row else row.get("评分")
+                try:
+                    rating = int(rating_raw or 0)
+                except ValueError:
+                    bad += 1
+                    continue
+                if code and 0 < rating <= 5:
+                    rating_by_code[code] = rating
+        updated = 0
+        for g in db.list_games():
+            for code in (g.get("codes") or {}).get("dlsite", []):
+                if code in rating_by_code:
+                    db.set_rating(g["id"], rating_by_code[code])
+                    updated += 1
+                    break
+        oplog.log("RATING-IMPORT", f"导入更新 {updated} 条（文件 {len(rating_by_code)} 条有效）")
+        return jsonify({"ok": True,
+                        "message": f"导入完成：更新 {updated} 条评分（文件有效 {len(rating_by_code)} 条）"})
+
     _FULL_EXPORT = "TGL全量导出.json"
 
     @app.route("/api/export_full", methods=["POST"])
     def api_export_full():
-        """全量个人数据导出 JSON：评分/备注/标签/标题/封面/启动配置/元数据。"""
+        """全量个人数据导出 JSON：评分/备注/标签/标题/封面/启动配置/元数据 + 全局设置。
+
+        cookie/proxy 为敏感凭据：默认不导出，勾选「包含凭据」才写入（TCY 2026-11-29 定）。
+        """
         import json as _json
-        path = data_file(_FULL_EXPORT)
-        # cookie/proxy 为敏感凭据：默认不导出，勾选「包含凭据」才写入（TCY 2026-11-29 定）
         cred_keys = ("dlsite_cookie", "proxy") if \
             request.form.get("include_credentials") else ()
+        path = data_file(_FULL_EXPORT)
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                   "has_credentials": bool(cred_keys),
-                   "games": [],
+                   "has_credentials": bool(cred_keys), "games": [],
                    "settings": {k: settings.get(k) for k in
                                 ("scan_root", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts") + cred_keys
@@ -624,8 +616,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 "exe_override": g.get("exe_override") or "",
                 "root_override": g.get("root_override") or "",
                 "dlsite_meta": json.loads(g.get("dlsite_meta") or "{}")
-                if g.get("dlsite_meta") else {},
-            })
+                if g.get("dlsite_meta") else {}})
         with open(path, "w", encoding="utf-8") as f:
             _json.dump(payload, f, ensure_ascii=False, indent=1)
         oplog.log("FULL-EXPORT", f"导出 {len(payload['games'])} 款 → {path}")
@@ -634,14 +625,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/import_full", methods=["POST"])
     def api_import_full():
-        """全量导入：按 path 匹配回填个人数据（不覆盖扫描字段，只填人工数据）。"""
+        """全量导入：按 path 匹配回填个人数据（不覆盖扫描字段，只填人工数据）+ 全局设置。"""
         import json as _json
         path = data_file(_FULL_EXPORT)
         if not os.path.isfile(path):
-            return jsonify({"ok": False, "message": "工具目录没有 TGL全量导出.json，请先导出"}), 400
+            return jsonify({"ok": False,
+                            "message": "工具目录没有 TGL全量导出.json，请先导出"}), 400
         with open(path, encoding="utf-8") as f:
             payload = _json.load(f)
-        # 全局设置回填（TCY：所有个人配置不分散；cookie/proxy 为敏感字段仅存本地文件）
         st = payload.get("settings") or {}
         if st:
             settings.update(**{k: v for k, v in st.items()
@@ -685,37 +676,58 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             msg += f"（{len(missing)} 款在本库未找到，多为不同机器的库）"
         return jsonify({"ok": True, "message": msg})
 
-    @app.route("/api/import_ratings", methods=["POST"])
-    def api_import_ratings():
-        """评分导入：按番号匹配更新评分（工具目录的导出文件，方便迁移/回填）。"""
-        import csv as _csv
-        path = data_file(_RATING_CSV)
-        if not os.path.isfile(path):
-            return jsonify({"ok": False,
-                            "message": "工具目录没有 TGL评分导出.csv，请先导出"}), 400
-        rating_by_code = {}
-        bad = 0
-        with open(path, encoding="utf-8-sig") as f:
-            for row in _csv.DictReader(f):
-                code = (row.get("番号") or "").strip()
-                rating_raw = row.get("个人评分") if "个人评分" in row else row.get("评分")
-                try:
-                    rating = int(rating_raw or 0)
-                except ValueError:
-                    bad += 1
-                    continue
-                if code and 0 < rating <= 5:
-                    rating_by_code[code] = rating
-        updated = 0
+    @app.route("/api/clear_fetch_cache", methods=["POST"])
+    def api_clear_fetch_cache():
+        """维护：清空 DLsite 缓存与已存元数据，下次批量抓取按新版格式全量重抓（含评分）。"""
+        import shutil as _sh
+        cache = data_file("dlsite_cache.json")
+        removed = os.path.isfile(cache)
+        if removed:
+            os.remove(cache)
+        n = 0
+        dfetch_cleaned = 0
         for g in db.list_games():
-            for code in (g.get("codes") or {}).get("dlsite", []):
-                if code in rating_by_code:
-                    db.set_rating(g["id"], rating_by_code[code])
-                    updated += 1
-                    break
-        oplog.log("RATING-IMPORT", f"导入更新 {updated} 条（文件 {len(rating_by_code)} 条有效）")
+            if g.get("dlsite_meta"):
+                db._set(g["id"], dlsite_meta="")
+                n += 1
+            df = os.path.join(g["path"], "[DLFetch]")
+            if os.path.isdir(df):
+                for fn in os.listdir(df):
+                    if fn.startswith("cover_") or fn.endswith("_dlsite.json"):
+                        try:
+                            os.remove(os.path.join(df, fn))
+                        except OSError:
+                            pass
+                if not os.listdir(df):
+                    _sh.rmtree(df, ignore_errors=True)
+                    dfetch_cleaned += 1
+            if (g.get("cover_path") or "").startswith(os.path.join(g["path"], "[DLFetch]")):
+                db._set(g["id"], cover_path="")
+        oplog.log("CACHE-CLEAR", f"缓存删除={removed}，清空 {n} 款元数据，清理 [DLFetch] {dfetch_cleaned} 个")
         return jsonify({"ok": True,
-                        "message": f"导入完成：更新 {updated} 条评分（文件有效 {len(rating_by_code)} 条）"})
+                        "message": f"已清空缓存与 {n} 款元数据，清理 [DLFetch] {dfetch_cleaned} 个——点「开始批量抓取」即按新版格式全量重抓（含 DLsite 评分）"})
+
+    _batch_runner: BatchFetchRunner | None = None
+
+    @app.route("/logs")
+    def logs_page():
+        """全局操作日志页（TCY 要求可复盘，样式对齐 TVD 流水线）。"""
+        from tgl.core.batch_fetch import batch_log_tail
+        src = request.args.get("src", "ops")
+        if src == "batch":
+            lines = batch_log_tail(data_file, 300)
+        else:
+            lines = oplog.tail(300)
+        return render_template("logs.html", lines=lines, src=src,
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/version")
+    def version_page():
+        """版本页：工具简介 + tag 信息动态读取（TVD 同款：git 优先/CHANGELOG 兜底）。"""
+        from tgl.core.version_info import get_version_info
+        entries = get_version_info()
+        return render_template("version.html", entries=entries,
+                               version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/api/logs")
     def api_logs():

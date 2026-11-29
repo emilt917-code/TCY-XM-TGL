@@ -3,31 +3,43 @@
 {% block content %}
 <div class="glass page-card">
   <h2 class="sec">🎮 TGL — TCY's Game Library</h2>
-  <p class="intro"><strong>TGL（TCY's Game Library）</strong> 是一款本地游戏库管理工具：自动扫描游戏目录并解析番号 → 封面墙浏览 → 多条件筛选与搜索 → 评分/标签/备注 → DLsite 元数据抓取（标题/社团/标签）→ direct / MTool 双模式启动 → 启动诊断 → 全局操作日志。所有数据存本地数据库，不出网。
-  本页展示版本发布历史，版本号遵循 stable-v主.次.功能.修订 四段制。当前版本 v{{ version }} · 作者 {{ author }} · <a href="https://github.com/emilt917-code/TCY-XM-TGL" target="_blank" class="link">GitHub 仓库</a></p>
+  <p class="intro"><strong>TGL（TCY's Game Library）</strong> 是一款本地游戏库管理工具：自动扫描游戏目录并解析番号 → 封面墙浏览 → 多条件筛选与搜索 → 评分/标签/备注 → DLsite 元数据抓取 → direct / MTool 双模式启动 → 启动诊断 → 全局操作日志。所有数据存本地数据库，不出网。
+  本页版本信息从 git 标签动态读取（与 TVD 流水线看板同款逻辑），版本号遵循 stable-v主.次.功能.修订 四段制。当前版本 v{{ version }} · 作者 {{ author }} · <a href="https://github.com/emilt917-code/TCY-XM-TGL" target="_blank" class="link">GitHub 仓库</a></p>
 </div>
 
 <div class="glass page-card">
   <h2 class="sec">版本信息</h2>
   <div id="versionsList">
-  {% for e in entries %}
-  <div class="version-card">
+  {% for v in entries %}
+  <div class="version-card{% if v.unpublished %} unpublished{% endif %}">
     <div class="version-header" onclick="toggleVersion({{ loop.index }})">
       <div class="version-row">
-        <span class="version-tag">{{ e.version.split(' — ')[0] }}</span>
-        <span class="version-date">{{ e.version.split(' — ')[1] if ' — ' in e.version else '' }}</span>
-        <span class="version-badge">{{ e['items'] | length }} 条</span>
+        <span class="version-tag {% if v.unpublished %}unpub{% endif %}">{{ v.tag }}</span>
+        <span class="version-date">{{ v.date }}</span>
+        {% if v.summary %}<span class="version-summary">{{ v.summary }}</span>{% endif %}
+        <span class="version-badge">{% if v.unpublished %}{{ v.count }} commits{% else %}{{ v.count }} 条{% endif %}</span>
         <span class="version-arrow" id="arrow-{{ loop.index }}">▸</span>
       </div>
     </div>
     <div class="version-detail" id="commits-{{ loop.index }}" style="display:{% if loop.first %}block{% else %}none{% endif %};">
-      {% for item in e['items'] %}
-      <div class="version-item">{{ item }}</div>
+      {% for sec in v.sections %}
+      <div class="vsec">
+        <div class="vsec-title {{ 'vsec-feat' if '新功能' in sec.title else ('vsec-fix' if '修复' in sec.title else '') }}">{{ sec.title }}</div>
+        {% for item in sec.points %}
+        <div class="version-item">{{ item }}</div>
+        {% endfor %}
+      </div>
       {% endfor %}
+      {% if v.commits %}
+      <div class="vsec-title commits-title">代码变更（{{ v.commits | length }} commits）</div>
+      {% for c in v.commits %}
+      <div class="commit-row"><span class="commit-hash">{{ c[:7] }}</span><span class="commit-msg">{{ c[8:] }}</span></div>
+      {% endfor %}
+      {% endif %}
     </div>
   </div>
   {% endfor %}
-  {% if not entries %}<p class="muted">CHANGELOG.md 缺失或为空</p>{% endif %}
+  {% if not entries %}<p class="muted">暂无版本信息（CHANGELOG 缺失且非 git 环境）</p>{% endif %}
   </div>
 </div>
 

@@ -54,21 +54,23 @@ class BatchFetchRunner:
         except OSError:
             pass
 
-    def start(self, include_fetched: bool = False) -> bool:
-        """include_fetched=False 时只抓没有元数据的游戏（默认断点续传语义）。"""
+    def start(self, include_fetched: bool = False,
+              force: bool = False) -> bool:
+        """include_fetched=False 只抓没有元数据的游戏（断点续传语义）；
+        force=True 忽略缓存并覆盖旧元数据（新版格式全量刷新，含评分）。"""
         if self.running:
             return False
         self.cancel = False
         self.running = True
         self.thread = threading.Thread(target=self._run,
-                                       args=(include_fetched,), daemon=True)
+                                       args=(include_fetched, force), daemon=True)
         self.thread.start()
         return True
 
     def stop(self):
         self.cancel = True
 
-    def _run(self, include_fetched: bool):
+    def _run(self, include_fetched: bool, force: bool = False):
         from .dlsite import fetch_with_cache, merge_meta
 
         self.running = True
@@ -92,7 +94,7 @@ class BatchFetchRunner:
                 codes = g["codes"]["dlsite"]
                 meta = None
                 for code in codes[:2]:
-                    meta = fetch_with_cache(fetcher, code, cache_path)
+                    meta = fetch_with_cache(fetcher, code, cache_path, force=force)
                     if meta:
                         break
                     time.sleep(0.2)
