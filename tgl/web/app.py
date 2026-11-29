@@ -29,6 +29,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     db = GameDB(db_path)
     settings = Settings(settings_path)
     _scan_runner = ScanRunner(db, settings)
+    from tgl.core.batch_fetch import BatchFetchRunner  # 批量抓取线程（懒初始化）
+    _batch_runner: BatchFetchRunner | None = None
     app.config["DB"] = db
     app.config["SETTINGS"] = settings
     app.config["SCAN_RUNNER"] = _scan_runner
@@ -476,6 +478,62 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             entries = []
         return render_template("version.html", entries=entries,
                                version=tgl.VERSION, author=tgl.AUTHOR)
+
+    def _get_batch_runner():
+        nonlocal _batch_runner
+        if _batch_runner is None:
+            _batch_runner = BatchFetchRunner(
+                db, settings,
+                lambda: dlsite_mod.DLsiteFetcher(
+                    cookie=settings.get("dlsite_cookie") or "",
+                    proxy=settings.get("proxy") or ""),
+                data_file)
+        return _batch_runner
+
+    @app.route("/api/batch_fetch/start", methods=["POST"])
+    def api_batch_start():
+        runner = _get_batch_runner()
+        started = runner.start(include_fetched=bool(request.form.get("all")))
+        if not started:
+            return jsonify({"ok": False, "message": "批量抓取已在进行"}), 400
+        return jsonify({"ok": True})
+
+    @app.route("/api/batch_fetch/stop", methods=["POST"])
+    def api_batch_stop():
+        runner = _get_batch_runner()
+        runner.stop()
+        return jsonify({"ok": True})
+
+    @app.route("/api/batch_fetch/events")
+    def api_batch_events():
+        runner = _get_batch_runner()
+        evs = runner.drain()
+        evs.append({"type": "idle" if not runner.running else "running"})
+        return Response("\n".join(json.dumps(e, ensure_ascii=False) for e in evs),
+                        mimetype="text/event-stream")
+
+    @app.route("/api/export_ratings", methods=["POST"])
+    def api_export_ratings():
+        """评分导出 CSV（BOM 兼容 Excel），落扫描根目录第一层。"""
+        import csv as _csv
+        root = settings.get("scan_root") or ""
+        if not root or not os.path.isdir(root):
+            return jsonify({"ok": False, "message": "未设置扫描目录或目录不存在"}), 400
+        path = os.path.join(root, "TGL评分导出.csv")
+        n = 0
+        with open(path, "w", newline="", encoding="utf-8-sig") as f:
+            w = _csv.writer(f)
+            w.writerow(["番号", "标题", "评分", "引擎", "日期", "体积GB", "路径"])
+            for g in db.list_games():
+                if g["rating"] <= 0:
+                    continue
+                w.writerow([",".join((g.get("codes") or {}).get("dlsite") or [""]),
+                            g.get("title_manual") or g.get("title") or g["folder_name"],
+                            g["rating"], g["engine"], g.get("date") or "",
+                            round(g["size_bytes"] / 1073741824, 2), g["path"]])
+                n += 1
+        oplog.log("RATING-EXPORT", f"导出 {n} 条 → {path}")
+        return jsonify({"ok": True, "message": f"已导出 {n} 条评分 → {path}"})
 
     @app.route("/api/logs")
     def api_logs():

@@ -266,3 +266,7 @@ textarea { width: 100%; max-width: 640px; }
 .chips.scrollarea { max-height: 130px; overflow-y: auto; padding: 4px 6px; background: rgba(0,0,0,0.15); border-radius: 8px; }
 .chips.scrollarea::-webkit-scrollbar { width: 8px; }
 .chips.scrollarea::-webkit-scrollbar-thumb { background: #555; border-radius: 4px; }
+
+/* ── 库操作行 / 跳转链接 ── */
+.opsrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.jump-link { font-size: 13px; margin-left: 8px; white-space: nowrap; }

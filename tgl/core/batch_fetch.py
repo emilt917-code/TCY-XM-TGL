@@ -1,0 +1,93 @@
+"""批量 DLsite 元数据抓取线程（TCY 2026-11-29 指示）：限速 + 缓存断点续传 + 可停。
+
+设计对齐 ScanRunner：events 队列供前端轮询进度；每款游戏只抓 codes[:2]；
+抓到即写 dlsite_meta + 合并标签；缓存命中/已抓过的直接跳过，中断重跑零浪费。
+限速：min_interval 3s（DLsite 元数据页安全线）+ 每请求 0~1.5s 随机抖动。
+"""
+from __future__ import annotations
+
+import queue
+import random
+import threading
+import time
+
+
+class BatchFetchRunner:
+    def __init__(self, db, settings, fetcher_factory, data_file_fn):
+        self.db = db
+        self.settings = settings
+        self.fetcher_factory = fetcher_factory      # 闭包：() -> DLsiteFetcher
+        self.data_file_fn = data_file_fn            # data_file，取缓存路径
+        self.thread: threading.Thread | None = None
+        self.events: queue.Queue = queue.Queue()
+        self.running = False
+        self.cancel = False
+
+    def start(self, include_fetched: bool = False) -> bool:
+        """include_fetched=False 时只抓没有元数据的游戏（默认断点续传语义）。"""
+        if self.running:
+            return False
+        self.cancel = False
+        self.running = True
+        self.thread = threading.Thread(target=self._run,
+                                       args=(include_fetched,), daemon=True)
+        self.thread.start()
+        return True
+
+    def stop(self):
+        self.cancel = True
+
+    def _run(self, include_fetched: bool):
+        from .dlsite import fetch_with_cache, merge_meta
+
+        self.running = True
+        try:
+            fetcher = self.fetcher_factory()
+            cache_path = self.data_file_fn("dlsite_cache.json")
+            games = [g for g in self.db.list_games() if g["codes"].get("dlsite")]
+            if not include_fetched:
+                games = [g for g in games if not g.get("dlsite_meta")]
+            total = len(games)
+            self.events.put({"type": "start", "total": total})
+            ok = skipped = failed = 0
+            for idx, g in enumerate(games, 1):
+                if self.cancel:
+                    self.events.put({"type": "cancelled", "done": idx - 1,
+                                     "total": total})
+                    return
+                codes = g["codes"]["dlsite"]
+                meta = None
+                for code in codes[:2]:
+                    meta = fetch_with_cache(fetcher, code, cache_path)
+                    if meta:
+                        break
+                    time.sleep(0.2)
+                if meta:
+                    result = merge_meta(g.get("tags") or [], meta)
+                    self.db.set_tags(g["id"], result["tags_new"])
+                    self.db.set_dlsite_meta(g["id"], meta)
+                    ok += 1
+                    cur = f"✓ {codes[0]} {meta.get('circle') or meta.get('title', '')[:20]}"
+                else:
+                    failed += 1
+                    cur = f"✗ {codes[0]} 抓取失败"
+                skipped += 1 if not meta else 0
+                self.events.put({"type": "progress", "done": idx, "total": total,
+                                 "current": cur, "ok": ok, "failed": failed})
+                # 抖动：DLsite 元数据页安全线 3s + 0~1.5s 随机
+                time.sleep(random.uniform(0, 1.5))
+            self.events.put({"type": "done", "done": total, "ok": ok,
+                             "failed": failed})
+        except Exception as e:  # 线程级兜底
+            self.events.put({"type": "error", "message": str(e)})
+        finally:
+            self.running = False
+
+    def drain(self) -> list[dict]:
+        out = []
+        while not self.events.empty():
+            try:
+                out.append(self.events.get_nowait())
+            except queue.Empty:
+                break
+        return out

@@ -15,6 +15,17 @@
 
 {%- set eng_icon = {'RPGMaker MZ': '🎲', 'RPGMaker MV': '🎲', 'RPGMaker MV/MZ': '🎲', 'RPGMaker VX Ace': '🎲', 'RPGMaker VX/XP': '🎲', 'RPGMaker 2000/2003': '🎲', 'RPGMaker': '🎲', 'Unity': '🎯', 'Wolf RPG': '🐺', 'KiriKiri': '📦', 'Godot': '🤖', 'Unreal': '🏗️', 'SRPG Studio': '⚔️', '网页/HTML': '🌐'} %}
 <div class="glass page-card">
+  <h2 class="sec">🛠 库操作</h2>
+  <div class="opsrow">
+    <button id="btn-batch" title="批量抓取所有未抓取游戏的 DLsite 元数据（限速 3 秒/请求）">🌐 批量抓取 DLsite 信息</button>
+    <button id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled>⏹ 停止</button>
+    <button id="btn-export" title="导出全部评分 CSV 到扫描根目录第一层">📤 导出评分 CSV</button>
+    <span id="ops-status" class="mono"></span>
+  </div>
+  <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
+</div>
+
+<div class="glass page-card">
   <h2 class="sec">📈 分布明细</h2>
 
   <details class="statsec" open>
@@ -79,6 +90,48 @@
 </div>
 
 <script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
+<script>
+// 批量抓取：轮询进度
+let opsTimer = null;
+function setOps(text) { document.getElementById('ops-status').textContent = text; }
+document.getElementById('btn-batch')?.addEventListener('click', async () => {
+  const j = await (await fetch('/api/batch_fetch/start', {method: 'POST'})).json();
+  if (!j.ok) { setOps('❌ ' + (j.message || '已在进行')); return; }
+  setOps('批量抓取中…');
+  document.getElementById('btn-batch').disabled = true;
+  document.getElementById('btn-batch-stop').disabled = false;
+  opsTimer = setInterval(pollOps, 1000);
+  pollOps();
+});
+document.getElementById('btn-batch-stop')?.addEventListener('click', async () => {
+  await fetch('/api/batch_fetch/stop', {method: 'POST'});
+  setOps('停止中…');
+});
+async function pollOps() {
+  const r = await fetch('/api/batch_fetch/events');
+  const evs = (await r.text()).split('\n').filter(Boolean).map(l => { try { return JSON.parse(l); } catch { return null; } }).filter(Boolean);
+  let done = 0, total = 0, last = '';
+  for (const ev of evs) {
+    if (ev.type === 'start') { total = ev.total; }
+    if (ev.type === 'progress') { done = ev.done; total = ev.total; last = ev.current; }
+    if (ev.type === 'done') { done = ev.done; total = ev.done; last = `完成：成功 ${ev.ok} / 失败 ${ev.failed}`; }
+    if (ev.type === 'cancelled') { last = '已停止'; }
+    if (ev.type === 'error') { last = '❌ ' + ev.message; }
+  }
+  if (total) document.getElementById('ops-fill').style.width = (done / total * 100) + '%';
+  if (last) setOps(last);
+  if (evs.some(ev => ev.type === 'idle')) {
+    clearInterval(opsTimer);
+    document.getElementById('btn-batch').disabled = false;
+    document.getElementById('btn-batch-stop').disabled = true;
+    if (last && last.startsWith('完成')) { setOps(last + '，刷新页面…'); setTimeout(() => location.reload(), 1200); }
+  }
+}
+document.getElementById('btn-export')?.addEventListener('click', async () => {
+  const j = await (await fetch('/api/export_ratings', {method: 'POST'})).json();
+  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+});
+</script>
 <script>
 const chartColors = ['#4fc3f7','#81c784','#ffb74d','#f48fb1','#ce93d8','#64b5f6','#9ece6a','#e0af68','#888','#b0bec5'];
 new Chart(document.getElementById('engineChart'), {

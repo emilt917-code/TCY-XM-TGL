@@ -19,7 +19,8 @@
     <h1>{{ g.title_manual or g.title or g.folder_name }}</h1>
     <table class="info">
       {% if circle %}<tr><th>作者/社团</th><td>{{ circle }} <span class="src-badge">{{ circle_src }}</span></td></tr>{% endif %}
-      <tr><th>番号</th><td>{{ g.codes.dlsite | join(', ') or g.codes.steam | join(', ') or g.codes.pro | join(', ') or '—' }}</td></tr>
+      <tr><th>番号</th><td>{{ g.codes.dlsite | join(', ') or g.codes.steam | join(', ') or g.codes.pro | join(', ') or '—' }}
+        {% if g.codes.dlsite %}<a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="在 DLsite 打开该作品页">🔗 点我跳转</a>{% endif %}</td></tr>
       <tr><th>下载日期</th><td>{{ g.date or '—' }}</td></tr>
       <tr><th>引擎</th><td>{{ g.engine }}</td></tr>
       <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
@@ -169,9 +170,10 @@ document.getElementById('btn-fetch').onclick = async () => {
   const r = await fetch(`/api/fetch/${gid}`, {method: 'POST'});
   const j = await r.json();
   if (j.ok) {
-    msg.textContent = '✓ 抓到: ' + (j.meta.title || '') + ' / ' + (j.meta.circle || '');
+    msg.textContent = '✓ 抓到: ' + (j.meta.title || '') + ' / ' + (j.meta.circle || '') + '，刷新页面…';
     if (j.tags_added.length) msg.textContent += ' | 新标签: ' + j.tags_added.join(', ');
     document.getElementById('dlsite-meta').textContent = JSON.stringify(j.meta);
+    setTimeout(() => location.reload(), 1200);   // 刷新让标签/作者行立即生效
   } else {
     msg.textContent = '❌ ' + j.message;
   }
