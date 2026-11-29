@@ -85,6 +85,15 @@ def parse_work_page(html: str) -> dict:
         m = re.search(r'発売日[^0-9]{0,20}(20\d{2}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2})', html)
         if m:
             meta["release_date"] = m.group(1)
+    # DLsite 评分（SPA 壳页也带 schema.org 微数据）："ratingValue":"4.54" / "ratingCount":"6204"
+    m = re.search(r'"ratingValue"\s*:\s*"?([\d.]+)"?', html) or \
+        re.search(r'itemprop="ratingValue"[^>]*>\s*([\d.]+)', html)
+    if m:
+        meta["dl_rating"] = float(m.group(1))
+    m = re.search(r'"ratingCount"\s*:\s*"?([\d,]+)"?', html) or \
+        re.search(r'itemprop="ratingCount"[^>]*>\s*([\d,]+)', html)
+    if m:
+        meta["dl_rating_count"] = int(m.group(1).replace(",", ""))
     # 隐藏/受限/已下架作品：og:title 是站点默认标语或正文含"未找到"
     if "ダウンロードなら「DLsite" in meta.get("title", "") or \
             "一致する作品は見つかりませんでした" in html:

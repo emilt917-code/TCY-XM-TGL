@@ -60,6 +60,9 @@
 
     <h3>DLsite 元数据</h3>
     <button id="btn-fetch">🌐 抓取 DLsite 信息</button>
+    <label class="fenable" title="勾选后忽略本地缓存强制重抓（元数据功能升级后用，如补 DLsite 评分）">
+      <input type="checkbox" id="force-fetch">强制重抓
+    </label>
     <span id="fetch-msg" class="mono"></span>
     {% if g.dlsite_meta %}
     <details class="metadetails">
