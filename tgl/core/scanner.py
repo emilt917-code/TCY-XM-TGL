@@ -47,18 +47,27 @@ def dir_size_bytes(path: str) -> int:
     return total
 
 
+_EXE_EXCLUDE = ("unins", "setup", "crash", "redist", "dotnet", "dxsetup",
+                "vcredist", "unitycrash", "install")
+
+
+def _exe_ok(name: str) -> bool:
+    low = name.lower()
+    return low.endswith(".exe") and not any(k in low for k in _EXE_EXCLUDE)
+
+
 def _exe_candidates(path: str) -> list[str]:
-    """可执行文件候选：仅顶层（不含 uninstall/setup/crash 等）。"""
+    """可执行文件候选：顶层 + 一层子目录（排除安装类）。"""
     out: list[str] = []
     try:
-        for f in sorted(os.listdir(path)):
-            if f.lower().endswith(".exe"):
-                low = f.lower()
-                if any(k in low for k in ("unins", "setup", "crash", "redist",
-                                          "dotnet", "dxsetup", "vcredist",
-                                          "unitycrash", "install")):
-                    continue
-                out.append(f)
+        for dirpath, dirnames, filenames in os.walk(path):
+            depth = dirpath[len(path):].count(os.sep)
+            if depth >= 2:
+                dirnames[:] = []
+                continue
+            for f in sorted(filenames):
+                if _exe_ok(f):
+                    out.append(os.path.relpath(os.path.join(dirpath, f), path))
     except OSError:
         pass
     return out
@@ -92,3 +101,46 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
         )
         entries.append(entry)
     return entries
+
+
+def iter_scan(root: str, whitelist: list[str] | None = None,
+              cancel_check=None, on_progress=None):
+    """统一扫描生成器（供 Web 后台线程使用）：支持取消与进度回调。"""
+    wl_lower = {w.lower() for w in (DEFAULT_WHITELIST + (whitelist or []))}
+    try:
+        names = sorted(os.listdir(root))
+    except OSError:
+        return
+    dirs = [n for n in names if os.path.isdir(os.path.join(root, n))]
+    if on_progress:
+        on_progress(0, len(dirs), "")
+    done = 0
+    for name in dirs:
+        if cancel_check and cancel_check():
+            return
+        full = os.path.join(root, name)
+        if not os.path.isdir(full) or name.lower() in wl_lower:
+            done += 1
+            if on_progress:
+                on_progress(done, len(dirs), name)
+            continue
+        parsed = parse_name(name)
+        codes = extract_codes(name)
+        entry = ScanEntry(
+            path=full,
+            folder_name=name,
+            codes=codes,
+            primary_code=primary_code(codes),
+            date=parsed.date,
+            genre_tags=parsed.genre_tags,
+            size_mb=parsed.size_mb,
+            size_bytes=dir_size_bytes(full),
+            circle=parsed.circle,
+            title=parsed.title,
+            engine=detect_engine(full),
+            exe_candidates=_exe_candidates(full),
+        )
+        done += 1
+        if on_progress:
+            on_progress(done, len(dirs), name)
+        yield entry

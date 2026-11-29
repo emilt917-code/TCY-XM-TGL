@@ -7,19 +7,34 @@ from .settings import Settings
 
 IMAGE_EXTS = [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"]
 # 排除明显非封面的文件名
-_EXCLUDE = (" THUMBNAIL", "README", "banner_small")
+_EXCLUDE = ["thumbnail", "readme", "banner_small"]
 
 
-def list_images(game_path: str) -> list[str]:
-    """游戏目录下（含一层子目录）的图片文件，绝对路径列表。"""
+def _ok_name(f: str) -> bool:
+    low = f.lower()
+    return (os.path.splitext(low)[1] in IMAGE_EXTS
+            and not any(x in low for x in _EXCLUDE))
+
+
+def list_images(game_path: str, subdirs: bool = True) -> list[str]:
+    """游戏目录下（默认含一层子目录）的图片文件，绝对路径列表。"""
     out: list[str] = []
+    seen = set()
     try:
-        for f in sorted(os.listdir(game_path)):
-            full = os.path.join(game_path, f)
-            if os.path.isfile(full) and \
-                    os.path.splitext(f)[1].lower() in IMAGE_EXTS and \
-                    not any(x in f.upper() for x in _EXCLUDE):
-                out.append(full)
+        for dirpath, dirnames, filenames in os.walk(game_path):
+            if dirpath != game_path and not subdirs:
+                # 仅一层子目录：walk 天然一层层走，靠深度控制
+                depth = dirpath[len(game_path):].count(os.sep)
+                if depth >= 1:
+                    dirnames[:] = []
+                    continue
+            for f in sorted(filenames):
+                full = os.path.join(dirpath, f)
+                if full in seen or not os.path.isfile(full):
+                    continue
+                if _ok_name(f):
+                    out.append(full)
+                    seen.add(full)
     except OSError:
         pass
     return out

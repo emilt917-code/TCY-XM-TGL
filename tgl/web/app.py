@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
 
@@ -30,13 +31,31 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     app.config["SETTINGS"] = settings
     app.config["SCAN_RUNNER"] = _scan_runner
 
+    # ------------------------------------------------ 安全：POST 来源校验（S1 缓解）
+    @app.before_request
+    def _check_origin():
+        if request.method != "POST":
+            return None
+        origin = request.headers.get("Origin")
+        if not origin:
+            return None   # 同源表单/无 Origin 的传统提交放行
+        port = int(settings.get("port") or 8081)
+        allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}",
+                   f"http://{request.host}"}
+        if origin.rstrip("/") not in allowed:
+            return jsonify({"ok": False, "message": "来源被拒绝"}), 403
+        return None
+
     # ------------------------------------------------ 页面
     @app.route("/")
     def index():
         q = request.args.get("q", "").strip()
         sort = request.args.get("sort", "date DESC")
         tag = request.args.get("tag", "").strip()
-        games = db.list_games(order=sort)
+        try:
+            games = db.list_games(order=sort)
+        except ValueError:
+            return "非法排序参数", 400
         if q:
             ql = q.lower()
             games = [g for g in games if ql in json.dumps(
@@ -102,6 +121,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/rating/<int:game_id>", methods=["POST"])
     def api_rating(game_id: int):
+        if not db.get_game(game_id):
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
         try:
             rating = int(request.form.get("rating", 0))
             if not 0 <= rating <= 5:
@@ -113,6 +134,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/notes/<int:game_id>", methods=["POST"])
     def api_notes(game_id: int):
+        if not db.get_game(game_id):
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
         db.set_notes(game_id, request.form.get("notes", ""))
         return jsonify({"ok": True})
 
@@ -127,13 +150,57 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except launcher_mod.LaunchError as e:
             return jsonify({"ok": False, "message": str(e)}), 400
 
+    @app.route("/api/open_folder/<int:game_id>", methods=["POST"])
+    def api_open_folder(game_id: int):
+        """资源管理器打开游戏目录（仅限游戏目录本身）。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        try:
+            if sys.platform == "win32":
+                os.startfile(g["path"])  # noqa: S606 — 仅系统资源管理器
+                return jsonify({"ok": True})
+            return jsonify({"ok": False, "message": "仅 Windows 支持资源管理器打开"}), 400
+        except OSError as e:
+            return jsonify({"ok": False, "message": str(e)}), 500
+
+    @app.route("/api/cover_from_dlsite/<int:game_id>", methods=["POST"])
+    def api_cover_from_dlsite(game_id: int):
+        """抓取到的 DLsite 官方封面下载落盘（存 TGL 数据目录）。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        meta = {}
+        try:
+            meta = json.loads(g.get("dlsite_meta") or "{}")
+        except ValueError:
+            pass
+        url = meta.get("cover_url")
+        if not url:
+            return jsonify({"ok": False, "message": "先抓取 DLsite 信息"}), 400
+        fetcher = dlsite_mod.DLsiteFetcher(
+            cookie=settings.get("dlsite_cookie") or "",
+            proxy=settings.get("proxy") or "")
+        code = (g.get("codes") or {}).get("dlsite", [""])[0] or "cover"
+        cover_dir = data_file("covers")
+        os.makedirs(cover_dir, exist_ok=True)
+        save_path = os.path.join(cover_dir, f"{code}.jpg")
+        if dlsite_mod.DLsiteFetcher.download_cover(fetcher, url, save_path):
+            db.set_cover(game_id, save_path)
+            return jsonify({"ok": True, "cover": save_path})
+        return jsonify({"ok": False, "message": "封面下载失败"}), 502
+
     @app.route("/api/exe_override/<int:game_id>", methods=["POST"])
     def api_exe_override(game_id: int):
+        if not db.get_game(game_id):
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
         db.set_exe_override(game_id, request.form.get("exe", ""))
         return jsonify({"ok": True})
 
     @app.route("/api/launch_mode/<int:game_id>", methods=["POST"])
     def api_launch_mode(game_id: int):
+        if not db.get_game(game_id):
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
         mode = request.form.get("mode", "direct")
         try:
             db.set_launch_mode(game_id, mode)
@@ -163,6 +230,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not merged:
             return jsonify({"ok": False, "message": "抓取失败（留空可稍后重试）"})
         result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
+        db.set_tags(game_id, result["tags_new"])          # B5: 标签落库
         db.set_dlsite_meta(game_id, merged)
         return jsonify({"ok": True, "meta": merged,
                         "tags_added": result["tags_added"]})
@@ -187,9 +255,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         chosen = request.form.get("image", "")
         if chosen:
             real = os.path.realpath(chosen)
-            if not real.startswith(os.path.realpath(g["path"]) + os.sep) and \
-                    real != os.path.realpath(g["path"]):
+            game_real = os.path.realpath(g["path"])
+            if os.path.commonpath([real, game_real]) != game_real and \
+                    real != game_real:
                 return jsonify({"ok": False, "message": "封面必须来自游戏目录内"}), 400
+            if os.path.splitext(real)[1].lower() not in covers.IMAGE_EXTS:
+                return jsonify({"ok": False, "message": "封面必须是图片文件"}), 400
             db.set_cover(game_id, chosen)
             return jsonify({"ok": True, "cover": chosen})
         auto = covers.pick_default_cover(g["path"])
@@ -216,7 +287,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not g:
             return "", 404
         full = os.path.realpath(os.path.join(g["path"], filename))
-        if not full.startswith(os.path.realpath(g["path"]) + os.sep):
+        game_real = os.path.realpath(g["path"])
+        if os.path.commonpath([full, game_real]) != game_real:
             return "", 403
         if not os.path.isfile(full):
             return "", 404

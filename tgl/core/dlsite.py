@@ -116,16 +116,17 @@ class DLsiteFetcher:
 
 
 def merge_meta(game_tags: list[str], meta: dict | None) -> dict:
-    """合并抓取元数据：标签并入，其余返回待存字段。"""
-    out = {"tags_added": [], "meta": meta}
-    if meta and meta.get("tags"):
-        existing = {t.lower() for t in game_tags}
-        for t in meta["tags"]:
-            if t.lower() not in existing:
-                game_tags.append(t)
-                existing.add(t.lower())
-                out["tags_added"].append(t)
-    return out
+    """合并抓取元数据（纯函数）：返回新标签列表，不修改入参。"""
+    if not meta or not meta.get("tags"):
+        return {"tags_new": list(game_tags), "tags_added": [], "meta": meta}
+    existing = {t.lower() for t in game_tags}
+    added = []
+    for t in meta["tags"]:
+        if t.lower() not in existing:
+            game_tags.append(t)
+            existing.add(t.lower())
+            added.append(t)
+    return {"tags_new": list(game_tags), "tags_added": added, "meta": meta}
 
 
 def load_cache(cache_path: str) -> dict:
@@ -148,6 +149,7 @@ def fetch_with_cache(fetcher: DLsiteFetcher, code: str, cache_path: str,
     if not force and code in cache:
         return cache[code]
     meta = fetcher.fetch(code)
-    cache[code] = meta
-    save_cache(cache_path, cache)
+    if meta is not None:
+        cache[code] = meta          # 只缓存成功结果；失败可随时重试
+        save_cache(cache_path, cache)
     return meta

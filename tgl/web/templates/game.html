@@ -63,7 +63,7 @@
 const gid = {{ g.id }};
 document.querySelectorAll('.pick').forEach(img => {
   img.onclick = async () => {
-    const r = await fetch(`/api/cover/${{ g.id }}`, {method: 'POST',
+    const r = await fetch(`/api/cover/${gid}`, {method: 'POST',
       headers: {'Content-Type': 'application/x-www-form-urlencoded'},
       body: 'image=' + encodeURIComponent(img.dataset.path)});
     if ((await r.json()).ok) {
@@ -74,12 +74,12 @@ document.querySelectorAll('.pick').forEach(img => {
   };
 });
 document.getElementById('auto-cover').onclick = async () => {
-  await fetch(`/api/cover/${{ g.id }}`, {method: 'POST'});
+  await fetch(`/api/cover/${gid}`, {method: 'POST'});
   location.reload();
 };
 document.querySelectorAll('.star').forEach(s => {
   s.onclick = async () => {
-    await fetch(`/api/rating/${{ g.id }}`, {method: 'POST',
+    await fetch(`/api/rating/${gid}`, {method: 'POST',
       headers: {'Content-Type': 'application/x-www-form-urlencoded'},
       body: 'rating=' + s.dataset.v});
     document.querySelectorAll('.star').forEach((el, i) =>

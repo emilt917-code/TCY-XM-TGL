@@ -55,7 +55,7 @@ def _norm_size_mb(text: str) -> float | None:
     val = float(m.group(1))
     unit = m.group(2).upper()
     if unit in ("T",):
-        return val * 1024
+        return val * 1024 * 1024
     if unit in ("G", "GB"):
         return val * 1024
     return val  # MB/M

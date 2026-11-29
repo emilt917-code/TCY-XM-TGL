@@ -73,8 +73,18 @@ def detect_engine(path: str) -> str:
     # RPG Maker 2000/2003：RPG_RT.exe
     if _has(path, "RPG_RT.exe"):
         return "RPGMaker 2000/2003"
+    # RPG Maker 广谱：Data 目录含 *.rpgsave 存档（VX Ace 提取版常见）
+    data_dir = os.path.join(path, "Data")
+    if os.path.isdir(data_dir) and _glob_exists(data_dir, [".rpgsave"]):
+        return "RPGMaker"
+    # 像素/网页游戏：index.html
+    if _has(path, "index.html", "www\index.html", "www/index.html"):
+        return "网页/HTML"
     # 通用 exe 但无法判引擎
-    exes = [f for f in os.listdir(path) if f.lower().endswith(".exe")]
+    try:
+        exes = [f for f in os.listdir(path) if f.lower().endswith(".exe")]
+    except OSError:
+        return "未知(不可读)"
     if exes:
         return "未知(exe)"
     return "未知"

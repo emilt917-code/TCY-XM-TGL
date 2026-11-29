@@ -64,6 +64,11 @@ function listenEvents() {
       document.getElementById('scan-fill').style.width =
         (ev.done / ev.total * 100) + '%';
     }
+    if (ev.type === 'idle') {
+      es.close();
+      document.getElementById('scan-status').textContent = '空闲';
+      return;
+    }
     if (ev.type === 'done' || ev.type === 'error' || ev.type === 'cancelled') {
       es.close();
       location.reload();

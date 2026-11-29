@@ -57,6 +57,10 @@ class _LockedConn:
         with self._lock:
             self._conn.executescript(sql)
 
+    def close(self):
+        with self._lock:
+            self._conn.close()
+
 
 class GameDB:
     def __init__(self, db_path: str = DEFAULT_DB):
@@ -71,7 +75,15 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN dlsite_meta TEXT DEFAULT ''")
 
     def close(self):
-        self.conn.close()
+        self.conn.close()   # _LockedConn 提供 close
+
+    def set_tags(self, game_id: int, tags: list[str]):
+        self._set(game_id, tags=json.dumps(tags, ensure_ascii=False))
+
+    def all_active_paths(self) -> set[str]:
+        rows = self.conn.execute(
+            "SELECT path FROM games WHERE status='active'").fetchall()
+        return {r["path"] for r in rows}
 
     # ------------------------------------------------ 写
     def upsert_from_scan(self, entry) -> int:
@@ -135,6 +147,13 @@ class GameDB:
     def mark_missing(self, game_id: int):
         self._set(game_id, status="missing")
 
+    def mark_missing_by_path(self, path: str) -> bool:
+        cur = self.conn.execute(
+            "UPDATE games SET status='missing', updated_at=? WHERE path=? "
+            "AND status='active'", (time.time(), path))
+        self.conn.commit()
+        return cur.rowcount > 0
+
     # ------------------------------------------------ 读
     def _rows_to_dicts(self, rows) -> list[dict]:
         out = []
@@ -146,11 +165,23 @@ class GameDB:
             out.append(d)
         return out
 
+    _ORDER_MAP = {
+        "date DESC": "date DESC", "date ASC": "date ASC",
+        "rating DESC": "rating DESC, date DESC",
+        "rating ASC": "rating ASC",
+        "size_bytes DESC": "size_bytes DESC",
+        "size_bytes ASC": "size_bytes ASC",
+        "folder_name": "folder_name COLLATE NOCASE",
+        "folder_name DESC": "folder_name COLLATE NOCASE DESC",
+        "id DESC": "id DESC", "id ASC": "id ASC",
+    }
+
     def list_games(self, order: str = "date DESC") -> list[dict]:
-        assert order.replace("DESC", "").replace("ASC", "").strip() in \
-            ("date", "rating", "size_bytes", "folder_name", "id"), "非法排序字段"
+        sql_order = self._ORDER_MAP.get(order)
+        if not sql_order:
+            raise ValueError(f"非法排序字段: {order}")
         rows = self.conn.execute(
-            f"SELECT * FROM games ORDER BY {order}").fetchall()
+            f"SELECT * FROM games ORDER BY {sql_order}").fetchall()
         return self._rows_to_dicts(rows)
 
     def get_game(self, game_id: int) -> dict | None:

@@ -4,7 +4,7 @@ from __future__ import annotations
 import queue
 import threading
 
-from .scanner import scan
+from .scanner import iter_scan
 
 
 class ScanRunner:
@@ -20,6 +20,7 @@ class ScanRunner:
         if self.running:
             return False
         self.cancel = False
+        self.running = True        # B6: 先置位再起线程，杜绝并发双扫
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
         return True
@@ -34,24 +35,26 @@ class ScanRunner:
             if not root:
                 self.events.put({"type": "error", "message": "未设置扫描目录"})
                 return
-            whitelist = ["MTool_146F3A3F_不要分享", "MTool_20D8FB4A",
-                         "RPG三件套[转码]", "RPG存档修改器", "SpoilerAL",
+            whitelist = ["MTool_146F3A3F_不要分享", "MTool_20D8FB4A", "MTool", "ntlea",
+                         "RPG三件套[转码]", "RPG存档修改器", "SpoilerAL", "游戏转区Locale.Emulator.2.4.1.0", "RPGVXAce", "GTA按键宏", "MC RTX", "头瞄", ".accelerate",
                          "crass-0.4.14.0-final"]
             whitelist += self.settings.get("whitelist_extra") or []
             self.events.put({"type": "start", "root": root})
-            dirs = [d for d in _list_dirs(root)]
-            total = len(dirs)
-            self.events.put({"type": "total", "total": total})
+            extra = whitelist + (self.settings.get("whitelist_extra") or [])
+            seen: set[str] = set()
             done = 0
-            for entry in _scan_iter(root, whitelist, dirs, self):
+            def on_progress(done, total, name):
+                self.events.put({"type": "progress", "done": done,
+                                 "total": total, "current": name})
+            def cancel_check():
+                return self.cancel
+            for entry in iter_scan(root, extra, cancel_check, on_progress):
                 self.db.upsert_from_scan(entry)
+                seen.add(entry.path)
                 done += 1
-                if done % 10 == 0 or done == total:
-                    self.events.put({"type": "progress", "done": done,
-                                     "total": total, "current": entry.folder_name})
-                if self.cancel:
-                    self.events.put({"type": "cancelled"})
-                    return
+            # B4: 本次未扫到的 active 记录标记缺失
+            for path in self.db.all_active_paths() - seen:
+                self.db.mark_missing_by_path(path)
             self.events.put({"type": "done", "done": done})
         except Exception as e:  # 线程级兜底
             self.events.put({"type": "error", "message": str(e)})
@@ -68,32 +71,3 @@ class ScanRunner:
         return out
 
 
-def _list_dirs(root: str) -> list[str]:
-    import os
-    try:
-        return [os.path.join(root, n) for n in os.listdir(root)
-                if os.path.isdir(os.path.join(root, n))]
-    except OSError:
-        return []
-
-
-def _scan_iter(root: str, whitelist, dirs, runner: "ScanRunner"):
-    from .scanner import ScanEntry, _exe_candidates, dir_size_bytes
-    from .codes import extract_codes, primary_code
-    from .engine_detect import detect_engine
-    from .parser import parse_name
-    wl_lower = {w.lower() for w in whitelist}
-    import os
-    for full in dirs:
-        name = os.path.basename(full)
-        if name.lower() in wl_lower or runner.cancel:
-            continue
-        parsed = parse_name(name)
-        codes = extract_codes(name)
-        yield ScanEntry(
-            path=full, folder_name=name, codes=codes,
-            primary_code=primary_code(codes), date=parsed.date,
-            genre_tags=parsed.genre_tags, size_mb=parsed.size_mb,
-            size_bytes=dir_size_bytes(full), circle=parsed.circle,
-            title=parsed.title, engine=detect_engine(full),
-            exe_candidates=_exe_candidates(full))
