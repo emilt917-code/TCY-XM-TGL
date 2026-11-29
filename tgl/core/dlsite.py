@@ -27,14 +27,31 @@ def _strip_tags(html: str) -> str:
     return re.sub(r"<[^>]+>", "", html).strip()
 
 
+_DEFAULT_COVER_MARK = "/home/summary_large_image"      # 站点兜底图（非作品封面）
+_CIRCLE_JUNK = {"サークル一覧", "サークル", "サークル検索"}
+
+
 def parse_work_page(html: str) -> dict:
-    """从作品页 HTML 提取元数据（正则轻解析，不依赖 bs4）。"""
+    """从作品页 HTML 提取元数据（正则轻解析，不依赖 bs4）。
+
+    2026-11-29 加固（TCY 实测 RJ242995 抓到 サークル一覧/站点兜底图）：
+    - 旧作品页是 Vue/SPA 壳，DOM 正则全落空 → 从 og:title 括号与内嵌 JSON 取社团
+    - og:image 为站点兜底图时丢弃（避免下载到横幅）
+    - 通用日期兜底移除（会抓到无关年份）
+    """
     meta: dict = {}
     m = re.search(r'<meta property="og:title" content="([^"]+)"', html)
     if m:
-        meta["title"] = _strip_tags(m.group(1))
+        raw_title = _strip_tags(m.group(1))
+        clean = re.sub(r"\s*\|\s*DLsite\s*$", "", raw_title)
+        m2 = re.match(r"^(.*?)\s*\[([^\[\]]+)\]\s*$", clean)
+        if m2:
+            meta["title"] = m2.group(1).strip()
+            meta["circle_from_title"] = m2.group(2).strip()
+        else:
+            meta["title"] = clean.strip()
     m = re.search(r'<meta property="og:image" content="([^"]+)"', html)
-    if m:
+    if m and _DEFAULT_COVER_MARK not in m.group(1):
         meta["cover_url"] = m.group(1)
     m = re.search(r'class="maker_name"[^>]*>.*?<a[^>]*>([^<]+)</a>', html, re.S)
     if m:
@@ -43,7 +60,16 @@ def parse_work_page(html: str) -> dict:
         m = re.search(r'<a href="[^"]*circle[^"]*"[^>]*>([^<]{2,60})</a>', html)
         if m:
             meta["circle"] = _strip_tags(m.group(1))
-    # 类型标签：多种现行页面结构逐一尝试
+    # 社团可信度裁决：导航垃圾词 / 缺失 → og:title 括号 → 内嵌 SPA JSON（RG\d+ 相邻串）
+    if not meta.get("circle") or meta["circle"] in _CIRCLE_JUNK:
+        if meta.get("circle_from_title"):
+            meta["circle"] = meta["circle_from_title"]
+        else:
+            m = re.search(r'"(RG\d+)","((?:[^"\\]|\\.){1,80})"', html)
+            if m:
+                meta["circle"] = m.group(2).encode().decode("unicode_escape")
+    meta.pop("circle_from_title", None)
+    # 类型标签：多种现行页面结构逐一尝试（SPA 壳页可能拿不到 → 空）
     genres = re.findall(r'class="_genre[^"]*"[^>]*>([^<]+)</a>', html)
     if not genres:
         genres = re.findall(r'href="[^"]*/genre/[^"]*"[^>]*>([^<]{1,30})</a>', html)
@@ -55,10 +81,10 @@ def parse_work_page(html: str) -> dict:
     m = re.search(r'作品発売日[^<]*<[^>]*>(?:\s|<[^>]*>)*([0-9／/-]{8,12})', html)
     if m:
         meta["release_date"] = m.group(1).replace("／", "/")
-    m = re.search(r"(20\d{2}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}|\d{4}年)", html)
-    if "release_date" not in meta and m:
-        meta["release_date"] = m.group(1)
-    # 年龄区块出现 = R18 作品页正常加载
+    if "release_date" not in meta:
+        m = re.search(r'発売日[^0-9]{0,20}(20\d{2}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2})', html)
+        if m:
+            meta["release_date"] = m.group(1)
     meta["r18"] = bool(re.search(r"R18|18禁|成人向け", html))
     return meta
 

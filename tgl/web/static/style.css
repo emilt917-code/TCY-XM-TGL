@@ -253,3 +253,16 @@ textarea { width: 100%; max-width: 640px; }
 
 .src-badge { font-size: 10px; color: #888; background: var(--card-bg2); padding: 1px 7px; border-radius: 100px; margin-left: 6px; }
 .brand-full { font-size: 13px; color: #888; font-weight: normal; letter-spacing: 0; }
+
+/* ── 筛选器布局精修 ── */
+.fgroup { border-bottom: 1px dashed var(--border); padding: 6px 0 12px; }
+.fgroup:last-child { border-bottom: none; }
+.fgroup-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.fgroup-sep { color: #444; margin: 0 6px; }
+.fctl { max-width: 130px; }
+.fslider { width: 130px; accent-color: #4fc3f7; }
+.fnum { width: 84px; padding: 5px 8px; font-size: 13px; }
+.fval { color: #4fc3f7; font-size: 13px; min-width: 44px; }
+.chips.scrollarea { max-height: 130px; overflow-y: auto; padding: 4px 6px; background: rgba(0,0,0,0.15); border-radius: 8px; }
+.chips.scrollarea::-webkit-scrollbar { width: 8px; }
+.chips.scrollarea::-webkit-scrollbar-thumb { background: #555; border-radius: 4px; }

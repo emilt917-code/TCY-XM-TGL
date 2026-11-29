@@ -189,8 +189,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                              rating_min, size_min, size_max,
                                              year_from, year_to))
         return render_template("index.html", games=games, stats=db.stats(),
-                               engines_all=engines_all, circles_all=circles_all.most_common(24),
-                               tags_all=tags_all.most_common(30), years_all=years_all,
+                               engines_all=engines_all, circles_all=circles_all.most_common(),
+                               tags_all=tags_all.most_common(), years_all=years_all,
                                size_max_gb=size_max_gb, q=q, sort=sort,
                                engines_sel=engines_sel, circles_sel=circles_sel,
                                tags_sel=tags_sel, rating_min=rating_min,
