@@ -11,4 +11,11 @@
     {% if not lines %}<div class="log-line">（暂无日志记录）</div>{% endif %}
   </div>
 </div>
+<script>
+// TVD 同款：新行在底部刷新，默认滚到最底方便看最新
+window.addEventListener('load', () => {
+  const el = document.getElementById('logs');
+  if (el) el.scrollTop = el.scrollHeight;
+});
+</script>
 {% endblock %}

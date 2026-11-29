@@ -5,22 +5,76 @@
   <span>共 {{ stats.total }} 款</span>
   <span>{{ (stats.total_bytes / 1073741824) | round(1) }} GB</span>
   <span>已评分 {{ stats.rated }}</span>
-  {% for eng, n in stats.engines.items() %}<span class="tag">{{ eng }} {{ n }}</span>{% endfor %}
+  {% if active_count %}<span class="tag warn">🎛 筛选生效中 ×{{ active_count }}（{{ games | length }} 结果）</span>{% endif %}
 </div>
 
-<form class="toolbar" method="get">
-  <input type="text" name="q" value="{{ q }}" placeholder="搜索 番号/标题/备注…">
-  <select name="tag"><option value="">全部标签</option>
-    {% for t in tags %}<option value="{{ t }}" {% if t == tag %}selected{% endif %}>{{ t }}</option>{% endfor %}
-  </select>
-  <select name="sort">
+<form class="toolbar" method="get" id="filterForm" autocomplete="off">
+  <input type="text" name="q" id="q" value="{{ q }}" placeholder="搜索 番号/标题/作者/备注…（空格分词，多词 AND）">
+  <select name="sort" title="排序方式">
     <option value="date DESC" {% if sort == 'date DESC' %}selected{% endif %}>按日期 新→旧</option>
     <option value="rating DESC" {% if sort == 'rating DESC' %}selected{% endif %}>按评分 高→低</option>
     <option value="size_bytes DESC" {% if sort == 'size_bytes DESC' %}selected{% endif %}>按体积 大→小</option>
     <option value="folder_name" {% if sort == 'folder_name' %}selected{% endif %}>按名称</option>
   </select>
-  <button type="submit">筛选</button>
+  <button type="submit" title="应用搜索与筛选">搜索</button>
+  {% if active_count %}<button type="button" class="btn-clear" id="clearAll" title="清除全部筛选条件">✕ 清除筛选</button>{% endif %}
 </form>
+
+<details class="glass page-card" id="filterpanel" {% if active_count %}open{% endif %}>
+  <summary>🎛 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ games | length }}/{{ stats.total }}{% else %}未启用 · 全部 {{ stats.total }} 款{% endif %}</span></summary>
+  <form method="get" id="chipsForm" autocomplete="off">
+    <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="sort" value="{{ sort }}">
+
+    <div class="fgroup"><div class="flabel">🧩 引擎</div>
+      <div class="chips">
+        {% for eng, n in engines_all %}
+        <label class="chip"><input type="checkbox" name="engine" value="{{ eng }}" {% if eng in engines_sel %}checked{% endif %}><span>{{ eng }} <em>{{ n }}</em></span></label>
+        {% endfor %}
+      </div>
+    </div>
+
+    {% if circles_all %}
+    <div class="fgroup"><div class="flabel">🏢 作者/社团 <span class="flabel-note">取自 DLsite 元数据与目录名，未抓取的游戏可能缺失</span></div>
+      <div class="chips">
+        {% for c, n in circles_all %}
+        <label class="chip"><input type="checkbox" name="circle" value="{{ c }}" {% if c in circles_sel %}checked{% endif %}><span>{{ c }} <em>{{ n }}</em></span></label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
+    <div class="fgroup"><div class="flabel">🏷️ 标签 <span class="flabel-note">多选 = 任一命中即显示</span></div>
+      <div class="chips">
+        {% for t, n in tags_all %}
+        <label class="chip"><input type="checkbox" name="tag" value="{{ t }}" {% if t in tags_sel %}checked{% endif %}><span>{{ t }} <em>{{ n }}</em></span></label>
+        {% endfor %}
+      </div>
+    </div>
+
+    <div class="fgroup frange">
+      <div class="flabel">⭐ 评分</div>
+      <select name="rating" title="最低评分">
+        <option value="">不限</option>
+        {% for r in [1, 2, 3, 4, 5] %}<option value="{{ r }}" {% if rating_min == r|string %}selected{% endif %}>{{ r }}★ 以上</option>{% endfor %}
+      </select>
+      <div class="flabel">💾 体积 GB</div>
+      <input type="number" name="size_min" value="{{ size_min }}" min="0" max="{{ size_max_gb }}" step="0.5" placeholder="最小" title="最小体积 GB" style="width:90px">
+      <span class="frange-sep">~</span>
+      <input type="number" name="size_max" value="{{ size_max }}" min="0" max="{{ size_max_gb + 1 }}" step="0.5" placeholder="最大" title="最大体积 GB" style="width:90px">
+      <div class="flabel">📅 年份</div>
+      <select name="year_from" title="起始年份">
+        <option value="">从最早</option>
+        {% for y in years_all %}<option value="{{ y }}" {% if year_from == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+      <span class="frange-sep">~</span>
+      <select name="year_to" title="截止年份">
+        <option value="">到最新</option>
+        {% for y in years_all %}<option value="{{ y }}" {% if year_to == y %}selected{% endif %}>{{ y }}</option>{% endfor %}
+      </select>
+    </div>
+  </form>
+</details>
 
 <div class="scanbar" id="scanbar">
   <button id="scan-start" {% if scanning %}disabled{% endif %}>🔄 重新扫描</button>
@@ -42,9 +96,28 @@
   </a>
   {% endfor %}
 </div>
-{% if not games %}<p class="empty">库是空的 —— 去 <a href="{{ url_for('settings_page') }}">设置</a> 配置扫描目录，然后点「重新扫描」。</p>{% endif %}
+{% if not games %}<p class="empty">{% if active_count or q %}没有符合筛选条件的游戏 —— 试试放宽条件或清除筛选。{% else %}库是空的 —— 去 <a href="{{ url_for('settings_page') }}">设置</a> 配置扫描目录，然后点「重新扫描」。{% endif %}</p>{% endif %}
 
 <script>
+// 筛选项变更即应用（免点搜索按钮）
+document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').forEach(el => {
+  el.addEventListener('change', () => document.getElementById('chipsForm').submit());
+});
+// 体积输入回车/失焦提交
+document.querySelectorAll('#chipsForm input[type=number]').forEach(el => {
+  el.addEventListener('change', () => document.getElementById('chipsForm').submit());
+});
+// 清除全部筛选（保留搜索词与排序）
+document.getElementById('clearAll')?.addEventListener('click', () => {
+  location.href = location.pathname + '?q=' + encodeURIComponent('{{ q }}') + '&sort=' + encodeURIComponent('{{ sort }}');
+});
+// 搜索框 600ms 防抖自动提交
+let _qTimer = null;
+document.getElementById('q')?.addEventListener('input', function() {
+  clearTimeout(_qTimer);
+  _qTimer = setTimeout(() => document.getElementById('filterForm').submit(), 600);
+});
+
 document.getElementById('scan-start').onclick = async () => {
   await fetch('/scan/start', {method: 'POST'});
   document.getElementById('scan-status').textContent = '扫描中…';
@@ -57,7 +130,6 @@ function listenEvents() {
   const es = new EventSource('/scan/events');
   es.onmessage = (e) => {
     const ev = JSON.parse(e.data);
-    if (ev.type === 'total') { }
     if (ev.type === 'progress') {
       document.getElementById('scan-status').textContent =
         `${ev.done}/${ev.total} ${ev.current.slice(0, 40)}`;

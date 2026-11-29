@@ -201,3 +201,52 @@ textarea { width: 100%; max-width: 640px; }
   padding: 5px 10px; margin-bottom: 3px; font-size: 13px; color: #b0bec5;
   background: var(--card-bg2); border-radius: 6px; line-height: 1.5;
 }
+
+/* ── 统计页折叠区块（TVD 展开卡风格） ── */
+.statsec { border: 1px solid var(--border); border-radius: 10px; margin-bottom: 10px; background: var(--card-bg2); }
+.statsec summary {
+  padding: 12px 16px; cursor: pointer; font-size: 14px; font-weight: 600;
+  color: var(--text); list-style: none; display: flex; align-items: center; gap: 10px;
+}
+.statsec summary::-webkit-details-marker { display: none; }
+.statsec summary::after { content: '▸'; margin-left: auto; color: #888; transition: transform 0.2s; }
+.statsec[open] summary::after { transform: rotate(90deg); }
+.statsec summary:hover { background: var(--hover); border-radius: 10px; }
+.sum-badge {
+  font-size: 11px; font-weight: normal; color: #888;
+  background: var(--card-bg); padding: 2px 10px; border-radius: 100px; white-space: nowrap;
+}
+.statsec-body { padding: 14px 16px; display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; }
+.barlist { flex: 1 1 320px; }
+.barrow { display: flex; align-items: center; gap: 10px; margin-bottom: 7px; }
+.barlabel { width: 150px; font-size: 12.5px; color: var(--text); flex-shrink: 0; text-align: right; }
+.bartrack { flex: 1; height: 10px; background: var(--progress-bg, rgba(255,255,255,0.08)); border-radius: 6px; overflow: hidden; }
+.barfill { height: 100%; background: #4fc3f7; border-radius: 6px; transition: width 0.3s; }
+.barfill.alt { background: #ce93d8; }
+.barfill.gold { background: #e0af68; }
+.barfill.dimf { background: #565f89; }
+.barnum { width: 44px; font-size: 12px; color: #888; flex-shrink: 0; }
+
+/* ── 首页筛选器面板 ── */
+#filterpanel summary { cursor: pointer; font-size: 14px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 10px; }
+#filterpanel summary:hover { color: #4fc3f7; }
+.fgroup { margin: 10px 0; }
+.flabel { display: inline-block; font-size: 13px; color: var(--muted); margin: 4px 10px 4px 0; }
+.flabel-note { font-size: 11px; color: #666; }
+.frange { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.frange-sep { color: #666; margin: 0 4px; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.chip { position: relative; cursor: pointer; }
+.chip input { position: absolute; opacity: 0; pointer-events: none; }
+.chip span {
+  display: inline-block; padding: 3px 10px; border-radius: 100px; font-size: 12px;
+  background: var(--card-bg2); border: 1px solid var(--border); color: var(--muted);
+  transition: all 0.15s;
+}
+.chip span em { font-style: normal; color: #666; font-size: 10px; margin-left: 3px; }
+.chip:hover span { background: var(--hover); color: var(--text); }
+.chip input:checked + span { background: rgba(79,195,247,0.18); border-color: #4fc3f7; color: #4fc3f7; }
+.chip input:checked + span em { color: #4fc3f7; }
+.chip input:focus-visible + span { outline: 1px solid #4fc3f7; }
+.btn-clear { background: rgba(244,143,177,0.15); border-left: 3px solid #f48fb1; color: #f48fb1; }
+.tag.warn { background: rgba(255,183,77,0.15); color: var(--warn-text); padding: 2px 10px; border-radius: 6px; }

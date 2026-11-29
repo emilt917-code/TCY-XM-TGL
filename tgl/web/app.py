@@ -107,25 +107,103 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     # ------------------------------------------------ 页面
     @app.route("/")
     def index():
+        """封面墙：搜索 + 多组并行筛选（引擎/作者/标签/评分/体积/年份）。"""
+        from collections import Counter
+        import re as _re
+
         q = request.args.get("q", "").strip()
         sort = request.args.get("sort", "date DESC")
-        tag = request.args.get("tag", "").strip()
+        engines_sel = [e for e in request.args.getlist("engine") if e]
+        circles_sel = [c for c in request.args.getlist("circle") if c]
+        tags_sel = [t for t in request.args.getlist("tag") if t]
+        rating_min = request.args.get("rating", "", type=str).strip()
+        size_min = request.args.get("size_min", "", type=str).strip()
+        size_max = request.args.get("size_max", "", type=str).strip()
+        year_from = request.args.get("year_from", "", type=str).strip()
+        year_to = request.args.get("year_to", "", type=str).strip()
+
+        def _circle_of(g) -> str:
+            """作者/社团：DLsite 元数据优先，退回目录名方括号启发式。"""
+            try:
+                meta = json.loads(g.get("dlsite_meta") or "{}")
+                if meta.get("circle"):
+                    return meta["circle"]
+            except ValueError:
+                pass
+            for seg in _re.findall(r"\[([^\[\]]+)\]", g["folder_name"]):
+                low = seg.strip().lower()
+                if _re.search(r"rj\d+|^\d+$|^\d{4}[-/.]|^v?\d", low):
+                    continue
+                if low in ("3d", "rpg", "slg", "act", "adv", "pzl", "eng", "中文", "汉化"):
+                    continue
+                return seg.strip()
+            return ""
+
         try:
-            games = db.list_games(order=sort)
+            all_games = db.list_games(order=sort)
         except ValueError:
             return "非法排序参数", 400
+
+        # ── 筛选器候选项（基于全量库）──
+        engines_all = sorted(Counter(g["engine"] for g in all_games).items(),
+                             key=lambda kv: -kv[1])
+        circles_all = Counter(_circle_of(g) for g in all_games if _circle_of(g))
+        tags_all = Counter(t for g in all_games for t in g["tags"])
+        years_all = sorted({g["date"][:4] for g in all_games if g.get("date")})
+        size_max_gb = int((max((g["size_bytes"] for g in all_games), default=0)
+                           / 1073741824) + 1)
+
+        # ── 逐组过滤（组间 AND，组内 OR）──
+        games = all_games
         if q:
-            ql = q.lower()
-            games = [g for g in games if ql in json.dumps(
-                [g["folder_name"], g["title"], g["title_manual"],
-                 str(g["codes"]), g["notes"]], ensure_ascii=False).lower()]
-        if tag:
-            games = [g for g in games if tag.lower() in
-                     [t.lower() for t in g["tags"]]]
-        stats = db.stats()
-        tags = sorted({t for g in games for t in g["tags"]})
-        return render_template("index.html", games=games, stats=stats,
-                               tags=tags, q=q, sort=sort, tag=tag,
+            tokens = q.lower().split()
+            def _text(g):
+                return json.dumps([g["folder_name"], g["title"], g["title_manual"],
+                                   str(g["codes"]), g["notes"], _circle_of(g),
+                                   g["engine"]], ensure_ascii=False).lower()
+            games = [g for g in games if all(t in _text(g) for t in tokens)]
+        if engines_sel:
+            games = [g for g in games if g["engine"] in engines_sel]
+        if circles_sel:
+            sel = {c.lower() for c in circles_sel}
+            games = [g for g in games if _circle_of(g).lower() in sel]
+        if tags_sel:
+            sel = {t.lower() for t in tags_sel}
+            games = [g for g in games if sel & {t.lower() for t in g["tags"]}]
+        if rating_min:
+            try:
+                games = [g for g in games if g["rating"] >= int(rating_min)]
+            except ValueError:
+                pass
+        if size_min:
+            try:
+                games = [g for g in games
+                         if g["size_bytes"] >= float(size_min) * 1073741824]
+            except ValueError:
+                pass
+        if size_max:
+            try:
+                games = [g for g in games
+                         if g["size_bytes"] <= float(size_max) * 1073741824]
+            except ValueError:
+                pass
+        if year_from:
+            games = [g for g in games if (g.get("date") or "9999") >= year_from]
+        if year_to:
+            games = [g for g in games if (g.get("date") or "0000") <= year_to]
+
+        active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
+                                             rating_min, size_min, size_max,
+                                             year_from, year_to))
+        return render_template("index.html", games=games, stats=db.stats(),
+                               engines_all=engines_all, circles_all=circles_all.most_common(24),
+                               tags_all=tags_all.most_common(30), years_all=years_all,
+                               size_max_gb=size_max_gb, q=q, sort=sort,
+                               engines_sel=engines_sel, circles_sel=circles_sel,
+                               tags_sel=tags_sel, rating_min=rating_min,
+                               size_min=size_min, size_max=size_max,
+                               year_from=year_from, year_to=year_to,
+                               active_count=active_count,
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running)
 
@@ -409,13 +487,24 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def stats_page():
         stats = db.stats()
         tags = {}
+        ratings = {}
+        years = {}
+        latest = ""
         for g in db.list_games():
             for t in g["tags"]:
                 tags[t] = tags.get(t, 0) + 1
+            ratings[g["rating"]] = ratings.get(g["rating"], 0) + 1
+            if g["date"]:
+                years[g["date"][:4]] = years.get(g["date"][:4], 0) + 1
+                if g["date"] > latest:
+                    latest = g["date"]
         top_tags = sorted(tags.items(), key=lambda kv: -kv[1])[:10]
+        top_engines = sorted(stats["engines"].items(), key=lambda kv: -kv[1])
         return render_template("stats.html", stats=stats,
                                top_tags=top_tags,
-                               version=tgl.VERSION, author=tgl.AUTHOR)
+                               top_engines=top_engines, tag_count=len(tags), ratings=ratings,
+                               max_year_count=max(years.values()) if years else 1,
+                               years=sorted(years.items()), latest=latest, version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/api/cover/<int:game_id>", methods=["POST"])
     def api_cover(game_id: int):

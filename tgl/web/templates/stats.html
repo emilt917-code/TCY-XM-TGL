@@ -8,39 +8,91 @@
     <div class="stat-item"><div class="stat-num">{{ (stats.total_bytes / 1073741824) | round(1) }}</div><div class="stat-label">总体积 GB</div></div>
     <div class="stat-item"><div class="stat-num">{{ stats.rated }}</div><div class="stat-label">已评分</div></div>
     <div class="stat-item"><div class="stat-num">{{ stats.engines | length }}</div><div class="stat-label">引擎种类</div></div>
+    <div class="stat-item"><div class="stat-num">{{ tag_count }}</div><div class="stat-label">标签种类</div></div>
+    <div class="stat-item"><div class="stat-num" style="font-size:20px;">{{ latest or '—' }}</div><div class="stat-label">最近入库</div></div>
   </div>
 </div>
-<div class="statsgrid">
-  <div class="statpanel">
-    <h3>引擎分布</h3>
-    <canvas id="engineChart" width="400" height="280"></canvas>
-    <ul class="legend">
-      {% for eng, n in stats.engines.items() %}<li>{{ eng }}: {{ n }}</li>{% endfor %}
-    </ul>
-  </div>
-  <div class="statpanel">
-    <h3>类型标签 TOP10</h3>
-    <canvas id="tagChart" width="400" height="280"></canvas>
-    <ul class="legend">
-      {% for t, n in top_tags %}<li>{{ t }}: {{ n }}</li>{% endfor %}
-    </ul>
-  </div>
+
+{%- set eng_icon = {'RPGMaker MZ': '🎲', 'RPGMaker MV': '🎲', 'RPGMaker MV/MZ': '🎲', 'RPGMaker VX Ace': '🎲', 'RPGMaker VX/XP': '🎲', 'RPGMaker 2000/2003': '🎲', 'RPGMaker': '🎲', 'Unity': '🎯', 'Wolf RPG': '🐺', 'KiriKiri': '📦', 'Godot': '🤖', 'Unreal': '🏗️', 'SRPG Studio': '⚔️', '网页/HTML': '🌐'} %}
+<div class="glass page-card">
+  <h2 class="sec">📈 分布明细</h2>
+
+  <details class="statsec" open>
+    <summary>🧩 引擎分布 <span class="sum-badge">{{ stats.engines | length }} 种 · 最多 {{ top_engines[0][0] if top_engines else '—' }} {{ top_engines[0][1] if top_engines else 0 }} 款</span></summary>
+    <div class="statsec-body">
+      <div class="barlist">
+        {% for eng, n in top_engines %}
+        <div class="barrow"><span class="barlabel">{{ eng_icon.get(eng, '🎮') }} {{ eng }}</span>
+          <div class="bartrack"><div class="barfill" style="width: {{ (n / (top_engines[0][1] or 1) * 100) | round(1) }}%"></div></div>
+          <span class="barnum">{{ n }}</span></div>
+        {% endfor %}
+      </div>
+      <canvas id="engineChart" width="360" height="240"></canvas>
+    </div>
+  </details>
+
+  <details class="statsec">
+    <summary>🏷️ 类型标签 TOP10 <span class="sum-badge">共 {{ tag_count }} 种标签 · 最高频 {{ top_tags[0][0] if top_tags else '—' }} {{ top_tags[0][1] if top_tags else 0 }} 次</span></summary>
+    <div class="statsec-body">
+      <canvas id="tagChart" width="360" height="240"></canvas>
+      <div class="barlist">
+        {% for t, n in top_tags %}
+        <div class="barrow"><span class="barlabel">#{{ loop.index }} {{ t }}</span>
+          <div class="bartrack"><div class="barfill alt" style="width: {{ (n / (top_tags[0][1] or 1) * 100) | round(1) }}%"></div></div>
+          <span class="barnum">{{ n }}</span></div>
+        {% endfor %}
+      </div>
+    </div>
+  </details>
+
+  <details class="statsec">
+    <summary>⭐ 评分分布 <span class="sum-badge">已评 {{ stats.rated }} / {{ stats.total }}</span></summary>
+    <div class="statsec-body">
+      <div class="barlist">
+        {% for star in [5, 4, 3, 2, 1] %}
+        {% set n = ratings.get(star, 0) %}
+        <div class="barrow"><span class="barlabel">{{ '★' * star }}{{ '☆' * (5 - star) }}</span>
+          <div class="bartrack"><div class="barfill gold" style="width: {{ (n / (stats.rated or 1) * 100) | round(1) }}%"></div></div>
+          <span class="barnum">{{ n }}</span></div>
+        {% endfor %}
+        {% if stats.total - stats.rated > 0 %}
+        <div class="barrow"><span class="barlabel">☆ 未评分</span>
+          <div class="bartrack"><div class="barfill dimf" style="width: {{ ((stats.total - stats.rated) / (stats.total or 1) * 100) | round(1) }}%"></div></div>
+          <span class="barnum">{{ stats.total - stats.rated }}</span></div>
+        {% endif %}
+      </div>
+    </div>
+  </details>
+
+  <details class="statsec">
+    <summary>📅 年度入库趋势 <span class="sum-badge">{{ years | length }} 个年份 · 跨度 {{ years[0][0] if years else '—' }} ~ {{ years[-1][0] if years else '—' }}</span></summary>
+    <div class="statsec-body">
+      <div class="barlist">
+        {% for y, n in years %}
+        <div class="barrow"><span class="barlabel">{{ y }}</span>
+          <div class="bartrack"><div class="barfill" style="width: {{ (n / max_year_count | default(1, true)) * 100 }}%"></div></div>
+          <span class="barnum">{{ n }}</span></div>
+        {% endfor %}
+      </div>
+    </div>
+  </details>
 </div>
+
 <script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
 <script>
 const chartColors = ['#4fc3f7','#81c784','#ffb74d','#f48fb1','#ce93d8','#64b5f6','#9ece6a','#e0af68','#888','#b0bec5'];
 new Chart(document.getElementById('engineChart'), {
   type: 'doughnut',
-  data: {labels: {{ stats.engines.keys() | list | tojson }},
-    datasets: [{data: {{ stats.engines.values() | list | tojson }},
-      backgroundColor: chartColors, borderWidth: 0}]}},
+  data: {labels: {{ top_engines | map(attribute=0) | list | tojson }},
+    datasets: [{data: {{ top_engines | map(attribute=1) | list | tojson }},
+      backgroundColor: chartColors, borderWidth: 0}]},
   options: {plugins: {legend: {display: false}}}
 });
 new Chart(document.getElementById('tagChart'), {
   type: 'bar',
   data: {labels: {{ top_tags | map(attribute=0) | list | tojson }},
     datasets: [{data: {{ top_tags | map(attribute=1) | list | tojson }},
-      backgroundColor: '#4fc3f7', borderRadius: 4}]}},
+      backgroundColor: '#4fc3f7', borderRadius: 4}]},
   options: {plugins: {legend: {display: false}},
     scales: {y: {beginAtZero: true, ticks: {color: '#888'}, grid: {color: 'rgba(255,255,255,0.06)'}},
              x: {ticks: {color: '#888'}, grid: {display: false}}}}

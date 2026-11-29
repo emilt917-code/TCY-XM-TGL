@@ -19,6 +19,25 @@ def _glob_exists(path: str, patterns: list[str]) -> bool:
     return False
 
 
+def _unreal_layout(path: str) -> bool:
+    """Unreal 目录布局判定：Paks 目录里的 .pak + Engine/Content 结构。"""
+    if os.path.isdir(os.path.join(path, "Engine")):
+        for sub in ("Content", "Binaries"):
+            if os.path.isdir(os.path.join(path, sub)):
+                return True
+        if _glob_exists(path, [".pak"]):
+            return True
+    for sub in ("Content", ""):
+        paks = os.path.join(path, sub, "Paks") if sub else os.path.join(path, "Paks")
+        if os.path.isdir(paks):
+            try:
+                if any(f.lower().endswith(".pak") for f in os.listdir(paks)):
+                    return True
+            except OSError:
+                pass
+    return False
+
+
 def _detect_one(path: str) -> str:
     """单目录探测（顶层特征文件）。"""
     # 返回引擎名；无法判定返回 '未知'。
@@ -66,12 +85,6 @@ def _detect_one(path: str) -> str:
     # SRPG Studio：srpg 映射文件
     if _has(path, "srpg_project.srpgs"):
         return "SRPG Studio"
-    # Godot：.pck
-    if _glob_exists(path, [".pck"]):
-        return "Godot"
-    # Unreal：*.pak（Engine/Contents 或游戏名/Content/Paks）
-    if _glob_exists(path, [".pak"]):
-        return "Unreal"
     # RPG Maker MV/MZ 提取版：Game.exe + Data/*.json（Map/Actors 等）
     data_dir = os.path.join(path, "Data")
     if os.path.isdir(data_dir):
@@ -92,6 +105,14 @@ def _detect_one(path: str) -> str:
     save_dir = os.path.join(path, "save")
     if os.path.isdir(save_dir) and _glob_exists(save_dir, [".rpgsave"]):
         return "RPGMaker MV/MZ"
+
+    # Godot：.pck
+    if _glob_exists(path, [".pck"]):
+        return "Godot"
+    # Unreal：.pak 必须伴随 Unreal 目录结构（Content/Paks 或 Engine）——
+    # 裸 .pak 会把 RPGMaker 提取版等误判（TCY 2026-11-29 实测 257 款误报）
+    if _unreal_layout(path):
+        return "Unreal"
     # RPG Maker 2000/2003：RPG_RT.exe + *.lmu 地图
     if _has(path, "RPG_RT.exe"):
         if _glob_exists(path, [".lmu"]):
