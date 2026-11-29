@@ -87,7 +87,7 @@ def _circle_pick(leftovers: list[str]) -> str:
     for seg in reversed(leftovers):
         if _LATIN_RE.match(seg) and not _is_genre(seg):
             return seg
-    return leftovers[-1]
+    return leftovers[-1] if leftovers else ""
 
 
 def extract_circle(folder_name: str) -> str:

@@ -270,3 +270,5 @@ textarea { width: 100%; max-width: 640px; }
 /* ── 库操作行 / 跳转链接 ── */
 .opsrow { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
 .jump-link { font-size: 13px; margin-left: 8px; white-space: nowrap; }
+.frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.frow .flabel { min-width: 84px; }

@@ -65,3 +65,10 @@ def test_minimal_name():
 
 def test_kana_circle_preferred():
     assert extract_circle("[2026-11-29][社保东方SLG官中][大アザラシ帝国]ふしだら幻想郷生活") == "大アザラシ帝国"
+
+
+def test_circle_pick_empty_after_code_filter():
+    """全部候选被番号过滤后必须返回空串而非 IndexError（TCY 实测首页 500 事故）。"""
+    from tgl.core.parser import _circle_pick
+    assert _circle_pick([]) == ""
+    assert _circle_pick(["RJ01576207_2"]) == ""
