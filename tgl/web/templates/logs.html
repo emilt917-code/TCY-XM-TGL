@@ -2,8 +2,13 @@
 {% block title %}操作日志{% endblock %}
 {% block content %}
 <div class="glass page-card">
-  <h2 class="sec">📜 全局操作日志</h2>
-  <p class="muted">所有操作全量记录（启动/扫描/抓取/下载/POST 结果），用于复盘。文件：数据目录 <span class="mono">tgl-ops.log</span>（超 5MB 自动轮转）。绿色=成功，粉红=失败，蓝色=扫描/诊断，紫色=抓取/封面，灰色=请求。</p>
+  <h2 class="sec">📜 操作日志</h2>
+  <p class="muted">
+    <a class="logswitch {{ 'cur' if src == 'ops' else '' }}" href="{{ url_for('logs_page') }}?src=ops">🌐 全局日志（tgl-ops.log）</a>
+    ·
+    <a class="logswitch {{ 'cur' if src == 'batch' else '' }}" href="{{ url_for('logs_page') }}?src=batch">🗂 批量抓取日志（tgl-batch.log）</a>
+    — 绿色=成功，粉红=失败，蓝色=扫描/诊断，紫色=抓取/封面，灰色=其他
+  </p>
 </div>
 <div class="glass page-card">
   <div id="logs">

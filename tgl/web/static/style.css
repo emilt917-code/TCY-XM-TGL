@@ -274,3 +274,5 @@ textarea { width: 100%; max-width: 640px; }
 .frow .flabel { min-width: 84px; }
 
 .coderow { display: inline-flex; gap: 6px; align-items: center; margin-left: 8px; }
+.logswitch { padding: 4px 12px; border-radius: 6px; background: var(--card-bg2); }
+.logswitch.cur { background: rgba(79,195,247,0.15); color: #4fc3f7; }

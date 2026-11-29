@@ -458,7 +458,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.route("/logs")
     def logs_page():
         """全局操作日志页（TCY 要求可复盘，样式对齐 TVD 流水线）。"""
-        return render_template("logs.html", lines=oplog.tail(300),
+        from tgl.core.batch_fetch import batch_log_tail
+        src = request.args.get("src", "ops")
+        if src == "batch":
+            lines = batch_log_tail(data_file, 300)
+        else:
+            lines = oplog.tail(300)
+        return render_template("logs.html", lines=lines, src=src,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/version")

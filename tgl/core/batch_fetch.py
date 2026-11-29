@@ -139,4 +139,17 @@ class BatchFetchRunner:
         return {"running": self.running, "cancelled": self.cancel,
                 "done": self._done, "total": self._total,
                 "ok": self._ok, "failed": self._failed,
-                "logs": self._logs[-8:]}
+                "logs": self._logs[-30:]}
+
+
+def batch_log_tail(data_file_fn, n: int = 300) -> list[str]:
+    """读 tgl-batch.log 最近 n 行（日志页批量视图用）。"""
+    import os as _os
+    path = data_file_fn("tgl-batch.log")
+    if not _os.path.isfile(path):
+        return []
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.readlines()[-n:]
+    except OSError:
+        return []
