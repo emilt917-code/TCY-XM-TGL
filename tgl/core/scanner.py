@@ -10,7 +10,7 @@ from .parser import parse_name
 
 # 默认工具白名单（实测发现，可被设置覆盖）
 DEFAULT_WHITELIST = [
-    "MTool_146F3A3F_不要分享", "MTool_20D8FB4A", "MTool",
+    "MTool",
     "RPG三件套[转码]", "RPG存档修改器", "SpoilerAL",
     "crass-0.4.14.0-final", "ntlea", "游戏转区Locale.Emulator.2.4.1.0",
     "RPGVXAce", "GTA按键宏", "MC RTX", "头瞄", ".accelerate",
