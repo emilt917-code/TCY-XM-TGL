@@ -16,8 +16,8 @@ def _ok_name(f: str) -> bool:
             and not any(x in low for x in _EXCLUDE))
 
 
-def list_images(game_path: str, subdirs: bool = True) -> list[str]:
-    """游戏目录下（默认含一层子目录）的图片文件，绝对路径列表。"""
+def list_images(game_path: str, subdirs: bool = False) -> list[str]:
+    """游戏目录第一层的图片文件（子目录插图不进封面候选）。"""
     out: list[str] = []
     seen = set()
     try:

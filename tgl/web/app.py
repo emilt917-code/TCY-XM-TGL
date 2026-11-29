@@ -164,6 +164,37 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except OSError as e:
             return jsonify({"ok": False, "message": str(e)}), 500
 
+    @app.route("/api/diagnose/<int:game_id>")
+    def api_diagnose(game_id: int):
+        """启动诊断：全深度 exe 清单 + 顶层文件概览，用于排查打不开的问题。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        path = g["path"]
+        all_exes, top_files = [], []
+        try:
+            for dirpath, dirnames, filenames in os.walk(path):
+                depth = dirpath[len(path):].count(os.sep)
+                for f in filenames:
+                    rel = os.path.relpath(os.path.join(dirpath, f), path)
+                    if f.lower().endswith(".exe"):
+                        all_exes.append(rel)
+                    if depth == 0:
+                        top_files.append(f)
+        except OSError as e:
+            return jsonify({"ok": False, "message": str(e)}), 500
+        return jsonify({"ok": True, "all_exes": all_exes[:40],
+                        "exe_count": len(all_exes),
+                        "top_files": top_files[:40]})
+
+    @app.route("/api/shutdown", methods=["POST"])
+    def api_shutdown():
+        func = request.environ.get("werkzeug.server.shutdown")
+        threading.Timer(0.5, lambda: os._exit(0)).start()
+        if func:
+            func()
+        return jsonify({"ok": True, "message": "TGL 正在退出"})
+
     @app.route("/api/cover_from_dlsite/<int:game_id>", methods=["POST"])
     def api_cover_from_dlsite(game_id: int):
         """抓取到的 DLsite 官方封面下载落盘（存 TGL 数据目录）。"""

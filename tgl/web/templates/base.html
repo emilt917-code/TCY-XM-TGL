@@ -15,6 +15,7 @@
       <a href="{{ url_for('stats_page') }}">统计</a>
     </nav>
     <span class="ver">v{{ version }} · {{ author }}</span>
+    <button class="quit" onclick="fetch('/api/shutdown',{method:'POST'}).then(()=>document.title='已退出').finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务">⏻</button>
   </header>
   {% if scanning %}<div class="notice">⏳ 扫描进行中（见下方进度）</div>{% endif %}
   <main>
