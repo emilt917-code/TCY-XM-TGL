@@ -75,7 +75,8 @@ def _from_git() -> list[dict] | None:
         result = subprocess.run(
             ["git", "for-each-ref", "refs/tags/stable-*",
              "--format=%(refname:short)%09%(creatordate:short)%09%(contents)%00"],
-            capture_output=True, text=True, cwd=_base_dir(), timeout=10)
+            capture_output=True, text=True, encoding="utf-8",
+            errors="replace", cwd=_base_dir(), timeout=10)
         if result.returncode != 0 or not result.stdout.strip():
             return None
     except (OSError, subprocess.SubprocessError):
@@ -120,8 +121,8 @@ def _from_git() -> list[dict] | None:
             rng = f"{prev}..{tag}" if prev else tag
             try:
                 lr = subprocess.run(["git", "log", "--oneline", "--no-decorate", rng],
-                                    capture_output=True, text=True,
-                                    cwd=_base_dir(), timeout=10)
+                                    capture_output=True, text=True, encoding="utf-8",
+                                    errors="replace", cwd=_base_dir(), timeout=10)
                 commits = [l.strip() for l in lr.stdout.splitlines() if l.strip()]
             except (OSError, subprocess.SubprocessError):
                 commits = []
@@ -133,7 +134,8 @@ def _from_git() -> list[dict] | None:
             try:
                 ur = subprocess.run(["git", "log", "--oneline", "--no-decorate",
                                      f"{tag}..HEAD"], capture_output=True,
-                                    text=True, cwd=_base_dir(), timeout=10)
+                                    text=True, encoding="utf-8",
+                                    errors="replace", cwd=_base_dir(), timeout=10)
                 unpublished = [l.strip() for l in ur.stdout.splitlines() if l.strip()]
             except (OSError, subprocess.SubprocessError):
                 unpublished = []
