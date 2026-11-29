@@ -276,3 +276,8 @@ textarea { width: 100%; max-width: 640px; }
 .coderow { display: inline-flex; gap: 6px; align-items: center; margin-left: 8px; }
 .logswitch { padding: 4px 12px; border-radius: 6px; background: var(--card-bg2); }
 .logswitch.cur { background: rgba(79,195,247,0.15); color: #4fc3f7; }
+
+.metadetails { max-width: 640px; border: 1px solid var(--border); border-radius: 8px; background: var(--card-bg2); }
+.metadetails summary { padding: 8px 12px; cursor: pointer; font-size: 13px; color: var(--muted); }
+.metadetails summary:hover { color: #4fc3f7; }
+.metadetails #dlsite-meta { padding: 8px 12px; max-height: 260px; overflow: auto; margin: 0; }

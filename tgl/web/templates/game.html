@@ -58,7 +58,12 @@
     <h3>DLsite 元数据</h3>
     <button id="btn-fetch">🌐 抓取 DLsite 信息</button>
     <span id="fetch-msg" class="mono"></span>
-    <div id="dlsite-meta" class="mono">{% if g.dlsite_meta %}{{ g.dlsite_meta }}{% endif %}</div>
+    {% if g.dlsite_meta %}
+    <details class="metadetails">
+      <summary>原始元数据 JSON（点开查看）</summary>
+      <div id="dlsite-meta" class="mono">{{ g.dlsite_meta }}</div>
+    </details>
+    {% endif %}
 
     <h3>备注</h3>
     <textarea id="notes" rows="4">{{ g.notes }}</textarea>

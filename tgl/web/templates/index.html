@@ -35,7 +35,7 @@
     </div>
 
     {% if circles_all %}
-    <div class="fgroup"><div class="flabel">🏢 作者/社团 <span class="flabel-note">取自 DLsite 元数据与目录名，未抓取的游戏可能缺失</span></div>
+    <div class="fgroup"><div class="flabel">🏢 作者/社团 <span class="flabel-note">提取规则：DLsite 元数据优先 → 目录名括号段启发式（含日文假名/纯拉丁的段优先，跳过日期、番号、体裁词、体积、版本号段）。未抓取且命名不规范的游戏可能缺失或误提，抓取后以元数据为准</span></div>
       <div class="chips scrollarea">
         {% for c, n in circles_all %}
         <label class="chip"><input type="checkbox" name="circle" value="{{ c }}" {% if c in circles_sel %}checked{% endif %}><span>{{ c }} <em>{{ n }}</em></span></label>
