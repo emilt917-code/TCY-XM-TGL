@@ -22,7 +22,7 @@
       <tr><th>下载日期</th><td>{{ g.date or '—' }}</td></tr>
       <tr><th>引擎</th><td>{{ g.engine }}</td></tr>
       <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
-      <tr><th>目录</th><td class="mono">{{ g.path }}</td></tr>
+      <tr><th>目录</th><td class="mono">{{ g.path }} <button id="btn-open-dir" class="mini">📂 打开目录</button></td></tr>
       <tr><th>启动候选</th><td class="mono">{{ g.exe_candidates | join(', ') or '—' }}</td></tr>
     </table>
     <div class="tags">{% for t in g.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>
@@ -53,20 +53,13 @@
         {% endfor %}
         {% if not g.exe_candidates %}<option value="">（无候选）</option>{% endif %}
       </select>
-      <div class="toolrow">
-        <button id="btn-open-dir">📂 打开目录</button>
-        <button id="btn-fetch-cover">🖼 DLsite 官方封面下载</button>
-        <button id="btn-diagnose">🔎 启动诊断</button>
-      </div>
-      <p id="tool-msg" class="mono"></p>
       <button id="btn-launch">▶ 启动游戏</button>
-      <div class="toolrow">
-        <button id="btn-open-folder">📂 打开目录</button>
-        <button id="btn-cover-dlsite">🖼 下载 DLsite 官方封面</button>
-        <button id="btn-diagnose">🔎 启动诊断</button>
-      </div>
-      <p id="tool-msg" class="mono"></p>
     </div>
+    <div class="toolrow">
+      <button id="btn-fetch-cover">🖼 DLsite 官方封面下载</button>
+      <button id="btn-diagnose">🔎 启动诊断</button>
+    </div>
+    <pre id="tool-msg" class="diag" hidden></pre>
     <p id="launch-msg" class="mono"></p>
   </div>
 </div>
@@ -108,39 +101,14 @@ document.getElementById('exe-select').onchange = async () => {
     headers: {'Content-Type': 'application/x-www-form-urlencoded'},
     body: 'exe=' + encodeURIComponent(document.getElementById('exe-select').value)});
 };
-document.getElementById('btn-open-folder').onclick = async () => {
-  const r = await fetch(`/api/open_folder/${gid}`, {method: 'POST'});
-  const j = await r.json();
-  document.getElementById('tool-msg').textContent = j.ok ? '✓ 已打开资源管理器' : '✗ ' + (j.message || '失败');
-};
-document.getElementById('btn-cover-dlsite').onclick = async () => {
-  const msg = document.getElementById('tool-msg');
-  msg.textContent = '下载官方封面…';
-  const r = await fetch(`/api/cover_from_dlsite/${gid}`, {method: 'POST'});
-  const j = await r.json();
-  if (j.ok) {
-    document.querySelector('.cover-big').src = `{{ url_for('cover', game_id=g.id) }}?t=${Date.now()}`;
-    msg.textContent = '✓ 已下载并存入游戏目录 [DLFetch]/';
-  } else {
-    msg.textContent = '✗ ' + (j.message || '失败');
-  }
-};
-document.getElementById('btn-diagnose').onclick = async () => {
-  const r = await fetch(`/api/diagnose/${gid}`);
-  const j = await r.json();
-  if (!j.ok) { document.getElementById('tool-msg').textContent = j.message || j; return; }
-  const msg = [`全深度 exe ${j.exe_count} 个:`];
-  for (const p of j.all_exes.slice(0, 12)) msg.push('  ' + p);
-  msg.push('顶层文件: ' + j.top_files.slice(0, 14).join(', '));
-  document.getElementById('tool-msg').textContent = msg.join('\n');
-};
 document.getElementById('btn-open-dir').onclick = async () => {
   const r = await fetch(`/api/open_folder/${gid}`, {method: 'POST'});
   const j = await r.json();
-  document.getElementById('tool-msg').textContent = j.ok ? '✓ 已打开资源管理器' : '✗ ' + (j.message || '失败');
+  document.getElementById('launch-msg').textContent =
+    j.ok ? '✓ 已打开资源管理器' : '✗ ' + (j.message || '失败');
 };
 document.getElementById('btn-fetch-cover').onclick = async () => {
-  const msg = document.getElementById('tool-msg');
+  const msg = document.getElementById('launch-msg');
   msg.textContent = '下载官方封面…';
   const r = await fetch(`/api/cover_from_dlsite/${gid}`, {method: 'POST'});
   const j = await r.json();
@@ -152,13 +120,20 @@ document.getElementById('btn-fetch-cover').onclick = async () => {
   }
 };
 document.getElementById('btn-diagnose').onclick = async () => {
+  const out = document.getElementById('tool-msg');
+  out.hidden = false;
+  out.textContent = '诊断中…';
   const r = await fetch(`/api/diagnose/${gid}`);
   const j = await r.json();
-  if (!j.ok) { document.getElementById('tool-msg').textContent = j.message; return; }
-  document.getElementById('tool-msg').textContent =
-    `全深度 exe ${j.exe_count} 个: ` + j.all_exes.slice(0, 10).join(' | ') +
-    ' | 顶层: ' + j.top_files.slice(0, 12).join(', ');
+  if (!j.ok) { out.textContent = '✗ ' + (j.message || '诊断失败'); return; }
+  const lines = [`exe ${j.exe_count} 个（全深度扫描）：`];
+  j.all_exes.slice(0, 12).forEach((p, i) => lines.push(`  ${i + 1}. ${p}`));
+  if (j.exe_count > 12) lines.push(`  …共 ${j.exe_count} 个`);
+  lines.push('', `顶层文件 ${j.top_files.length} 个：`);
+  lines.push('  ' + j.top_files.slice(0, 14).join('  '));
+  out.textContent = lines.join('\n');
 };
+
 document.getElementById('btn-launch').onclick = async () => {
   const body = 'exe=' + encodeURIComponent(document.getElementById('exe-select').value);
   const r = await fetch(`/api/launch/${gid}`, {method: 'POST',

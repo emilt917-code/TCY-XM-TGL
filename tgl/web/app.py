@@ -144,6 +144,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         g = db.get_game(game_id)
         if not g:
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        if not request.form.get("exe") and not (g.get("exe_candidates") or []):
+            # 旧记录候选为空：实时扫描兜底并写回，下次启动直接可用
+            from tgl.core.scanner import _exe_candidates
+            root = g.get("game_root") or g["path"]
+            if root and os.path.isdir(root):
+                cands = _exe_candidates(root)
+                if cands:
+                    db._set(g["id"], exe_candidates=json.dumps(cands))
         try:
             detail = launcher_mod.launch(g, settings, request.form.get("exe") or None)
             return jsonify({"ok": True, "message": detail})

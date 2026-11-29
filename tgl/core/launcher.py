@@ -10,14 +10,22 @@ class LaunchError(Exception):
 
 
 def resolve_exe(game: dict) -> str:
-    """决定要启动的 exe：手动指定 > 候选第一个。"""
+    """决定要启动的 exe：手动指定 > 候选第一个 > 实时扫描兜底。
+
+    兜底场景：记录由旧版代码扫描入库，exe_candidates 字段为空，
+    但文件实际存在（诊断能扫到）。实时扫描复用 scanner 的候选逻辑。
+    """
     exe = game.get("exe_override") or ""
     if exe:
         return exe
     cands = game.get("exe_candidates") or []
     if not cands:
+        from tgl.core.scanner import _exe_candidates
+        root = game.get("game_root") or game.get("path") or ""
+        cands = _exe_candidates(root) if root and os.path.isdir(root) else []
+    if not cands:
         raise LaunchError("目录下未找到可执行文件（或被排除规则滤掉）")
-    return os.path.join(game["path"], cands[0])
+    return os.path.join(game.get("game_root") or game["path"], cands[0])
 
 
 def launch(game: dict, settings, exe: str | None = None) -> str:
