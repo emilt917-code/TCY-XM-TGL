@@ -1,3 +1,7 @@
+# TGL 更新日志（TCY's Game Library）
+
+格式：`stable-vX.Y.Z.W — 日期`，四段版本制。tag 只在 TCY 号令下打。
+
 ## stable-v0.1.3.0 — 2026-11-30
 
 - 新功能：存储统一——抓取信息汇总 dlsite_cache.json、封面统一 covers/，游戏目录零工具产物

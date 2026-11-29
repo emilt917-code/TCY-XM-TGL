@@ -166,10 +166,10 @@ def _from_changelog() -> list[dict]:
     if not text:
         return []
     versions = []
-    for block in text.split("\n## ")[1:]:
+    for block in text.split("\n## "):
         lines = block.strip().splitlines()
-        if not lines:
-            continue
+        if not lines or not lines[0].strip().startswith("stable-v"):
+            continue   # 非版本块（文件头/空段）跳过；首块也要解析（2026-11-30：CHANGELOG 头丢失时首块=最新版被丢的教训）
         header = lines[0].strip()
         tag = header.split(" — ")[0]
         date = header.split(" — ")[1] if " — " in header else ""
