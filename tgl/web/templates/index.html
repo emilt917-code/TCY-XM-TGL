@@ -132,6 +132,23 @@ if (sMaxR && sMaxN) {
   sMaxR.addEventListener('change', () => document.getElementById('chipsForm').submit());
   sMaxN.addEventListener('change', () => { sMaxR.value = sMaxN.value || {{ size_max_gb + 1 }}; document.getElementById('chipsForm').submit(); });
 }
+// 年份/体积「启用」勾选：未启用时禁用控件（不提交、不计入生效数）
+function syncEnable(cb, ids) {
+  ids.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = !cb.checked; });
+}
+const yEn = document.getElementById('year-enabled');
+if (yEn) yEn.addEventListener('change', function() {
+  syncEnable(this, ['yearFromVal', 'yearToVal']);
+  document.querySelectorAll('input[name=year_from], input[name=year_to]').forEach(el => el.disabled = !this.checked);
+  document.getElementById('chipsForm').submit();
+});
+const sEn = document.getElementById('size-enabled');
+if (sEn) sEn.addEventListener('change', function() {
+  ['sizeMinN', 'sizeMinR', 'sizeMaxR', 'sizeMaxN'].forEach(id => {
+    const el = document.getElementById(id); if (el) el.disabled = !this.checked;
+  });
+  document.getElementById('chipsForm').submit();
+});
 // 筛选项变更即应用（免点搜索按钮）
 document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').forEach(el => {
   el.addEventListener('change', () => document.getElementById('chipsForm').submit());

@@ -191,9 +191,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if year_to and _ymax and year_to < _ymax:
             games = [g for g in games if (g.get("date") or "0000")[:4] <= year_to]
 
+        # 滑块默认停在极值=未启用，不计入生效数也不参与过滤
+        year_used = bool(year_from and (not years_all or year_from > years_all[0])) \
+            or bool(year_to and years_all and year_to < years_all[-1])
+        size_used = bool(size_min or size_max)
         active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
-                                             rating_min, size_min, size_max,
-                                             year_from, year_to))
+                                             rating_min, year_used, size_used))
         return render_template("index.html", games=games, stats=db.stats(),
                                engines_all=engines_all, circles_all=circles_all.most_common(),
                                tags_all=tags_all.most_common(), years_all=years_all,
@@ -202,6 +205,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                tags_sel=tags_sel, rating_min=rating_min,
                                size_min=size_min, size_max=size_max,
                                year_from=year_from, year_to=year_to,
+                               year_used=year_used, size_used=size_used,
                                active_count=active_count,
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running)
@@ -572,7 +576,11 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         import json as _json
         path = data_file(_FULL_EXPORT)
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
-                   "games": []}
+                   "games": [],
+                   "settings": {k: settings.get(k) for k in
+                                ("scan_root", "whitelist_extra", "mtool_path",
+                                 "port", "dlsite_cookie", "cover_exts")
+                                if settings.get(k)}}
         for g in db.list_games():
             payload["games"].append({
                 "path": g["path"], "folder_name": g["folder_name"],
@@ -601,6 +609,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": "工具目录没有 TGL全量导出.json，请先导出"}), 400
         with open(path, encoding="utf-8") as f:
             payload = _json.load(f)
+        # 全局设置回填（TCY：所有个人配置不分散；cookie/proxy 为敏感字段仅存本地文件）
+        st = payload.get("settings") or {}
+        if st:
+            settings.update(**{k: v for k, v in st.items()
+                               if k in ("scan_root", "whitelist_extra", "mtool_path",
+                                        "port", "dlsite_cookie", "cover_exts")})
         by_path = {g["path"]: g for g in db.list_games()}
         updated = 0
         missing = []
@@ -633,6 +647,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 updated += 1
         oplog.log("FULL-IMPORT", f"导入更新 {updated} 款（未匹配 {len(missing)} 款）")
         msg = f"导入完成：更新 {updated} 款"
+        if st:
+            msg += " + 全局设置（含扫描根目录/白名单/MTool/cookie）"
         if missing:
             msg += f"（{len(missing)} 款在本库未找到，多为不同机器的库）"
         return jsonify({"ok": True, "message": msg})
