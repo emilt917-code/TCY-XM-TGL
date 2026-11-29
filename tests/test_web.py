@@ -28,7 +28,8 @@ def test_index_empty(tmp_path):
     c = app.test_client()
     r = c.get("/")
     assert r.status_code == 200
-    assert b"v0.1.1.0" in r.data and b"TCY-XM" in r.data
+    import tgl
+    assert tgl.VERSION.encode() in r.data and b"TCY-XM" in r.data
 
 
 def test_scan_and_index_flow(tmp_path):
