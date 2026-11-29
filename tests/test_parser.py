@@ -48,7 +48,7 @@ def test_size_mb():
 def test_title_fallback():
     r = parse_name("A Lose Hero in the Castle of the Succubi")
     assert r.title == "A Lose Hero in the Castle of the Succubi"
-    r2 = parse_name("MTool_146F3A3F_不要分享")
+    r2 = parse_name("MTool")
     assert r2.title
 
 

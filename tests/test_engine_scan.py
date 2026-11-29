@@ -65,7 +65,7 @@ def test_scan_whitelist_and_fields(tmp_path):
     root = tmp_path / "games"
     root.mkdir()
     _mk(root, "[2023-10-14][RPG][RJ299002]天堂地狱", files=["Game.exe"])
-    _mk(root, "MTool_146F3A3F_不要分享", files=["MTool.exe"])
+    _mk(root, "MTool", files=["MTool.exe"])
     _mk(root, "RPG存档修改器", files=["edit.exe"])
     entries = scan(str(root))
     assert len(entries) == 1
