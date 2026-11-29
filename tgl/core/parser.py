@@ -1,0 +1,114 @@
+"""目录名解析：日期 / 类型标签 / 体积 / 标题残留。
+
+实测命名风格（766 个样本归纳）：
+  [2023-10-14][RPG][官繁][RJ299002...][Hoi Hoi Hoi]天堂地狱人妻与床催情偷窥
+  [2025-10-11][SLG官中][RJ01473325][MofuMofuGames]忍法帖 6.67G
+  2023-8-29[社保RPG][おふろワークス]シエルと淫堕の魔窟
+  [261129][3D社保SLG官中][RJ01739734][Peach BumBum]暴君の玉座 917M
+  [2023-3-30][RPG][RJ439552]...[1.25GB]
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+
+_BRACKETS_RE = re.compile(r"[（\[【〔]\s*(.*?)\s*[）\]】〕]")
+# 日期：2023-3-14 / 2023-10-14 / 261129（YYMMDD）
+_DATE_FULL_RE = re.compile(r"^(20\d{2})[-.](\d{1,2})[-.](\d{1,2})$")
+_DATE_YYMMDD_RE = re.compile(r"^(2[0-9])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$")
+_SIZE_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*(GB|MB|G|M|T)$", re.IGNORECASE)
+# 类型关键词（出现即记为标签）
+_GENRE_KEYWORDS = [
+    "RPG", "ARPG", "SRPG", "ACT", "SLG", "RPGSLG", "FPS", "TPS", "VN", "ADV",
+    "3D", "2.5D", "像素", "动态", "横版", "拔作", "音游", "卡牌", "rogue",
+    "肉鸽", "Roguelite", "Roguelike", "模拟经营", "格斗", "拳击", "武侠",
+    "东方", "魔物娘", "NTR", "社交恐惧", "高血压",
+]
+_GENRE_RE = re.compile("|".join(_GENRE_KEYWORDS), re.IGNORECASE)
+
+
+@dataclass
+class ParsedName:
+    raw: str
+    codes_bracket: str = ""          # 原始名里第一个方括号原样内容（调试用）
+    date: str = ""                   # 归一化为 YYYY-MM-DD
+    genre_tags: list[str] = field(default_factory=list)
+    size_mb: float | None = None
+    circle: str = ""                 # 疑似社团名（非日期/标签/体积的括号段）
+    title: str = ""                  # 剩余标题
+
+
+def _norm_date(text: str) -> str:
+    m = _DATE_FULL_RE.match(text)
+    if m:
+        return f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
+    m = _DATE_YYMMDD_RE.match(text)
+    if m:
+        return f"20{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    return ""
+
+
+def _norm_size_mb(text: str) -> float | None:
+    m = _SIZE_RE.match(text)
+    if not m:
+        return None
+    val = float(m.group(1))
+    unit = m.group(2).upper()
+    if unit in ("T",):
+        return val * 1024
+    if unit in ("G", "GB"):
+        return val * 1024
+    return val  # MB/M
+
+
+def _is_genre(text: str) -> bool:
+    return bool(_GENRE_RE.search(text))
+
+
+def parse_name(name: str) -> ParsedName:
+    parsed = ParsedName(raw=name)
+    # 去掉扩展名（个别目录带 .zip）
+    stem = re.sub(r"\.(zip|7z|rar)$", "", name, flags=re.IGNORECASE)
+    # 全文补充类型标签（括号外的也算，如 "2026-11-15-3D社保SLG汉化-RJ..."）
+    for kw in _GENRE_KEYWORDS:
+        if re.search(re.escape(kw), stem, re.IGNORECASE) and kw.upper() not in \
+                [t.upper() for t in parsed.genre_tags]:
+            parsed.genre_tags.append(kw)
+    leftovers: list[str] = []
+    for token in _BRACKETS_RE.findall(stem):
+        token = token.strip()
+        if not token:
+            continue
+        if _norm_date(token):
+            parsed.date = _norm_date(token)
+        elif _norm_size_mb(token) is not None:
+            parsed.size_mb = _norm_size_mb(token)
+        elif _is_genre(token):
+            for piece in re.split(r"[+&,，、/]", token):
+                piece = piece.strip()
+                if piece and piece.upper() not in [t.upper() for t in parsed.genre_tags]:
+                    if _is_genre(piece) or len(piece) <= 12:
+                        parsed.genre_tags.append(piece)
+        else:
+            leftovers.append(token)
+    # 无括号日期兜底：前缀 2023-8-29 / 261129
+    if not parsed.date:
+        m = re.match(r"^(20\d{2}[-.]\d{1,2}[-.]\d{1,2}|2\d{5})", stem)
+        if m:
+            parsed.date = _norm_date(m.group(1))
+    if leftovers:
+        parsed.circle = leftovers[-1]   # 社团名通常紧贴标题之前
+    # 括号外体积兜底（尾部 917M / 1.25GB 等）
+    if parsed.size_mb is None:
+        tail = re.search(r"(\d+(?:\.\d+)?)\s*(GB|G|MB|M)\b", stem, re.IGNORECASE)
+        if tail:
+            parsed.size_mb = _norm_size_mb(tail.group(1) + tail.group(2))
+    # 标题 = 去掉全部括号段后的剩余文本
+    rest = _BRACKETS_RE.sub(" ", stem)
+    rest = re.sub(r"^\s*[\d.\-]+\s*", " ", rest)          # 去前导日期
+    rest = re.sub(r"[\s.·\-–—]+$", "", rest).strip(" 　")
+    parsed.title = re.sub(r"\s{2,}", " ", rest).strip()
+    parsed.title = re.sub(r"^[-.、\s]+", "", parsed.title)
+    if not parsed.title:
+        parsed.title = leftovers[0] if leftovers else stem.strip()
+    return parsed

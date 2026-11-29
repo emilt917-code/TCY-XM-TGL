@@ -1,0 +1,153 @@
+"""DLsite 信息抓取：限速 + 本地缓存 + 年龄确认 cookie + 可选代理。
+
+设计原则（TCY 定）：谨慎反爬 —— 请求间隔 ≥3s、结果永久缓存、失败即弃不重试轰炸。
+cookie/proxy 由 TCY 提供配置。
+"""
+from __future__ import annotations
+
+import json
+import re
+import time
+
+import requests
+
+_MIN_INTERVAL = 3.0          # 两次请求最小间隔（秒）
+_LAST_REQUEST = [0.0]
+
+# 番号前缀 → 候选作品页（按序尝试）
+_SECTIONS = ["maniax", "home", "pro", "books"]
+
+
+def _work_urls(code: str) -> list[str]:
+    base = "https://www.dlsite.com"
+    return [f"{base}/{sec}/work/=/product_id/{code}.html" for sec in _SECTIONS]
+
+
+def _strip_tags(html: str) -> str:
+    return re.sub(r"<[^>]+>", "", html).strip()
+
+
+def parse_work_page(html: str) -> dict:
+    """从作品页 HTML 提取元数据（正则轻解析，不依赖 bs4）。"""
+    meta: dict = {}
+    m = re.search(r'<meta property="og:title" content="([^"]+)"', html)
+    if m:
+        meta["title"] = _strip_tags(m.group(1))
+    m = re.search(r'<meta property="og:image" content="([^"]+)"', html)
+    if m:
+        meta["cover_url"] = m.group(1)
+    m = re.search(r'class="maker_name"[^>]*>.*?<a[^>]*>([^<]+)</a>', html, re.S)
+    if m:
+        meta["circle"] = _strip_tags(m.group(1))
+    if not meta.get("circle"):
+        m = re.search(r'<a href="[^"]*circle[^"]*"[^>]*>([^<]{2,60})</a>', html)
+        if m:
+            meta["circle"] = _strip_tags(m.group(1))
+    # 类型标签：work_genre 区块内的链接
+    genres = re.findall(r'class="_genre[^"]*"[^>]*>([^<]+)</a>', html)
+    meta["tags"] = sorted({g.strip() for g in genres if g.strip()})
+    m = re.search(r'作品発売日[^<]*<[^>]*>(?:\s|<[^>]*>)*([0-9／/-]{8,12})', html)
+    if m:
+        meta["release_date"] = m.group(1).replace("／", "/")
+    m = re.search(r"(20\d{2}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}|\d{4}年)", html)
+    if "release_date" not in meta and m:
+        meta["release_date"] = m.group(1)
+    # 年龄区块出现 = R18 作品页正常加载
+    meta["r18"] = bool(re.search(r"R18|18禁|成人向け", html))
+    return meta
+
+
+class DLsiteFetcher:
+    def __init__(self, cookie: str = "", proxy: str = "",
+                 min_interval: float = _MIN_INTERVAL, clock=None):
+        self.session = requests.Session()
+        # 年龄确认 cookie（R18 页面必须）
+        self.session.cookies.set("adultchecked", "1", domain=".dlsite.com")
+        if cookie:
+            for pair in cookie.split(";"):
+                if "=" in pair:
+                    k, v = pair.split("=", 1)
+                    self.session.cookies.set(k.strip(), v.strip(), domain=".dlsite.com")
+        self.proxies = {"http": proxy, "https": proxy} if proxy else None
+        self.min_interval = min_interval
+        self.clock = clock or time.monotonic
+        self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                                      "AppleWebKit/537.36 Chrome/120 Safari/537.36",
+                        "Referer": "https://www.dlsite.com/"}
+
+    def _throttle(self):
+        now = self.clock()
+        wait = self.min_interval - (now - _LAST_REQUEST[0])
+        if wait > 0:
+            time.sleep(wait)
+        _LAST_REQUEST[0] = self.clock()
+
+    def fetch(self, code: str) -> dict | None:
+        """抓取单码信息；找不到/失败返回 None（调用方缓存空结果防轰炸）。"""
+        html = None
+        for url in _work_urls(code):
+            self._throttle()
+            try:
+                r = self.session.get(url, headers=self.headers,
+                                     proxies=self.proxies, timeout=20)
+            except requests.RequestException:
+                continue
+            if r.status_code == 200 and ("work_name" in r.text or "og:title" in r.text):
+                html = r.text
+                break
+        if not html:
+            return None
+        meta = parse_work_page(html)
+        meta["code"] = code
+        return meta
+
+    def download_cover(self, cover_url: str, save_path: str) -> bool:
+        try:
+            self._throttle()
+            r = self.session.get(cover_url, headers=self.headers,
+                                 proxies=self.proxies, timeout=30)
+            if r.status_code == 200 and r.content[:2] != b"":
+                with open(save_path, "wb") as f:
+                    f.write(r.content)
+                return True
+        except (requests.RequestException, OSError):
+            pass
+        return False
+
+
+def merge_meta(game_tags: list[str], meta: dict | None) -> dict:
+    """合并抓取元数据：标签并入，其余返回待存字段。"""
+    out = {"tags_added": [], "meta": meta}
+    if meta and meta.get("tags"):
+        existing = {t.lower() for t in game_tags}
+        for t in meta["tags"]:
+            if t.lower() not in existing:
+                game_tags.append(t)
+                existing.add(t.lower())
+                out["tags_added"].append(t)
+    return out
+
+
+def load_cache(cache_path: str) -> dict:
+    try:
+        with open(cache_path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_cache(cache_path: str, cache: dict):
+    with open(cache_path, "w", encoding="utf-8") as f:
+        json.dump(cache, f, ensure_ascii=False, indent=1)
+
+
+def fetch_with_cache(fetcher: DLsiteFetcher, code: str, cache_path: str,
+                     force: bool = False) -> dict | None:
+    """带永久缓存的抓取入口（cache: {code: meta|null}）。"""
+    cache = load_cache(cache_path)
+    if not force and code in cache:
+        return cache[code]
+    meta = fetcher.fetch(code)
+    cache[code] = meta
+    save_cache(cache_path, cache)
+    return meta

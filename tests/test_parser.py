@@ -1,0 +1,52 @@
+"""目录名解析测试（G 盘实测样本）。"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from tgl.core.parser import parse_name  # noqa: E402
+
+
+def test_full_form():
+    r = parse_name("[2023-10-14][RPG][官繁][RJ299002RJ305971RJ381409][Hoi Hoi Hoi]天堂地狱人妻与床催情偷窥")
+    assert r.date == "2023-10-14"
+    assert "RPG" in r.genre_tags
+    assert r.circle == "Hoi Hoi Hoi"
+    assert "天堂地狱人妻与床催情偷窥" in r.title
+
+
+def test_date_prefix_and_size():
+    r = parse_name("[2023-3-30][RPG][RJ439552][シロクロソフト]アルケミストクエスト_Ver01[1.25GB]")
+    assert r.date == "2023-03-30"
+    assert r.size_mb == 1.25 * 1024
+    assert "RPG" in r.genre_tags
+
+
+def test_yymmdd_date():
+    r = parse_name("[261129][3D社保SLG官中][RJ01739734][Peach BumBum]暴君の玉座 917M")
+    assert r.date == "2026-11-29"
+    assert r.size_mb == 917
+    assert any("3D" in t for t in r.genre_tags)
+
+
+def test_date_prefix_no_bracket():
+    r = parse_name("2023-8-29[社保RPG][おふろワークス]シエルと淫堕の魔窟")
+    assert r.date == "2023-08-29"
+    assert r.circle == "おふろワークス"
+
+
+def test_tags_from_outside_brackets():
+    r = parse_name("2026-11-15-3D社保SLG汉化-RJ01738056-へコバース]ヒプノワーカー 2.86")
+    assert any("3D" in t for t in r.genre_tags)
+    assert any("SLG" in t for t in r.genre_tags)
+
+
+def test_size_mb():
+    assert parse_name("[2023-10-3][像素社保ACT]モン娘征服記[280M]").size_mb == 280
+    assert parse_name("[2026-2-14][RPG官中]降魔彩风 865M").size_mb == 865  # 括号外尾部体积也采信
+
+
+def test_title_fallback():
+    r = parse_name("A Lose Hero in the Castle of the Succubi")
+    assert r.title == "A Lose Hero in the Castle of the Succubi"
+    r2 = parse_name("MTool_146F3A3F_不要分享")
+    assert r2.title

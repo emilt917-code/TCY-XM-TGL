@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}设置{% endblock %}
+{% block content %}
+<h1>设置</h1>
+<form method="post" class="settings">
+  <label>扫描根目录
+    <input type="text" name="scan_root" value="{{ s.scan_root }}" placeholder="G:\Games Program Files\112720]3">
+  </label>
+  <label>MTool 路径（R3 生效）
+    <input type="text" name="mtool_path" value="{{ s.mtool_path }}" placeholder="MTool.exe 路径">
+  </label>
+  <label>白名单补充（每行一个目录名，扫描时跳过）
+    <textarea name="whitelist_extra" rows="5">{{ s.whitelist_extra | join('\n') }}</textarea>
+  </label>
+  <button type="submit">保存</button>
+</form>
+<p class="mono">数据文件：{{ request.url_root }} → 数据库与设置存储于程序数据目录（便携）</p>
+{% endblock %}

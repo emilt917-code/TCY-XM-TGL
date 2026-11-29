@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}TGL{% endblock %} — TCY's Game Library</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="{{ url_for('index') }}">🎮 TGL</a>
+    <nav>
+      <a href="{{ url_for('index') }}">封面墙</a>
+      <a href="{{ url_for('settings_page') }}">设置</a>
+      <a href="{{ url_for('stats_page') }}">统计</a>
+    </nav>
+    <span class="ver">v{{ version }} · {{ author }}</span>
+  </header>
+  {% if scanning %}<div class="notice">⏳ 扫描进行中（见下方进度）</div>{% endif %}
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="foot">TGL v{{ version }} — TCY's Game Library · 作者 {{ author }} · 本地数据库，不出网</footer>
+</body>
+</html>

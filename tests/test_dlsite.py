@@ -1,0 +1,102 @@
+"""DLsite 抓取与合并测试（monkeypatch 网络，不发真请求）。"""
+import json
+import os
+import sys
+
+import pytest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from tgl.core import dlsite as dl  # noqa: E402
+
+FAKE_HTML = '''
+<html><head>
+<meta property="og:title" content="テスト作品　完成版">
+<meta property="og:image" content="https://img.dlsite.jp/resize/test.jpg">
+</head><body>
+<div class="maker_name"><a href="...">テストサークル</a></div>
+<a class="_genre" href="#">RPG</a><a class="_genre" href="#">石刻</a>
+作品発売日 2023年10月14日
+<span>R18</span></body></html>
+'''
+
+
+class FakeResponse:
+    def __init__(self, status=200, text=""):
+        self.status_code = status
+        self.text = text
+
+
+def test_parse_work_page():
+    meta = dl.parse_work_page(FAKE_HTML)
+    assert meta["title"] == "テスト作品　完成版"
+    assert meta["cover_url"].endswith("test.jpg")
+    assert meta["circle"] == "テストサークル"
+    assert "RPG" in meta["tags"] and "石刻" in meta["tags"]
+    assert meta["release_date"] == "2023年10月14日"
+    assert meta["r18"] is True
+
+
+def test_work_urls_order():
+    urls = dl._work_urls("RJ299002")
+    assert urls[0].startswith("https://www.dlsite.com/maniax/")
+    assert "product_id/RJ299002.html" in urls[0]
+
+
+def test_fetch_tries_sections(monkeypatch):
+    f = dl.DLsiteFetcher(min_interval=0)
+    calls = []
+
+    def fake_get(url, **kw):
+        calls.append(url)
+        if "maniax" in url:
+            return FakeResponse(404)
+        return FakeResponse(200, FAKE_HTML)
+
+    monkeypatch.setattr(f.session, "get", fake_get)
+    meta = f.fetch("RG123456")
+    assert meta["code"] == "RG123456"
+    assert len(calls) == 2   # maniax 404 → home 命中
+
+
+def test_fetch_all_fail_returns_none(monkeypatch):
+    f = dl.DLsiteFetcher(min_interval=0)
+    monkeypatch.setattr(f.session, "get",
+                        lambda url, **kw: FakeResponse(404))
+    assert f.fetch("RJ999999") is None
+
+
+def test_fetch_with_cache(monkeypatch, tmp_path):
+    cache = str(tmp_path / "cache.json")
+    f = dl.DLsiteFetcher(min_interval=0)
+    monkeypatch.setattr(f, "fetch", lambda code: {"title": "x", "code": code})
+    m1 = dl.fetch_with_cache(f, "RJ1", cache)
+    assert m1["title"] == "x"
+    # 第二次走缓存（fetch 被替换为会抛错的版本以证明未调用）
+    def boom(code):
+        raise RuntimeError("should not be called")
+    monkeypatch.setattr(f, "fetch", boom)
+    m2 = dl.fetch_with_cache(f, "RJ1", cache)
+    assert m2["title"] == "x"
+
+
+def test_rate_limit(monkeypatch):
+    tick = [0]
+    def clock():
+        tick[0] += 1
+        return [0, 0, 10, 10, 10, 10, 10, 10][tick[0] - 1] if tick[0] <= 8 else 10
+    f = dl.DLsiteFetcher(min_interval=3.0, clock=clock)
+    slept = []
+    monkeypatch.setattr(time_mod := __import__("time"), "sleep",
+                        lambda s: slept.append(s))
+    monkeypatch.setattr(f.session, "get", lambda url, **kw: FakeResponse(404))
+    f.fetch("RJ1")
+    assert any(s >= 3 for s in slept)
+
+
+def test_merge_meta():
+    tags = ["RPG"]
+    out = dl.merge_meta(tags, {"tags": ["RPG", "石刻", "魔法"]})
+    assert out["tags_added"] == ["石刻", "魔法"]
+    assert tags == ["RPG", "石刻", "魔法"]
+    out2 = dl.merge_meta(tags, None)
+    assert out2["tags_added"] == []

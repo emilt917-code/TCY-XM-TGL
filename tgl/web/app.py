@@ -1,0 +1,258 @@
+"""TGL Flask 应用工厂与路由。"""
+from __future__ import annotations
+
+import json
+import os
+
+from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
+
+import tgl
+from tgl.core import covers
+from tgl.core.db import GameDB
+from tgl.core.paths import data_file  # 复用 JVault 同款便携定位
+from tgl.core import dlsite as dlsite_mod
+from tgl.core import launcher as launcher_mod
+from tgl.core.scan_runner import ScanRunner
+from tgl.core.settings import Settings
+
+_scan_runner: ScanRunner | None = None
+
+
+def create_app(db_path: str | None = None, settings_path: str | None = None) -> Flask:
+    global _scan_runner
+    app = Flask(__name__)
+    db_path = db_path or data_file("tgl.db")
+    settings_path = settings_path or data_file("tgl_settings.json")
+    db = GameDB(db_path)
+    settings = Settings(settings_path)
+    _scan_runner = ScanRunner(db, settings)
+    app.config["DB"] = db
+    app.config["SETTINGS"] = settings
+    app.config["SCAN_RUNNER"] = _scan_runner
+
+    # ------------------------------------------------ 页面
+    @app.route("/")
+    def index():
+        q = request.args.get("q", "").strip()
+        sort = request.args.get("sort", "date DESC")
+        tag = request.args.get("tag", "").strip()
+        games = db.list_games(order=sort)
+        if q:
+            ql = q.lower()
+            games = [g for g in games if ql in json.dumps(
+                [g["folder_name"], g["title"], g["title_manual"],
+                 str(g["codes"]), g["notes"]], ensure_ascii=False).lower()]
+        if tag:
+            games = [g for g in games if tag.lower() in
+                     [t.lower() for t in g["tags"]]]
+        stats = db.stats()
+        tags = sorted({t for g in games for t in g["tags"]})
+        return render_template("index.html", games=games, stats=stats,
+                               tags=tags, q=q, sort=sort, tag=tag,
+                               version=tgl.VERSION, author=tgl.AUTHOR,
+                               scanning=_scan_runner.running)
+
+    @app.route("/game/<int:game_id>")
+    def game_page(game_id: int):
+        g = db.get_game(game_id)
+        if not g:
+            return redirect(url_for("index"))
+        imgs = covers.list_images(g["path"])
+        return render_template("game.html", g=g, images=imgs,
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/settings", methods=["GET", "POST"])
+    def settings_page():
+        if request.method == "POST":
+            settings.update(
+                scan_root=request.form.get("scan_root", ""),
+                mtool_path=request.form.get("mtool_path", ""),
+                whitelist_extra=[w.strip() for w in
+                                 request.form.get("whitelist_extra", "").splitlines()
+                                 if w.strip()],
+            )
+            return redirect(url_for("settings_page"))
+        return render_template("settings.html", s=settings.data,
+                               version=tgl.VERSION, author=tgl.AUTHOR,
+                               scanning=_scan_runner.running)
+
+    # ------------------------------------------------ 动作
+    @app.route("/scan/start", methods=["POST"])
+    def scan_start():
+        started = _scan_runner.start()
+        return jsonify({"ok": started, "message": "" if started else "扫描已在进行"})
+
+    @app.route("/scan/stop", methods=["POST"])
+    def scan_stop():
+        _scan_runner.stop()
+        return jsonify({"ok": True})
+
+    @app.route("/scan/events")
+    def scan_events():
+        def gen():
+            import time
+            while True:
+                for ev in _scan_runner.drain():
+                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+                if not _scan_runner.running:
+                    yield "data: {\"type\": \"idle\"}\n\n"
+                    break
+                time.sleep(0.4)
+        return Response(gen(), mimetype="text/event-stream")
+
+    @app.route("/api/rating/<int:game_id>", methods=["POST"])
+    def api_rating(game_id: int):
+        try:
+            rating = int(request.form.get("rating", 0))
+            if not 0 <= rating <= 5:
+                return jsonify({"ok": False, "message": "评分需在 0-5"}), 400
+            db.set_rating(game_id, rating)
+            return jsonify({"ok": True})
+        except ValueError:
+            return jsonify({"ok": False, "message": "评分需为数字"}), 400
+
+    @app.route("/api/notes/<int:game_id>", methods=["POST"])
+    def api_notes(game_id: int):
+        db.set_notes(game_id, request.form.get("notes", ""))
+        return jsonify({"ok": True})
+
+    @app.route("/api/launch/<int:game_id>", methods=["POST"])
+    def api_launch(game_id: int):
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        try:
+            detail = launcher_mod.launch(g, settings, request.form.get("exe") or None)
+            return jsonify({"ok": True, "message": detail})
+        except launcher_mod.LaunchError as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/exe_override/<int:game_id>", methods=["POST"])
+    def api_exe_override(game_id: int):
+        db.set_exe_override(game_id, request.form.get("exe", ""))
+        return jsonify({"ok": True})
+
+    @app.route("/api/launch_mode/<int:game_id>", methods=["POST"])
+    def api_launch_mode(game_id: int):
+        mode = request.form.get("mode", "direct")
+        try:
+            db.set_launch_mode(game_id, mode)
+            return jsonify({"ok": True})
+        except AssertionError:
+            return jsonify({"ok": False, "message": "mode 需为 direct/mtool"}), 400
+
+    @app.route("/api/fetch/<int:game_id>", methods=["POST"])
+    def api_fetch(game_id: int):
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        codes = (g.get("codes") or {}).get("dlsite") or []
+        if not codes:
+            return jsonify({"ok": False, "message": "此游戏无 DLsite 番号"}), 400
+        fetcher = dlsite_mod.DLsiteFetcher(
+            cookie=settings.get("dlsite_cookie") or "",
+            proxy=settings.get("proxy") or "")
+        merged = None
+        for code in codes[:2]:
+            meta = dlsite_mod.fetch_with_cache(
+                fetcher, code, data_file("dlsite_cache.json"),
+                force=bool(request.form.get("force")))
+            if meta:
+                merged = meta
+                break
+        if not merged:
+            return jsonify({"ok": False, "message": "抓取失败（留空可稍后重试）"})
+        result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
+        db.set_dlsite_meta(game_id, merged)
+        return jsonify({"ok": True, "meta": merged,
+                        "tags_added": result["tags_added"]})
+
+    @app.route("/stats")
+    def stats_page():
+        stats = db.stats()
+        tags = {}
+        for g in db.list_games():
+            for t in g["tags"]:
+                tags[t] = tags.get(t, 0) + 1
+        top_tags = sorted(tags.items(), key=lambda kv: -kv[1])[:10]
+        return render_template("stats.html", stats=stats,
+                               top_tags=top_tags,
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/api/cover/<int:game_id>", methods=["POST"])
+    def api_cover(game_id: int):
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        chosen = request.form.get("image", "")
+        if chosen:
+            real = os.path.realpath(chosen)
+            if not real.startswith(os.path.realpath(g["path"]) + os.sep) and \
+                    real != os.path.realpath(g["path"]):
+                return jsonify({"ok": False, "message": "封面必须来自游戏目录内"}), 400
+            db.set_cover(game_id, chosen)
+            return jsonify({"ok": True, "cover": chosen})
+        auto = covers.pick_default_cover(g["path"])
+        db.set_cover(game_id, auto)
+        return jsonify({"ok": True, "cover": auto})
+
+    @app.route("/cover/<int:game_id>")
+    def cover(game_id: int):
+        g = db.get_game(game_id)
+        if not g:
+            return _placeholder_svg()
+        cover_path = g.get("cover_path", "")
+        if not cover_path or not os.path.exists(cover_path):
+            cover_path = covers.pick_default_cover(g["path"])   # 首次自动选取
+            if cover_path:
+                db.set_cover(game_id, cover_path)
+        if not cover_path:
+            return _placeholder_svg()
+        return _send_image(cover_path)
+
+    @app.route("/image/<int:game_id>/<path:filename>")
+    def image(game_id: int, filename: str):
+        g = db.get_game(game_id)
+        if not g:
+            return "", 404
+        full = os.path.realpath(os.path.join(g["path"], filename))
+        if not full.startswith(os.path.realpath(g["path"]) + os.sep):
+            return "", 403
+        if not os.path.isfile(full):
+            return "", 404
+        return _send_image(full)
+
+    def _send_image(path: str):
+        ext = os.path.splitext(path)[1].lower().lstrip(".")
+        mime = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+                "webp": "image/webp", "gif": "image/gif", "bmp": "image/bmp"}.get(
+                    ext, "application/octet-stream")
+        with open(path, "rb") as f:
+            data = f.read()
+        return Response(data, mimetype=mime)
+
+    def _placeholder_svg():
+        svg = ("<svg xmlns='http://www.w3.org/2000/svg' width='300' height='420'>"
+               "<rect width='100%' height='100%' fill='%23222'/>"
+               "<text x='50%' y='50%' fill='%23777' text-anchor='middle' "
+               "font-size='20'>No Cover</text></svg>")
+        return Response(svg.replace("%23", "#"), mimetype="image/svg+xml")
+
+    return app
+
+
+def main():
+    import webbrowser
+
+    from tgl.core.paths import data_file
+    app = create_app()
+    settings = app.config["SETTINGS"]
+    port = int(settings.get("port") or 8081)
+    threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
+    app.run(host="127.0.0.1", port=port, debug=False)
+
+
+import threading  # noqa: E402  （main 使用）
+
+if __name__ == "__main__":
+    main()

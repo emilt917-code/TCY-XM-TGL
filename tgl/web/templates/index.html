@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}封面墙{% endblock %}
+{% block content %}
+<div class="statsbar">
+  <span>共 {{ stats.total }} 款</span>
+  <span>{{ (stats.total_bytes / 1073741824) | round(1) }} GB</span>
+  <span>已评分 {{ stats.rated }}</span>
+  {% for eng, n in stats.engines.items() %}<span class="tag">{{ eng }} {{ n }}</span>{% endfor %}
+</div>
+
+<form class="toolbar" method="get">
+  <input type="text" name="q" value="{{ q }}" placeholder="搜索 番号/标题/备注…">
+  <select name="tag"><option value="">全部标签</option>
+    {% for t in tags %}<option value="{{ t }}" {% if t == tag %}selected{% endif %}>{{ t }}</option>{% endfor %}
+  </select>
+  <select name="sort">
+    <option value="date DESC" {% if sort == 'date DESC' %}selected{% endif %}>按日期 新→旧</option>
+    <option value="rating DESC" {% if sort == 'rating DESC' %}selected{% endif %}>按评分 高→低</option>
+    <option value="size_bytes DESC" {% if sort == 'size_bytes DESC' %}selected{% endif %}>按体积 大→小</option>
+    <option value="folder_name" {% if sort == 'folder_name' %}selected{% endif %}>按名称</option>
+  </select>
+  <button type="submit">筛选</button>
+</form>
+
+<div class="scanbar" id="scanbar">
+  <button id="scan-start" {% if scanning %}disabled{% endif %}>🔄 重新扫描</button>
+  <button id="scan-stop" {% if not scanning %}disabled{% endif %}>停止</button>
+  <span id="scan-status">{% if scanning %}扫描进行中…{% else %}空闲{% endif %}</span>
+  <div class="bar"><div id="scan-fill" class="fill"></div></div>
+</div>
+
+<div class="grid">
+  {% for g in games %}
+  <a class="card" href="{{ url_for('game_page', game_id=g.id) }}">
+    <img loading="lazy" src="{{ url_for('cover', game_id=g.id) }}" alt="">
+    <div class="card-body">
+      <div class="rating">{% for i in range(5) %}{{ '★' if i < g.rating else '☆' }}{% endfor %}</div>
+      <div class="title" title="{{ g.folder_name }}">{{ g.title_manual or g.title or g.folder_name }}</div>
+      <div class="meta">{{ g.date or '—' }} · {{ g.engine }} · {{ (g.size_bytes / 1073741824) | round(2) }}GB</div>
+      <div class="tags">{% for t in g.tags[:3] %}<span>{{ t }}</span>{% endfor %}</div>
+    </div>
+  </a>
+  {% endfor %}
+</div>
+{% if not games %}<p class="empty">库是空的 —— 去 <a href="{{ url_for('settings_page') }}">设置</a> 配置扫描目录，然后点「重新扫描」。</p>{% endif %}
+
+<script>
+document.getElementById('scan-start').onclick = async () => {
+  await fetch('/scan/start', {method: 'POST'});
+  document.getElementById('scan-status').textContent = '扫描中…';
+  listenEvents();
+};
+document.getElementById('scan-stop').onclick = async () => {
+  await fetch('/scan/stop', {method: 'POST'});
+};
+function listenEvents() {
+  const es = new EventSource('/scan/events');
+  es.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    if (ev.type === 'total') { }
+    if (ev.type === 'progress') {
+      document.getElementById('scan-status').textContent =
+        `${ev.done}/${ev.total} ${ev.current.slice(0, 40)}`;
+      document.getElementById('scan-fill').style.width =
+        (ev.done / ev.total * 100) + '%';
+    }
+    if (ev.type === 'done' || ev.type === 'error' || ev.type === 'cancelled') {
+      es.close();
+      location.reload();
+    }
+  };
+}
+{% if scanning %}listenEvents();{% endif %}
+</script>
+{% endblock %}

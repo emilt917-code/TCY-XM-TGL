@@ -1,0 +1,40 @@
+"""设置持久化：JSON 文件（便携，随程序目录）。"""
+from __future__ import annotations
+
+import json
+import os
+
+DEFAULTS = {
+    "scan_root": "",
+    "whitelist_extra": [],
+    "mtool_path": "",
+    "port": 8081,
+    "dlsite_cookie": "",
+    "cover_exts": [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"],
+}
+
+
+class Settings:
+    def __init__(self, path: str):
+        self.path = path
+        self.data = dict(DEFAULTS)
+        self.load()
+
+    def load(self):
+        if os.path.exists(self.path):
+            try:
+                with open(self.path, encoding="utf-8") as f:
+                    self.data.update(json.load(f))
+            except (OSError, ValueError):
+                pass
+
+    def save(self):
+        with open(self.path, "w", encoding="utf-8") as f:
+            json.dump(self.data, f, ensure_ascii=False, indent=1)
+
+    def get(self, key: str):
+        return self.data.get(key, DEFAULTS.get(key))
+
+    def update(self, **fields):
+        self.data.update(fields)
+        self.save()

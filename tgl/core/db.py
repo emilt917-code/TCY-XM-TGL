@@ -1,0 +1,170 @@
+"""SQLite 数据层：games 表与常用操作。"""
+from __future__ import annotations
+
+import json
+import os
+import sqlite3
+import threading
+import time
+
+DEFAULT_DB = "tgl.db"
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS games (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    path           TEXT NOT NULL UNIQUE,       -- 游戏目录绝对路径
+    folder_name    TEXT NOT NULL,
+    codes          TEXT NOT NULL DEFAULT '{}', -- JSON: {dlsite:[],pro:[],steam:[]}
+    primary_code   TEXT,
+    title          TEXT DEFAULT '',
+    title_manual   TEXT DEFAULT '',            -- 手动修正的标题
+    date           TEXT DEFAULT '',            -- 下载日期（归一化）
+    size_bytes     INTEGER DEFAULT 0,
+    size_mb   REAL,                       -- 文件名标注的体积
+    engine         TEXT DEFAULT '未知',
+    tags           TEXT NOT NULL DEFAULT '[]', -- JSON 数组
+    rating         INTEGER DEFAULT 0,          -- 0-5
+    notes          TEXT DEFAULT '',
+    cover_path     TEXT DEFAULT '',
+    launch_mode    TEXT DEFAULT 'direct',      -- direct / mtool
+    exe_candidates TEXT NOT NULL DEFAULT '[]', -- JSON 数组
+    status         TEXT DEFAULT 'active',      -- active / missing
+    created_at     REAL,
+    updated_at     REAL
+);
+CREATE INDEX IF NOT EXISTS idx_games_code ON games(primary_code);
+CREATE INDEX IF NOT EXISTS idx_games_date ON games(date);
+"""
+
+
+class _LockedConn:
+    """线程安全包装：后台扫描线程与 Flask 主线程共用连接。"""
+
+    def __init__(self, conn: sqlite3.Connection):
+        self._conn = conn
+        self._conn.row_factory = sqlite3.Row
+        self._lock = threading.Lock()
+
+    def execute(self, sql, params=()):
+        with self._lock:
+            return self._conn.execute(sql, params)
+
+    def commit(self):
+        with self._lock:
+            self._conn.commit()
+
+    def executescript(self, sql):
+        with self._lock:
+            self._conn.executescript(sql)
+
+
+class GameDB:
+    def __init__(self, db_path: str = DEFAULT_DB):
+        os.makedirs(os.path.dirname(os.path.abspath(db_path)) or ".", exist_ok=True)
+        self.conn = _LockedConn(sqlite3.connect(db_path, check_same_thread=False))
+        self.conn.executescript(SCHEMA)
+        # 轻量迁移：exe_override 列（老库兼容）
+        cols = [r["name"] for r in self.conn.execute("PRAGMA table_info(games)")]
+        if "exe_override" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN exe_override TEXT DEFAULT ''")
+        if "dlsite_meta" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN dlsite_meta TEXT DEFAULT ''")
+
+    def close(self):
+        self.conn.close()
+
+    # ------------------------------------------------ 写
+    def upsert_from_scan(self, entry) -> int:
+        """扫描条目入库：按 path upsert，保留人工数据（评分/备注/封面/标题修正）。"""
+        now = time.time()
+        existing = self.conn.execute(
+            "SELECT id, rating, notes, cover_path, title_manual FROM games WHERE path=?",
+            (entry.path,)).fetchone()
+        if existing:
+            self.conn.execute(
+                "UPDATE games SET folder_name=?, codes=?, primary_code=?, title=?, "
+                "date=?, size_bytes=?, size_mb=?, engine=?, tags=?, "
+                "exe_candidates=?, status='active', updated_at=? WHERE id=?",
+                (entry.folder_name, json.dumps(entry.codes), entry.primary_code,
+                 entry.title, entry.date, entry.size_bytes, entry.size_mb,
+                 entry.engine, json.dumps(entry.genre_tags),
+                 json.dumps(entry.exe_candidates), now, existing["id"]))
+            self.conn.commit()
+            return existing["id"]
+        cur = self.conn.execute(
+            "INSERT INTO games(path, folder_name, codes, primary_code, title, "
+            "date, size_bytes, size_mb, engine, tags, exe_candidates, "
+            "status, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'active',?,?)",
+            (entry.path, entry.folder_name, json.dumps(entry.codes),
+             entry.primary_code, entry.title, entry.date, entry.size_bytes,
+             entry.size_mb, entry.engine, json.dumps(entry.genre_tags),
+             json.dumps(entry.exe_candidates), now, now))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def set_rating(self, game_id: int, rating: int):
+        assert 0 <= rating <= 5
+        self._set(game_id, rating=rating)
+
+    def set_notes(self, game_id: int, notes: str):
+        self._set(game_id, notes=notes)
+
+    def set_cover(self, game_id: int, cover_path: str):
+        self._set(game_id, cover_path=cover_path)
+
+    def set_title_manual(self, game_id: int, title: str):
+        self._set(game_id, title_manual=title)
+
+    def set_launch_mode(self, game_id: int, mode: str):
+        assert mode in ("direct", "mtool")
+        self._set(game_id, launch_mode=mode)
+
+    def set_exe_override(self, game_id: int, exe: str):
+        self._set(game_id, exe_override=exe)
+
+    def set_dlsite_meta(self, game_id: int, meta: dict):
+        self._set(game_id, dlsite_meta=json.dumps(meta, ensure_ascii=False))
+
+    def _set(self, game_id: int, **fields):
+        fields["updated_at"] = time.time()
+        sets = ", ".join(f"{k}=?" for k in fields)
+        self.conn.execute(f"UPDATE games SET {sets} WHERE id=?",
+                          (*fields.values(), game_id))
+        self.conn.commit()
+
+    def mark_missing(self, game_id: int):
+        self._set(game_id, status="missing")
+
+    # ------------------------------------------------ 读
+    def _rows_to_dicts(self, rows) -> list[dict]:
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["codes"] = json.loads(d["codes"])
+            d["tags"] = json.loads(d["tags"])
+            d["exe_candidates"] = json.loads(d["exe_candidates"])
+            out.append(d)
+        return out
+
+    def list_games(self, order: str = "date DESC") -> list[dict]:
+        assert order.replace("DESC", "").replace("ASC", "").strip() in \
+            ("date", "rating", "size_bytes", "folder_name", "id"), "非法排序字段"
+        rows = self.conn.execute(
+            f"SELECT * FROM games ORDER BY {order}").fetchall()
+        return self._rows_to_dicts(rows)
+
+    def get_game(self, game_id: int) -> dict | None:
+        row = self.conn.execute("SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
+        return self._rows_to_dicts([row])[0] if row else None
+
+    def stats(self) -> dict:
+        row = self.conn.execute(
+            "SELECT COUNT(*) n, SUM(size_bytes) s FROM games WHERE status='active'").fetchone()
+        engines = self.conn.execute(
+            "SELECT engine, COUNT(*) n FROM games WHERE status='active' "
+            "GROUP BY engine ORDER BY n DESC").fetchall()
+        rated = self.conn.execute(
+            "SELECT COUNT(*) n FROM games WHERE rating>0").fetchone()
+        return {"total": row["n"], "total_bytes": row["s"] or 0,
+                "engines": {r["engine"]: r["n"] for r in engines},
+                "rated": rated["n"]}
