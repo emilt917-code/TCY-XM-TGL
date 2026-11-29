@@ -3,7 +3,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from tgl.core.parser import parse_name  # noqa: E402
+from tgl.core.parser import extract_circle, parse_name  # noqa: E402
 
 
 def test_full_form():
