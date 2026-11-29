@@ -314,6 +314,38 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return jsonify({"ok": True, "meta": merged,
                         "tags_added": result["tags_added"]})
 
+    @app.route("/logs")
+    def logs_page():
+        """全局操作日志页（TCY 要求可复盘，样式对齐 TVD 流水线）。"""
+        records = []
+        for line in oplog.tail(300):
+            try:
+                records.append(json.loads(line))
+            except ValueError:
+                continue
+        return render_template("logs.html", records=records,
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/version")
+    def version_page():
+        """版本页：工具简介 + 更新日志（CHANGELOG.md，样式对齐 TVD）。"""
+        import re as _re
+        changelog_path = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.dirname(os.path.abspath(__file__)))), "CHANGELOG.md")
+        entries = []
+        try:
+            text = open(changelog_path, encoding="utf-8").read()
+            blocks = _re.split(r"\n## ", text)[1:]
+            for b in blocks:
+                lines = b.strip().splitlines()
+                header = lines[0].strip()
+                body = [l.lstrip("- ") for l in lines[1:] if l.strip().startswith("-")]
+                entries.append({"version": header, "items": body})
+        except OSError:
+            entries = []
+        return render_template("version.html", entries=entries,
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
     @app.route("/api/logs")
     def api_logs():
         """全局操作日志最近 n 条（复盘用）。"""

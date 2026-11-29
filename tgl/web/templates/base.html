@@ -4,15 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}TGL{% endblock %} — TCY's Game Library</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='0.9em' font-size='90'%3E%F0%9F%8E%AE%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
   <header class="topbar">
     <a class="brand" href="{{ url_for('index') }}">🎮 TGL</a>
-    <nav>
-      <a href="{{ url_for('index') }}">封面墙</a>
-      <a href="{{ url_for('settings_page') }}">设置</a>
-      <a href="{{ url_for('stats_page') }}">统计</a>
+    <nav class="topnav">
+      <a href="{{ url_for('index') }}" title="所有游戏的封面墙首页">封面墙</a>
+      <a href="{{ url_for('stats_page') }}" title="库容量/引擎分布/评分统计">统计</a>
+      <a href="{{ url_for('logs_page') }}" title="全局操作日志，可复盘">日志</a>
+      <a href="{{ url_for('version_page') }}" title="工具简介与版本更新记录">版本</a>
+      <a href="{{ url_for('settings_page') }}" title="扫描根目录/MTool/白名单设置">设置</a>
     </nav>
     <span class="ver">v{{ version }} · {{ author }}</span>
     <button class="quit" onclick="fetch('/api/shutdown',{method:'POST'}).then(()=>document.title='已退出').finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务">⏻</button>

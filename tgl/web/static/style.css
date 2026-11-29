@@ -100,3 +100,37 @@ textarea { width: 100%; max-width: 640px; }
 .diag { white-space: pre-wrap; background: var(--bg2, #1a1a1e); border: 1px solid var(--border, #333);
         border-radius: 6px; padding: 10px 12px; font-size: 12px; max-width: 720px; max-height: 300px;
         overflow: auto; margin: 6px 0; }
+
+/* ---------- 2026-11-29 晚：日志页/版本页/菜单居中/毛玻璃（初版，待对齐 TVD 细节） ---------- */
+.topnav { display: flex; gap: 4px; justify-content: center; flex: 1; }
+.topnav a { padding: 6px 14px; border-radius: 8px; color: var(--muted); text-decoration: none; }
+.topnav a:hover { background: var(--card); color: var(--text); }
+
+.glass {
+  background: rgba(46, 48, 54, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: var(--radius);
+}
+
+.muted { color: var(--muted); font-size: 13px; }
+
+.logbox { padding: 12px 16px; font-family: Consolas, monospace; font-size: 12.5px;
+          max-height: 70vh; overflow: auto; line-height: 1.7; }
+.logline { white-space: pre-wrap; word-break: break-all; }
+.log-ts { color: var(--muted); }
+.log-tag { font-weight: bold; }
+.log-ok { color: #9ece6a; }
+.log-err { color: #f7768e; }
+.log-blue { color: #7aa2f7; }
+.log-purple { color: #bb9af7; }
+.log-orange { color: #e0af68; }
+.log-dim { color: #565f89; }
+.log-other { color: var(--text); }
+
+.version-intro { padding: 14px 18px; margin-bottom: 18px; }
+.version-card { padding: 12px 18px; margin-bottom: 12px; }
+.version-head { font-weight: bold; font-size: 15px; color: var(--accent2, #7aa2f7); margin-bottom: 6px; }
+.version-items { margin: 0; padding-left: 20px; }
+.version-items li { margin: 3px 0; color: var(--text); font-size: 13.5px; }

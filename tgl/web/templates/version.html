@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}版本{% endblock %}
+{% block content %}
+<h1>🎮 TGL — TCY's Game Library</h1>
+<div class="glass version-intro">
+  <p><b>TGL</b> 是本地游戏库管理工具：全库扫描 · 番号解析 · 封面墙 · 评分/标签/备注 · DLsite 元数据抓取 · direct / mtool 双模式启动 · 启动诊断 · 全局操作日志。本地数据库，不出网。</p>
+  <p class="mono">当前版本：v{{ version }} · 作者 {{ author }} · <a href="https://github.com/emilt917-code/TCY-XM-TGL" target="_blank">GitHub 仓库</a></p>
+</div>
+
+<h2>版本更新记录</h2>
+{% for e in entries %}
+<div class="glass version-card">
+  <div class="version-head">{{ e.version }}</div>
+  <ul class="version-items">
+    {% for item in e['items'] %}<li>{{ item }}</li>{% endfor %}
+  </ul>
+</div>
+{% endfor %}
+{% if not entries %}<p class="muted">CHANGELOG.md 缺失或为空</p>{% endif %}
+{% endblock %}

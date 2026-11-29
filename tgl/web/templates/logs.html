@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}操作日志{% endblock %}
+{% block content %}
+<h1>📜 全局操作日志</h1>
+<p class="muted">所有操作全量记录（启动/扫描/抓取/下载/请求），用于复盘。文件：数据目录 <span class="mono">tgl-ops.log</span>（超 5MB 自动轮转）。</p>
+<div class="logbox glass">
+  {% for r in records %}
+  {%- set cls = 'log-other' -%}
+  {%- set label = r.event -%}
+  {%- if r.event == 'launch' -%}
+    {%- set cls = 'log-ok' if r.ok else 'log-err' -%}{%- set label = '启动' -%}
+  {%- elif r.event == 'cover_download' -%}
+    {%- set cls = 'log-purple' -%}{%- set label = '封面下载' -%}
+  {%- elif r.event == 'dlsite_fetch' -%}
+    {%- set cls = 'log-blue' -%}{%- set label = 'DLsite抓取' -%}
+  {%- elif r.event == 'request' -%}
+    {%- set cls = 'log-dim' -%}{%- set label = '请求 ' + r.path -%}
+  {%- elif r.event == 'response' -%}
+    {%- if r.status >= 400 -%}{%- set cls = 'log-err' -%}
+    {%- else -%}{%- set cls = 'log-dim' -%}{%- endif -%}
+    {%- set label = '响应 ' + r.path + ' [' + r.status|string + ']' -%}
+  {%- endif -%}
+  <div class="logline {{ cls }}"><span class="log-ts">[{{ r.ts[5:16] }}]</span><span class="log-tag">[{{ label }}]</span>{% if r.detail %} {{ r.detail }}{% elif r.error %} {{ r.error }}{% elif r.saved %} {{ r.saved }}{% endif %}</div>
+  {%- endfor %}
+  {% if not records %}<div class="logline log-dim">（暂无日志记录）</div>{% endif %}
+</div>
+{% endblock %}
