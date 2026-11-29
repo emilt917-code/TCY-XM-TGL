@@ -30,6 +30,7 @@ def launch(game: dict, settings, exe: str | None = None) -> str:
     game_exe = exe or resolve_exe(game)
     if not os.path.isfile(game_exe):
         raise LaunchError(f"exe 不存在: {game_exe}")
+    base = game.get("game_root") or game.get("path") or ""
     mode = game.get("launch_mode", "direct")
     if mode == "mtool":
         mtool = settings.get("mtool_path") or ""
@@ -37,5 +38,5 @@ def launch(game: dict, settings, exe: str | None = None) -> str:
             raise LaunchError("未配置 MTool 路径或路径无效（设置页填写）")
         subprocess.Popen([mtool, game_exe], cwd=os.path.dirname(mtool))
         return f"MTool 启动: {game_exe}"
-    subprocess.Popen([game_exe], cwd=os.path.dirname(game_exe))
+    subprocess.Popen([game_exe], cwd=base or os.path.dirname(game_exe))
     return f"direct 启动: {game_exe}"

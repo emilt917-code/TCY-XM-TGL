@@ -17,7 +17,10 @@ def _ok_name(f: str) -> bool:
 
 
 def list_images(game_path: str, subdirs: bool = False) -> list[str]:
-    """游戏目录第一层的图片文件（子目录插图不进封面候选）。"""
+    """封面候选：外层目录第一层图片（子目录游戏插图不进候选）。
+
+    game_path 传外层目录；如存在 [DLFetch] 抓取目录则一并纳入候选。
+    """
     out: list[str] = []
     seen = set()
     try:
@@ -37,6 +40,19 @@ def list_images(game_path: str, subdirs: bool = False) -> list[str]:
                     seen.add(full)
     except OSError:
         pass
+    return out
+
+
+def list_all_cover_candidates(game_path: str, game_root: str = "") -> list[str]:
+    """详情页图片九宫格候选 = 外层第一层图片 + [DLFetch] 抓取图。"""
+    out = list_images(game_path, subdirs=False)
+    fetch_dir = os.path.join(game_path, "[DLFetch]")
+    if os.path.isdir(fetch_dir):
+        seen = set(out)
+        for img in list_images(fetch_dir, subdirs=True):
+            if img not in seen:
+                out.append(img)
+                seen.add(img)
     return out
 
 

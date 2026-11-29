@@ -76,7 +76,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         g = db.get_game(game_id)
         if not g:
             return redirect(url_for("index"))
-        imgs = covers.list_images(g["path"])
+        imgs = covers.list_all_cover_candidates(g["path"], g.get("game_root") or "")
         return render_template("game.html", g=g, images=imgs,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
@@ -170,7 +170,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         g = db.get_game(game_id)
         if not g:
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
-        path = g["path"]
+        path = g.get("game_root") or g["path"]
         all_exes, top_files = [], []
         try:
             for dirpath, dirnames, filenames in os.walk(path):

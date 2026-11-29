@@ -21,6 +21,7 @@ DEFAULT_WHITELIST = [
 class ScanEntry:
     path: str
     folder_name: str
+    game_root: str = ""           # 真游戏目录（番号同名子目录），为空时 = path
     codes: dict = field(default_factory=dict)
     primary_code: str | None = None
     date: str = ""
@@ -73,6 +74,25 @@ def _exe_candidates(path: str) -> list[str]:
     return out
 
 
+def find_game_root(top: str, codes: dict) -> str:
+    """定位真游戏目录：若顶层存在与番号同名的子目录（如 RJ01739734）则用它。
+
+    TCY 2026-11-29 确认的结构：
+      [261129][...][RJ01739734][...] 暴君の玉座/
+        └─ RJ01739734/  ← 真游戏目录（exe 在里面）
+        └─ [DLFetch]/   ← 抓取资料存放
+    """
+    try:
+        names = os.listdir(top)
+    except OSError:
+        return top
+    known = {c.upper() for c in codes.get("dlsite", []) + codes.get("pro", [])}
+    for n in names:
+        if n.strip().upper() in known and os.path.isdir(os.path.join(top, n)):
+            return os.path.join(top, n)
+    return top
+
+
 def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
     wl = set(DEFAULT_WHITELIST) | set(whitelist or [])
     wl_lower = {w.lower() for w in wl}
@@ -85,9 +105,11 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
             continue
         parsed = parse_name(name)
         codes = extract_codes(name)
+        game_root = find_game_root(full, codes)
         entry = ScanEntry(
             path=full,
             folder_name=name,
+            game_root=game_root,
             codes=codes,
             primary_code=primary_code(codes),
             date=parsed.date,
@@ -96,8 +118,8 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
             size_bytes=dir_size_bytes(full),
             circle=parsed.circle,
             title=parsed.title,
-            engine=detect_engine(full),
-            exe_candidates=_exe_candidates(full),
+            engine=detect_engine(game_root),
+            exe_candidates=_exe_candidates(game_root),
         )
         entries.append(entry)
     return entries
@@ -126,9 +148,11 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
             continue
         parsed = parse_name(name)
         codes = extract_codes(name)
+        game_root = find_game_root(full, codes)
         entry = ScanEntry(
             path=full,
             folder_name=name,
+            game_root=game_root,
             codes=codes,
             primary_code=primary_code(codes),
             date=parsed.date,
@@ -137,8 +161,8 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
             size_bytes=dir_size_bytes(full),
             circle=parsed.circle,
             title=parsed.title,
-            engine=detect_engine(full),
-            exe_candidates=_exe_candidates(full),
+            engine=detect_engine(game_root),
+            exe_candidates=_exe_candidates(game_root),
         )
         done += 1
         if on_progress:

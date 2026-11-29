@@ -73,6 +73,8 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN exe_override TEXT DEFAULT ''")
         if "dlsite_meta" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN dlsite_meta TEXT DEFAULT ''")
+        if "game_root" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN game_root TEXT DEFAULT ''")
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close
@@ -96,21 +98,24 @@ class GameDB:
             self.conn.execute(
                 "UPDATE games SET folder_name=?, codes=?, primary_code=?, title=?, "
                 "date=?, size_bytes=?, size_mb=?, engine=?, tags=?, "
-                "exe_candidates=?, status='active', updated_at=? WHERE id=?",
+                "exe_candidates=?, game_root=?, status='active', updated_at=? WHERE id=?",
                 (entry.folder_name, json.dumps(entry.codes), entry.primary_code,
                  entry.title, entry.date, entry.size_bytes, entry.size_mb,
                  entry.engine, json.dumps(entry.genre_tags),
-                 json.dumps(entry.exe_candidates), now, existing["id"]))
+                 json.dumps(entry.exe_candidates), entry.game_root,
+                 now, existing["id"]))
             self.conn.commit()
             return existing["id"]
         cur = self.conn.execute(
-            "INSERT INTO games(path, folder_name, codes, primary_code, title, "
-            "date, size_bytes, size_mb, engine, tags, exe_candidates, "
-            "status, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,'active',?,?)",
-            (entry.path, entry.folder_name, json.dumps(entry.codes),
-             entry.primary_code, entry.title, entry.date, entry.size_bytes,
-             entry.size_mb, entry.engine, json.dumps(entry.genre_tags),
-             json.dumps(entry.exe_candidates), now, now))
+            "INSERT INTO games(path, folder_name, game_root, codes, primary_code, "
+            "title, date, size_bytes, size_mb, engine, tags, exe_candidates, "
+            "status, created_at, updated_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (entry.path, entry.folder_name, entry.game_root,
+             json.dumps(entry.codes), entry.primary_code, entry.title,
+             entry.date, entry.size_bytes, entry.size_mb, entry.engine,
+             json.dumps(entry.genre_tags), json.dumps(entry.exe_candidates),
+             "active", now, now))
         self.conn.commit()
         return cur.lastrowid
 

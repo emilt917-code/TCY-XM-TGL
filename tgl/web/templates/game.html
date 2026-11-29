@@ -1,0 +1,190 @@
+{% extends "base.html" %}
+{% block title %}{{ g.title_manual or g.title or g.folder_name }}{% endblock %}
+{% block content %}
+<div class="detail">
+  <div class="cover-col">
+    <img class="cover-big" src="{{ url_for('cover', game_id=g.id) }}" alt="">
+    <h3>本目录图片（点击设为封面）</h3>
+    <div class="imgpick">
+      {% for img in images %}
+      <img class="pick {% if img == g.cover_path %}cur{% endif %}"
+           src="{{ url_for('image', game_id=g.id, filename=img|replace(g.path + '\\', '')|replace(g.path + '/', '')) }}"
+           data-path="{{ img }}" alt="">
+      {% endfor %}
+      {% if not images %}<p>目录里没有图片</p>{% endif %}
+    </div>
+    <button id="auto-cover">🎯 自动选取封面</button>
+  </div>
+  <div class="info-col">
+    <h1>{{ g.title_manual or g.title or g.folder_name }}</h1>
+    <table class="info">
+      <tr><th>番号</th><td>{{ g.codes.dlsite | join(', ') or g.codes.steam | join(', ') or g.codes.pro | join(', ') or '—' }}</td></tr>
+      <tr><th>下载日期</th><td>{{ g.date or '—' }}</td></tr>
+      <tr><th>引擎</th><td>{{ g.engine }}</td></tr>
+      <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
+      <tr><th>目录</th><td class="mono">{{ g.path }}</td></tr>
+      <tr><th>启动候选</th><td class="mono">{{ g.exe_candidates | join(', ') or '—' }}</td></tr>
+    </table>
+    <div class="tags">{% for t in g.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>
+
+    <h3>评分</h3>
+    <div class="stars" id="stars">
+      {% for i in range(5) %}<span class="star" data-v="{{ i + 1 }}">{{ '★' if i < g.rating else '☆' }}</span>{% endfor %}
+    </div>
+
+    <h3>DLsite 元数据</h3>
+    <button id="btn-fetch">🌐 抓取 DLsite 信息</button>
+    <span id="fetch-msg" class="mono"></span>
+    <div id="dlsite-meta" class="mono">{% if g.dlsite_meta %}{{ g.dlsite_meta }}{% endif %}</div>
+
+    <h3>备注</h3>
+    <textarea id="notes" rows="4">{{ g.notes }}</textarea>
+    <button id="save-notes">保存备注</button>
+
+    <h3>启动</h3>
+    <div class="launchbox">
+      <select id="launch-mode">
+        <option value="direct" {% if g.launch_mode == 'direct' %}selected{% endif %}>direct 直接运行</option>
+        <option value="mtool" {% if g.launch_mode == 'mtool' %}selected{% endif %}>mtool 经 MTool 启动</option>
+      </select>
+      <select id="exe-select">
+        {% for exe in g.exe_candidates %}
+        <option value="{{ exe }}" {% if g.exe_override == exe %}selected{% endif %}>{{ exe }}</option>
+        {% endfor %}
+        {% if not g.exe_candidates %}<option value="">（无候选）</option>{% endif %}
+      </select>
+      <div class="toolrow">
+        <button id="btn-open-dir">📂 打开目录</button>
+        <button id="btn-fetch-cover">🖼 DLsite 官方封面下载</button>
+        <button id="btn-diagnose">🔎 启动诊断</button>
+      </div>
+      <p id="tool-msg" class="mono"></p>
+      <button id="btn-launch">▶ 启动游戏</button>
+      <div class="toolrow">
+        <button id="btn-open-folder">📂 打开目录</button>
+        <button id="btn-cover-dlsite">🖼 下载 DLsite 官方封面</button>
+        <button id="btn-diagnose">🔎 启动诊断</button>
+      </div>
+      <p id="tool-msg" class="mono"></p>
+    </div>
+    <p id="launch-msg" class="mono"></p>
+  </div>
+</div>
+
+<script>
+const gid = {{ g.id }};
+document.querySelectorAll('.pick').forEach(img => {
+  img.onclick = async () => {
+    const r = await fetch(`/api/cover/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'image=' + encodeURIComponent(img.dataset.path)});
+    if ((await r.json()).ok) {
+      document.querySelector('.cover-big').src = '{{ url_for("cover", game_id=g.id) }}?' + Date.now();
+      document.querySelectorAll('.pick').forEach(p => p.classList.remove('cur'));
+      img.classList.add('cur');
+    }
+  };
+});
+document.getElementById('auto-cover').onclick = async () => {
+  await fetch(`/api/cover/${gid}`, {method: 'POST'});
+  location.reload();
+};
+document.querySelectorAll('.star').forEach(s => {
+  s.onclick = async () => {
+    await fetch(`/api/rating/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'rating=' + s.dataset.v});
+    document.querySelectorAll('.star').forEach((el, i) =>
+      el.textContent = i < +s.dataset.v ? '★' : '☆');
+  };
+});
+document.getElementById('launch-mode').onchange = async () => {
+  await fetch(`/api/launch_mode/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'mode=' + document.getElementById('launch-mode').value});
+};
+document.getElementById('exe-select').onchange = async () => {
+  await fetch(`/api/exe_override/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'exe=' + encodeURIComponent(document.getElementById('exe-select').value)});
+};
+document.getElementById('btn-open-folder').onclick = async () => {
+  const r = await fetch(`/api/open_folder/${gid}`, {method: 'POST'});
+  const j = await r.json();
+  document.getElementById('tool-msg').textContent = j.ok ? '✓ 已打开资源管理器' : '✗ ' + (j.message || '失败');
+};
+document.getElementById('btn-cover-dlsite').onclick = async () => {
+  const msg = document.getElementById('tool-msg');
+  msg.textContent = '下载官方封面…';
+  const r = await fetch(`/api/cover_from_dlsite/${gid}`, {method: 'POST'});
+  const j = await r.json();
+  if (j.ok) {
+    document.querySelector('.cover-big').src = `{{ url_for('cover', game_id=g.id) }}?t=${Date.now()}`;
+    msg.textContent = '✓ 已下载并存入游戏目录 [DLFetch]/';
+  } else {
+    msg.textContent = '✗ ' + (j.message || '失败');
+  }
+};
+document.getElementById('btn-diagnose').onclick = async () => {
+  const r = await fetch(`/api/diagnose/${gid}`);
+  const j = await r.json();
+  if (!j.ok) { document.getElementById('tool-msg').textContent = j.message || j; return; }
+  const msg = [`全深度 exe ${j.exe_count} 个:`];
+  for (const p of j.all_exes.slice(0, 12)) msg.push('  ' + p);
+  msg.push('顶层文件: ' + j.top_files.slice(0, 14).join(', '));
+  document.getElementById('tool-msg').textContent = msg.join('\n');
+};
+document.getElementById('btn-open-dir').onclick = async () => {
+  const r = await fetch(`/api/open_folder/${gid}`, {method: 'POST'});
+  const j = await r.json();
+  document.getElementById('tool-msg').textContent = j.ok ? '✓ 已打开资源管理器' : '✗ ' + (j.message || '失败');
+};
+document.getElementById('btn-fetch-cover').onclick = async () => {
+  const msg = document.getElementById('tool-msg');
+  msg.textContent = '下载官方封面…';
+  const r = await fetch(`/api/cover_from_dlsite/${gid}`, {method: 'POST'});
+  const j = await r.json();
+  if (j.ok) {
+    document.querySelector('.cover-big').src = `{{ url_for('cover', game_id=g.id) }}?t=${Date.now()}`;
+    msg.textContent = '✓ 已存入游戏目录 [DLFetch]/';
+  } else {
+    msg.textContent = '✗ ' + (j.message || '失败');
+  }
+};
+document.getElementById('btn-diagnose').onclick = async () => {
+  const r = await fetch(`/api/diagnose/${gid}`);
+  const j = await r.json();
+  if (!j.ok) { document.getElementById('tool-msg').textContent = j.message; return; }
+  document.getElementById('tool-msg').textContent =
+    `全深度 exe ${j.exe_count} 个: ` + j.all_exes.slice(0, 10).join(' | ') +
+    ' | 顶层: ' + j.top_files.slice(0, 12).join(', ');
+};
+document.getElementById('btn-launch').onclick = async () => {
+  const body = 'exe=' + encodeURIComponent(document.getElementById('exe-select').value);
+  const r = await fetch(`/api/launch/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body});
+  const j = await r.json();
+  document.getElementById('launch-msg').textContent =
+    j.ok ? '🚀 ' + j.message : '❌ ' + j.message;
+};
+document.getElementById('btn-fetch').onclick = async () => {
+  const msg = document.getElementById('fetch-msg');
+  msg.textContent = '抓取中（限速 3 秒/请求）…';
+  const r = await fetch(`/api/fetch/${gid}`, {method: 'POST'});
+  const j = await r.json();
+  if (j.ok) {
+    msg.textContent = '✓ 抓到: ' + (j.meta.title || '') + ' / ' + (j.meta.circle || '');
+    if (j.tags_added.length) msg.textContent += ' | 新标签: ' + j.tags_added.join(', ');
+    document.getElementById('dlsite-meta').textContent = JSON.stringify(j.meta);
+  } else {
+    msg.textContent = '❌ ' + j.message;
+  }
+};
+document.getElementById('save-notes').onclick = async () => {
+  const r = await fetch(`/api/notes/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'notes=' + encodeURIComponent(document.getElementById('notes').value)});
+  alert((await r.json()).ok ? '已保存' : '保存失败');
+};
+</script>
+{% endblock %}
