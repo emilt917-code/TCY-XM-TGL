@@ -489,8 +489,22 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 lambda: dlsite_mod.DLsiteFetcher(
                     cookie=settings.get("dlsite_cookie") or "",
                     proxy=settings.get("proxy") or ""),
-                data_file, oplog=oplog)
+                data_file)
         return _batch_runner
+
+    @app.route("/api/set_code/<int:game_id>", methods=["POST"])
+    def api_set_code(game_id: int):
+        """手动补录 DLsite 番号（无番号游戏补全信息入口）。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        code = (request.form.get("code") or "").strip().upper()
+        import re as _re
+        if not _re.fullmatch(r"(RJ|RE|VJ)\d+", code):
+            return jsonify({"ok": False, "message": "番号格式应为 RJ/RE/VJ + 数字，如 RJ01576207"}), 400
+        db.set_dlsite_code(game_id, code)
+        oplog.log("SET-CODE", f"#{game_id} 补录番号 {code}")
+        return jsonify({"ok": True, "message": f"番号 {code} 已补录，开始抓取…"})
 
     @app.route("/api/batch_fetch/start", methods=["POST"])
     def api_batch_start():

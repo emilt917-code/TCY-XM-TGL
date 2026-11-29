@@ -272,3 +272,5 @@ textarea { width: 100%; max-width: 640px; }
 .jump-link { font-size: 13px; margin-left: 8px; white-space: nowrap; }
 .frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .frow .flabel { min-width: 84px; }
+
+.coderow { display: inline-flex; gap: 6px; align-items: center; margin-left: 8px; }

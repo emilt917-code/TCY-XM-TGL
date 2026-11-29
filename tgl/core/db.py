@@ -134,6 +134,16 @@ class GameDB:
     def set_title_manual(self, game_id: int, title: str):
         self._set(game_id, title_manual=title)
 
+    def set_dlsite_code(self, game_id: int, code: str):
+        """手动补录 DLsite 番号（无番号游戏补全信息入口）。"""
+        g = self.get_game(game_id)
+        codes = g["codes"] if g else {}
+        dlsite = codes.get("dlsite") or []
+        if code not in dlsite:
+            dlsite.append(code)
+        codes["dlsite"] = dlsite
+        self._set(game_id, codes=json.dumps(codes))
+
     def set_root_override(self, game_id: int, root: str):
         """手动指定游戏根目录（内层多版本目录场景，TCY 2026-11-29）；空串恢复自动。"""
         self._set(game_id, root_override=root)

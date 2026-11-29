@@ -35,11 +35,24 @@ class BatchFetchRunner:
         self._logs: list[str] = []
 
     def _log(self, msg: str):
+        """写独立批量日志 tgl-batch.log（不混全局 ops 日志，TCY 2026-11-29 定）。"""
         from datetime import datetime as _dt
         line = f"[{_dt.now().strftime('%m-%d %H:%M:%S')}] {msg}"
         self._logs.append(line)
         if len(self._logs) > 200:
             self._logs = self._logs[-200:]
+        try:
+            path = self.data_file_fn("tgl-batch.log")
+            import os as _os
+            if _os.path.exists(path) and _os.path.getsize(path) > 5 * 1024 * 1024:
+                old = path + ".old"
+                if _os.path.exists(old):
+                    _os.remove(old)
+                _os.replace(path, old)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except OSError:
+            pass
 
     def start(self, include_fetched: bool = False) -> bool:
         """include_fetched=False 时只抓没有元数据的游戏（默认断点续传语义）。"""
@@ -93,8 +106,6 @@ class BatchFetchRunner:
                     cur = (f"✓ {codes[0]} {meta.get('circle') or '社团未知'}"
                            f" 「{title}」")
                     self._log(cur)
-                    if self.oplog:
-                        self.oplog.log("BATCH-FETCH", cur)
                 else:
                     failed += 1
                     cur = f"✗ {codes[0]} 抓取失败"

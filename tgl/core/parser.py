@@ -30,6 +30,11 @@ _GENRE_KEYWORDS = [
     "更新", "Ver", "无限币", "AI汉化",
     "GAL", "galgame", "音声", "ASMR", "動画", "同人誌", "同人ゲーム",
     "育成", "养成", "R18", "DL版", "Android", "APK", "wall",
+    # 2026-11-29 二轮补：TCY 实测漏网（发布/平台/杂项 token，出现即非社团名）
+    "日文", "塔防", "文字游戏", "扫雷", "夜袭", "啪啪", "音乐节奏",
+    "测试版", "正式版", "通常版", "全CV", "附存档", "附阿里网盘", "秒传",
+    "修复BUG", "步兵", "NOWLOADING", "連連看", "连连看", "策略", "恐怖",
+    "解谜", "冒险", "模拟", "休闲", "互动", "动态CG",
 ]
 _GENRE_RE = re.compile("|".join(_GENRE_KEYWORDS), re.IGNORECASE)
 
@@ -73,6 +78,16 @@ def _is_genre(text: str) -> bool:
 
 
 _KANA_RE = re.compile(r"[\u3040-\u30ff]")          # 假名（社团名几乎必含）
+_JUNK_CIRCLE_RE = re.compile(
+    r"(NOWLOADING|■|[PC+・]*安卓版?|\d+年\d+月\d+日|\d+[+.]\d+[MGB]*|"
+    r"^\d+$|^(BD|OD)$)", re.IGNORECASE)
+
+
+def _clean_circle(seg: str) -> str:
+    """剥掉社团名上的装饰：内外嵌括号（别名/注释）、首尾杂字符。"""
+    seg = re.sub(r"[（(][^（）()]*[）)]", "", seg)   # (肩引こ) / (ofuroworks) 等
+    seg = re.sub(r"\[[^\[\]]*\]?", "", seg)         # [エリスハート] 内嵌别名（含残缺括号）
+    return seg.strip(" 　·.。")
 _LATIN_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 .&'’-]*$")
 
 
@@ -82,7 +97,8 @@ def _circle_pick(leftovers: list[str]) -> str:
     优先级：含假名的段（日文社团名）> 纯拉丁词组（西文品牌）> 最后一段。
     """
     _CODE_RE = re.compile(r"(RJ|RG|RE|VJ|BG)\d+", re.IGNORECASE)
-    leftovers = [seg for seg in leftovers if not _CODE_RE.search(seg)]
+    leftovers = [seg for seg in leftovers
+                 if not _CODE_RE.search(seg) and not _JUNK_CIRCLE_RE.search(seg)]
     for seg in reversed(leftovers):
         if _KANA_RE.search(seg):
             return seg
@@ -94,7 +110,8 @@ def _circle_pick(leftovers: list[str]) -> str:
 
 def extract_circle(folder_name: str) -> str:
     """便捷入口：目录名 → 疑似社团名（详情页/筛选共用）。"""
-    return parse_name(folder_name).circle
+    c = parse_name(folder_name).circle
+    return _clean_circle(c) if c else ""
 
 
 def parse_name(name: str) -> ParsedName:

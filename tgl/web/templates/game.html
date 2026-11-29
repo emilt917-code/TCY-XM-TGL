@@ -19,8 +19,18 @@
     <h1>{{ g.title_manual or g.title or g.folder_name }}</h1>
     <table class="info">
       {% if circle %}<tr><th>作者/社团</th><td>{{ circle }} <span class="src-badge">{{ circle_src }}</span></td></tr>{% endif %}
-      <tr><th>番号</th><td>{{ g.codes.dlsite | join(', ') or g.codes.steam | join(', ') or g.codes.pro | join(', ') or '—' }}
-        {% if g.codes.dlsite %}<a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="在 DLsite 打开该作品页">🔗 点我跳转</a>{% endif %}</td></tr>
+      <tr><th>番号</th><td>
+        {% if g.codes.dlsite %}
+        {{ g.codes.dlsite | join(', ') }} <a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="在 DLsite 打开该作品页">🔗 点我跳转</a>
+        {% else %}
+        —
+        <span class="coderow">
+          <input type="text" id="code-input" class="fnum" placeholder="RJ01576207" title="输入 DLsite 番号（RJ/RE/VJ + 数字）">
+          <button id="btn-set-code" title="补录番号并立即抓取信息">补录并抓取</button>
+        </span>
+        {% endif %}
+      </td></tr>
+      </td></tr>
       <tr><th>下载日期</th><td>{{ g.date or '—' }}</td></tr>
       <tr><th>引擎</th><td>{{ g.engine }}</td></tr>
       <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
@@ -163,6 +173,22 @@ document.getElementById('btn-launch').onclick = async () => {
   const j = await r.json();
   document.getElementById('launch-msg').textContent =
     j.ok ? '🚀 ' + j.message : '❌ ' + j.message;
+};
+const codeInput = document.getElementById('code-input');
+if (codeInput) document.getElementById('btn-set-code').onclick = async () => {
+  const code = codeInput.value.trim().toUpperCase();
+  if (!code) return;
+  const r = await fetch(`/api/set_code/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'code=' + encodeURIComponent(code)});
+  const j = await r.json();
+  if (j.ok) {
+    document.getElementById('fetch-msg').textContent = j.message;
+    await fetch(`/api/fetch/${gid}`, {method: 'POST'});
+    location.reload();
+  } else {
+    document.getElementById('fetch-msg').textContent = '❌ ' + j.message;
+  }
 };
 document.getElementById('btn-fetch').onclick = async () => {
   const msg = document.getElementById('fetch-msg');
