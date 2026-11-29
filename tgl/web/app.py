@@ -14,6 +14,7 @@ from tgl.core.db import GameDB
 from tgl.core import dlsite as dlsite_mod
 from tgl.core.paths import data_file
 from tgl.core import launcher as launcher_mod
+from tgl.core import parser as parser_mod
 from tgl.core.scan_runner import ScanRunner
 from tgl.core.settings import Settings
 
@@ -109,7 +110,6 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def index():
         """封面墙：搜索 + 多组并行筛选（引擎/作者/标签/评分/体积/年份）。"""
         from collections import Counter
-        import re as _re
 
         q = request.args.get("q", "").strip()
         sort = request.args.get("sort", "date DESC")
@@ -123,21 +123,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         year_to = request.args.get("year_to", "", type=str).strip()
 
         def _circle_of(g) -> str:
-            """作者/社团：DLsite 元数据优先，退回目录名方括号启发式。"""
+            """作者/社团：DLsite 元数据优先，退回目录名解析（parser 强化为假名/拉丁优先）。"""
             try:
                 meta = json.loads(g.get("dlsite_meta") or "{}")
                 if meta.get("circle"):
                     return meta["circle"]
             except ValueError:
                 pass
-            for seg in _re.findall(r"\[([^\[\]]+)\]", g["folder_name"]):
-                low = seg.strip().lower()
-                if _re.search(r"rj\d+|^\d+$|^\d{4}[-/.]|^v?\d", low):
-                    continue
-                if low in ("3d", "rpg", "slg", "act", "adv", "pzl", "eng", "中文", "汉化"):
-                    continue
-                return seg.strip()
-            return ""
+            return parser_mod.extract_circle(g["folder_name"])
 
         try:
             all_games = db.list_games(order=sort)
@@ -216,7 +209,17 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         imgs = covers.list_all_cover_candidates(g["path"], g.get("game_root") or "")
         root_cands = [os.path.relpath(r, g["path"]) if r != g["path"] else "（外层目录）"
                       for r in find_root_candidates(g["path"])]
-        return render_template("game.html", root_cands=root_cands, g=g, images=imgs,
+        try:
+            _meta = json.loads(g.get("dlsite_meta") or "{}")
+            circle = _meta.get("circle") or ""
+            circle_src = "DLsite" if circle else ""
+        except ValueError:
+            circle, circle_src = "", ""
+        if not circle:
+            circle = parser_mod.extract_circle(g["folder_name"])
+            circle_src = "目录名" if circle else ""
+        return render_template("game.html", root_cands=root_cands,
+                              circle=circle, circle_src=circle_src, g=g, images=imgs,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/settings", methods=["GET", "POST"])

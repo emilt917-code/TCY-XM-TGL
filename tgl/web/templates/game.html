@@ -18,6 +18,7 @@
   <div class="info-col">
     <h1>{{ g.title_manual or g.title or g.folder_name }}</h1>
     <table class="info">
+      {% if circle %}<tr><th>作者/社团</th><td>{{ circle }} <span class="src-badge">{{ circle_src }}</span></td></tr>{% endif %}
       <tr><th>番号</th><td>{{ g.codes.dlsite | join(', ') or g.codes.steam | join(', ') or g.codes.pro | join(', ') or '—' }}</td></tr>
       <tr><th>下载日期</th><td>{{ g.date or '—' }}</td></tr>
       <tr><th>引擎</th><td>{{ g.engine }}</td></tr>

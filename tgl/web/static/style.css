@@ -250,3 +250,6 @@ textarea { width: 100%; max-width: 640px; }
 .chip input:focus-visible + span { outline: 1px solid #4fc3f7; }
 .btn-clear { background: rgba(244,143,177,0.15); border-left: 3px solid #f48fb1; color: #f48fb1; }
 .tag.warn { background: rgba(255,183,77,0.15); color: var(--warn-text); padding: 2px 10px; border-radius: 6px; }
+
+.src-badge { font-size: 10px; color: #888; background: var(--card-bg2); padding: 1px 7px; border-radius: 100px; margin-left: 6px; }
+.brand-full { font-size: 13px; color: #888; font-weight: normal; letter-spacing: 0; }

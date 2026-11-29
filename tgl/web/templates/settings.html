@@ -16,17 +16,4 @@
 </form>
 <p class="mono">数据文件：{{ request.url_root }} → 数据库与设置存储于程序数据目录（便携）</p>
 
-<h2>操作日志</h2>
-<p class="mono">全局操作日志（启动/扫描/抓取/下载全记录，JSONL，超 5MB 自动轮转）：log 路径 <span id="log-path"></span></p>
-<pre id="log-view" class="diag" style="max-height:420px"></pre>
-<button id="btn-log-refresh">🔄 刷新日志（最近 100 条）</button>
-<script>
-async function loadLog() {
-  const j = await (await fetch('/api/logs?n=100')).json();
-  document.getElementById('log-path').textContent = j.path;
-  document.getElementById('log-view').textContent = (j.lines || []).join('');
-}
-document.getElementById('btn-log-refresh').onclick = loadLog;
-loadLog();
-</script>
 {% endblock %}

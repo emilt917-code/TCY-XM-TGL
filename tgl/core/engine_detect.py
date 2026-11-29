@@ -122,6 +122,24 @@ def _detect_one(path: str) -> str:
     data_dir = os.path.join(path, "Data")
     if os.path.isdir(data_dir) and _glob_exists(data_dir, [".rpgsave"]):
         return "RPGMaker"
+    # RPG Maker MV/MZ 网页导出：index.html + js/rmmz_*/rmmv_*（无 Game.exe）
+    # TCY 2026-11-29 实测 177 款误判网页/HTML
+    for _base in (path, os.path.join(path, "www")):
+        if not os.path.isfile(os.path.join(_base, "index.html")):
+            continue
+        for jsdir in (os.path.join(_base, "js"),):
+            try:
+                js = [f.lower() for f in os.listdir(jsdir)]
+            except OSError:
+                continue
+            if any(f.startswith("rmmz_") for f in js):
+                return "RPGMaker MZ"
+            if any(f.startswith("rmmv_") for f in js):
+                return "RPGMaker MV"
+            datadir = os.path.join(_base, "data")
+            if os.path.isdir(jsdir) and os.path.isdir(datadir) \
+                    and _glob_exists(datadir, [".json"]):
+                return "RPGMaker MV/MZ"
     # 像素/网页游戏：index.html
     if _has(path, "index.html") or os.path.isdir(os.path.join(path, "www")):
         return "网页/HTML"

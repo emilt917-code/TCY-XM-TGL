@@ -23,6 +23,11 @@ _GENRE_KEYWORDS = [
     "3D", "2.5D", "像素", "动态", "横版", "拔作", "音游", "卡牌", "rogue",
     "肉鸽", "Roguelite", "Roguelike", "模拟经营", "格斗", "拳击", "武侠",
     "东方", "魔物娘", "NTR", "社交恐惧", "高血压",
+    # 2026-11-29 补：发布类/语言类 token（TCY 实测被当社团名提取）
+    "官中", "官方中文", "汉化", "中文", "生肉", "熟肉", "机翻", "AI翻译",
+    "人工翻译", "补丁", "无修正", "全CG", "CG", "HD", "4K", "同人", "新作",
+    "合集", "DLC", "体验版", "demo", "Demo", "破解", "免安装", "整合",
+    "更新", "Ver", "无限币", "AI汉化",
 ]
 _GENRE_RE = re.compile("|".join(_GENRE_KEYWORDS), re.IGNORECASE)
 
@@ -65,6 +70,29 @@ def _is_genre(text: str) -> bool:
     return bool(_GENRE_RE.search(text))
 
 
+_KANA_RE = re.compile(r"[\u3040-\u30ff]")          # 假名（社团名几乎必含）
+_LATIN_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 .&'’-]*$")
+
+
+def _circle_pick(leftovers: list[str]) -> str:
+    """从非日期/体裁/体积的括号段中挑社团名（2026-11-29 TCY 指示提高可靠度）。
+
+    优先级：含假名的段（日文社团名）> 纯拉丁词组（西文品牌）> 最后一段。
+    """
+    for seg in reversed(leftovers):
+        if _KANA_RE.search(seg):
+            return seg
+    for seg in reversed(leftovers):
+        if _LATIN_RE.match(seg) and not _is_genre(seg):
+            return seg
+    return leftovers[-1]
+
+
+def extract_circle(folder_name: str) -> str:
+    """便捷入口：目录名 → 疑似社团名（详情页/筛选共用）。"""
+    return parse_name(folder_name).circle
+
+
 def parse_name(name: str) -> ParsedName:
     parsed = ParsedName(raw=name)
     # 去掉扩展名（个别目录带 .zip）
@@ -97,7 +125,7 @@ def parse_name(name: str) -> ParsedName:
         if m:
             parsed.date = _norm_date(m.group(1))
     if leftovers:
-        parsed.circle = leftovers[-1]   # 社团名通常紧贴标题之前
+        parsed.circle = _circle_pick(leftovers)
     # 括号外体积兜底（尾部 917M / 1.25GB 等）
     if parsed.size_mb is None:
         tail = re.search(r"(\d+(?:\.\d+)?)\s*(GB|G|MB|M)\b", stem, re.IGNORECASE)

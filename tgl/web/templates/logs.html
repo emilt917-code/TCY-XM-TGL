@@ -3,7 +3,7 @@
 {% block content %}
 <div class="glass page-card">
   <h2 class="sec">📜 全局操作日志</h2>
-  <p class="muted">所有操作全量记录（启动/扫描/抓取/下载/POST 结果），用于复盘。文件：数据目录 <span class="mono">tgl-ops.log</span>（超 5MB 自动轮转）。配色规则与 TVD 流水线一致。</p>
+  <p class="muted">所有操作全量记录（启动/扫描/抓取/下载/POST 结果），用于复盘。文件：数据目录 <span class="mono">tgl-ops.log</span>（超 5MB 自动轮转）。绿色=成功，粉红=失败，蓝色=扫描/诊断，紫色=抓取/封面，灰色=请求。</p>
 </div>
 <div class="glass page-card">
   <div id="logs">
@@ -12,7 +12,7 @@
   </div>
 </div>
 <script>
-// TVD 同款：新行在底部刷新，默认滚到最底方便看最新
+// 新行在底部刷新，默认滚到最底方便看最新
 window.addEventListener('load', () => {
   const el = document.getElementById('logs');
   if (el) el.scrollTop = el.scrollHeight;

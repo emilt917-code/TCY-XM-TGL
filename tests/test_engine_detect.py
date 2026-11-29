@@ -43,3 +43,14 @@ def test_mv(tmp_path):
 def test_wolf(tmp_path):
     d = _mk(tmp_path, ["Game.exe", "Data/BasicData/x"])
     assert detect_engine(d) == "Wolf RPG"
+
+
+def test_rpgmaker_web_export_mz(tmp_path):
+    """网页导出（index.html + js/rmmz_*）→ MZ 而非 网页/HTML（TCY 实测 177 款误判）。"""
+    d = _mk(tmp_path, ["index.html", "js/rmmz_scenes.js", "data/Map001.json"])
+    assert detect_engine(d) == "RPGMaker MZ"
+
+
+def test_rpgmaker_web_export_mv_www(tmp_path):
+    d = _mk(tmp_path, ["www/index.html", "www/js/rmmv_plugins.js"])
+    assert detect_engine(d) == "RPGMaker MV"
