@@ -79,15 +79,20 @@ def _is_genre(text: str) -> bool:
 
 _KANA_RE = re.compile(r"[\u3040-\u30ff]")          # 假名（社团名几乎必含）
 _JUNK_CIRCLE_RE = re.compile(
-    r"(NOWLOADING|■|[PC+・]*安卓版?|\d+年\d+月\d+日|\d+[+.]\d+[MGB]*|"
-    r"^\d+$|^(BD|OD)$)", re.IGNORECASE)
+    r"(NOWLOADING|■|\d+年\d+月\d+日|\d+[+.]\d+[MGB]*|\d+\+\d+[MGB]*|"
+    r"PC\s*[+・]\s*(安卓|Android)|安卓\+PC)", re.IGNORECASE)
 
 
 def _clean_circle(seg: str) -> str:
-    """剥掉社团名上的装饰：内外嵌括号（别名/注释）、首尾杂字符。"""
-    seg = re.sub(r"[（(][^（）()]*[）)]", "", seg)   # (肩引こ) / (ofuroworks) 等
-    seg = re.sub(r"\[[^\[\]]*\]?", "", seg)         # [エリスハート] 内嵌别名（含残缺括号）
-    return seg.strip(" 　·.。")
+    """只做修剪：去首尾空白 + 补回嵌套括号截断的闭合符。
+
+    2026-11-29 TCY 指示：官方名可能自带括号（Elithheart[エリスハート]、369），
+    一律不剥内容。
+    """
+    seg = seg.strip(" 　")
+    if seg.count("[") > seg.count("]"):
+        seg += "]" * (seg.count("[") - seg.count("]"))
+    return seg
 _LATIN_RE = re.compile(r"^[A-Za-z][A-Za-z0-9 .&'’-]*$")
 
 

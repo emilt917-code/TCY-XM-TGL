@@ -72,3 +72,13 @@ def test_circle_pick_empty_after_code_filter():
     from tgl.core.parser import _circle_pick
     assert _circle_pick([]) == ""
     assert _circle_pick(["RJ01576207_2"]) == ""
+
+
+def test_official_name_with_brackets_kept():
+    """官方社团名自带括号必须原样保留（TCY 2026-11-29 指示勿误伤）。"""
+    assert extract_circle("[Elithheart[エリスハート]]X") == "Elithheart[エリスハート]"
+
+
+def test_numeric_circle_kept():
+    """纯数字也可能是真社团名（369），不拦。"""
+    assert extract_circle("[369]X") == "369"
