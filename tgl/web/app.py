@@ -435,7 +435,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 merged = meta
                 break
         if not merged:
-            return jsonify({"ok": False, "message": "抓取失败（留空可稍后重试）"})
+            err = getattr(fetcher, "last_error", "") or "未知"
+            return jsonify({"ok": False,
+                            "message": f"抓取失败（{err}）。留空可稍后重试；频繁 404/重定向多为出口节点被限，换节点再试"})
         result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
         db.set_tags(game_id, result["tags_new"])          # B5: 标签落库
         db.set_dlsite_meta(game_id, merged)

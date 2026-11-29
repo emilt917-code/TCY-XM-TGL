@@ -103,6 +103,7 @@ class DLsiteFetcher:
         self.proxies = {"http": proxy, "https": proxy} if proxy else None
         self.min_interval = min_interval
         self.clock = clock or time.monotonic
+        self.last_error = ""                # 最近一次失败原因（日志诊断用）
         self.headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
                                       "AppleWebKit/537.36 Chrome/120 Safari/537.36",
                         "Referer": "https://www.dlsite.com/"}
