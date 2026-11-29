@@ -239,6 +239,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/dlsite.py", "adultchecked", "R18 年龄 cookie（无它抓全 404）"),
     ("tgl/web/templates/game.html", "/api/rating/${gid}", "B1 插值事故回归锁"),
     ("tgl/web/templates/index.html", "scan/events", "SSE 前端订阅"),
+    ("tgl/core/oplog.py", "def log", "全局操作日志（TCY 要求可复盘）"),
+    ("tgl/web/app.py", "oplog.log(\"launch\"", "启动操作落日志"),
+    ("tgl/core/launcher.py", "_resolve_full", "相对路径 exe 补全（二次启动失败事故）"),
 ]
 
 

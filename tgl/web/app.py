@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
 
@@ -30,6 +31,28 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     app.config["DB"] = db
     app.config["SETTINGS"] = settings
     app.config["SCAN_RUNNER"] = _scan_runner
+
+    # ------------------------------------------------ 全局操作日志（TCY 要求：可复盘）
+    import tgl.core.oplog as oplog
+
+    @app.before_request
+    def _oplog_request():
+        request.environ["_oplog_t0"] = time.time()
+        if request.method == "POST":
+            form_keys = {k for k in request.form if k not in
+                          ("dlsite_cookie", "proxy", "notes")}
+            oplog.log("request", method="POST", path=request.path,
+                      form_keys=sorted(form_keys))
+
+    @app.after_request
+    def _oplog_response(resp):
+        dur = round(time.time() - request.environ.get("_oplog_t0", time.time()), 3)
+        # 静态图/封面高频 GET 不记，避免日志暓音
+        if request.path.startswith(("/cover/", "/image/", "/static/")):
+            return resp
+        oplog.log("response", method=request.method, path=request.path,
+                  status=resp.status_code, seconds=dur)
+        return resp
 
     # ------------------------------------------------ 安全：POST 来源校验（S1 缓解）
     @app.before_request
@@ -154,8 +177,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     db._set(g["id"], exe_candidates=json.dumps(cands))
         try:
             detail = launcher_mod.launch(g, settings, request.form.get("exe") or None)
+            oplog.log("launch", game_id=game_id, ok=True, detail=detail)
             return jsonify({"ok": True, "message": detail})
         except launcher_mod.LaunchError as e:
+            oplog.log("launch", game_id=game_id, ok=False, error=str(e))
             return jsonify({"ok": False, "message": str(e)}), 400
 
     @app.route("/api/open_folder/<int:game_id>", methods=["POST"])
@@ -205,7 +230,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/cover_from_dlsite/<int:game_id>", methods=["POST"])
     def api_cover_from_dlsite(game_id: int):
-        """抓取到的 DLsite 官方封面下载落盘（存 TGL 数据目录）。"""
+        """DLsite 官方封面下载，落盘到游戏目录 [DLFetch]/（TCY 指定）。"""
         g = db.get_game(game_id)
         if not g:
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
@@ -221,12 +246,15 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             cookie=settings.get("dlsite_cookie") or "",
             proxy=settings.get("proxy") or "")
         code = (g.get("codes") or {}).get("dlsite", [""])[0] or "cover"
-        cover_dir = data_file("covers")
-        os.makedirs(cover_dir, exist_ok=True)
-        save_path = os.path.join(cover_dir, f"{code}.jpg")
+        fetch_dir = os.path.join(g["path"], "[DLFetch]")
+        os.makedirs(fetch_dir, exist_ok=True)
+        save_path = os.path.join(fetch_dir, f"cover_{code}.jpg")
         if dlsite_mod.DLsiteFetcher.download_cover(fetcher, url, save_path):
             db.set_cover(game_id, save_path)
+            oplog.log("cover_download", game_id=game_id, code=code,
+                      saved=save_path)
             return jsonify({"ok": True, "cover": save_path})
+        oplog.log("cover_download", game_id=game_id, ok=False, code=code)
         return jsonify({"ok": False, "message": "封面下载失败"}), 502
 
     @app.route("/api/exe_override/<int:game_id>", methods=["POST"])
@@ -271,8 +299,29 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
         db.set_tags(game_id, result["tags_new"])          # B5: 标签落库
         db.set_dlsite_meta(game_id, merged)
+        # 信息文件同步落盘到游戏目录 [DLFetch]/（TCY 指定：封面、信息文件存游戏目录）
+        try:
+            fetch_dir = os.path.join(g["path"], "[DLFetch]")
+            os.makedirs(fetch_dir, exist_ok=True)
+            code0 = codes[0] or "meta"
+            with open(os.path.join(fetch_dir, f"{code0}_dlsite.json"),
+                      "w", encoding="utf-8") as f:
+                json.dump(merged, f, ensure_ascii=False, indent=2)
+        except OSError:
+            pass
+        oplog.log("dlsite_fetch", game_id=game_id, ok=True, code=codes[0],
+                  tags_added=result["tags_added"])
         return jsonify({"ok": True, "meta": merged,
                         "tags_added": result["tags_added"]})
+
+    @app.route("/api/logs")
+    def api_logs():
+        """全局操作日志最近 n 条（复盘用）。"""
+        try:
+            n = max(1, min(int(request.args.get("n", "100")), 500))
+        except ValueError:
+            n = 100
+        return jsonify({"path": oplog.log_path(), "lines": oplog.tail(n)})
 
     @app.route("/stats")
     def stats_page():

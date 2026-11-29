@@ -53,7 +53,7 @@ button:hover { border-color: var(--accent); }
   border: 1px solid #3a3b40;
 }
 .card:hover { transform: translateY(-3px); border-color: var(--accent); }
-.card img { width: 100%; aspect-ratio: 3/4; object-fit: cover; background: #17181a; }
+.card img { width: 100%; aspect-ratio: 5/7; object-fit: cover; background: #17181a; }
 .card-body { padding: 10px 12px; }
 .card .rating { color: #e0af68; font-size: 13px; }
 .card .title { font-size: 14px; margin: 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

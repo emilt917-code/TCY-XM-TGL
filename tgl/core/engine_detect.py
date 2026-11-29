@@ -19,8 +19,9 @@ def _glob_exists(path: str, patterns: list[str]) -> bool:
     return False
 
 
-def detect_engine(path: str) -> str:
-    """返回引擎名；无法判定返回 '未知'。"""
+def _detect_one(path: str) -> str:
+    """单目录探测（顶层特征文件）。"""
+    # 返回引擎名；无法判定返回 '未知'。
     if not os.path.isdir(path):
         return "未知"
     # RPG Maker MZ/MV：Game.rpgproject（MZ 通常有 effects 目录、MV 有 www）
@@ -111,3 +112,32 @@ def detect_engine(path: str) -> str:
     if exes:
         return "未知(exe)"
     return "未知"
+
+
+def detect_engine(path: str, max_depth: int = 3) -> str:
+    """递归引擎探测：先查顶层，未识别则下探 max_depth 层子目录。
+
+    场景：游戏根目录下套一层番号子目录（如 RJ01739734\）才是真身，
+    旧逻辑只查顶层导致引擎全为未知（TCY 2026-11-29 实测反馈）。
+    """
+    top = _detect_one(path)
+    if not top.startswith("未知"):
+        return top
+    root_depth = path.rstrip(os.sep).count(os.sep)
+    best = top
+    try:
+        for dirpath, dirnames, filenames in os.walk(path):
+            depth = dirpath.rstrip(os.sep).count(os.sep) - root_depth
+            if depth > max_depth:
+                dirnames[:] = []
+                continue
+            if depth == 0:
+                continue
+            r = _detect_one(dirpath)
+            if not r.startswith("未知"):
+                return r
+            if best == "未知" and r == "未知(exe)":
+                best = r
+    except OSError:
+        pass
+    return best
