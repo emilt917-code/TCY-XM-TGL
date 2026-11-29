@@ -129,10 +129,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             try:
                 meta = json.loads(g.get("dlsite_meta") or "{}")
                 if meta.get("circle"):
-                    return meta["circle"]
+                    return " ".join(str(meta["circle"]).split())
             except ValueError:
                 pass
-            return parser_mod.extract_circle(g["folder_name"])
+            return " ".join(parser_mod.extract_circle(g["folder_name"]).split())
 
         try:
             all_games = db.list_games(order=sort)
@@ -489,7 +489,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 lambda: dlsite_mod.DLsiteFetcher(
                     cookie=settings.get("dlsite_cookie") or "",
                     proxy=settings.get("proxy") or ""),
-                data_file)
+                data_file, oplog=oplog)
         return _batch_runner
 
     @app.route("/api/batch_fetch/start", methods=["POST"])
@@ -539,6 +539,79 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 n += 1
         oplog.log("RATING-EXPORT", f"导出 {n} 条 → {path}")
         return jsonify({"ok": True, "message": f"已导出 {n} 条评分 → {path}"})
+
+    _FULL_EXPORT = "TGL全量导出.json"
+
+    @app.route("/api/export_full", methods=["POST"])
+    def api_export_full():
+        """全量个人数据导出 JSON：评分/备注/标签/标题/封面/启动配置/元数据。"""
+        import json as _json
+        path = data_file(_FULL_EXPORT)
+        payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                   "games": []}
+        for g in db.list_games():
+            payload["games"].append({
+                "path": g["path"], "folder_name": g["folder_name"],
+                "codes": g["codes"], "rating": g["rating"],
+                "notes": g.get("notes") or "", "tags": g["tags"],
+                "title_manual": g.get("title_manual") or "",
+                "cover_path": g.get("cover_path") or "",
+                "launch_mode": g.get("launch_mode") or "direct",
+                "exe_override": g.get("exe_override") or "",
+                "root_override": g.get("root_override") or "",
+                "dlsite_meta": json.loads(g.get("dlsite_meta") or "{}")
+                if g.get("dlsite_meta") else {},
+            })
+        with open(path, "w", encoding="utf-8") as f:
+            _json.dump(payload, f, ensure_ascii=False, indent=1)
+        oplog.log("FULL-EXPORT", f"导出 {len(payload['games'])} 款 → {path}")
+        return jsonify({"ok": True,
+                        "message": f"已导出 {len(payload['games'])} 款个人数据 → {path}"})
+
+    @app.route("/api/import_full", methods=["POST"])
+    def api_import_full():
+        """全量导入：按 path 匹配回填个人数据（不覆盖扫描字段，只填人工数据）。"""
+        import json as _json
+        path = data_file(_FULL_EXPORT)
+        if not os.path.isfile(path):
+            return jsonify({"ok": False, "message": "工具目录没有 TGL全量导出.json，请先导出"}), 400
+        with open(path, encoding="utf-8") as f:
+            payload = _json.load(f)
+        by_path = {g["path"]: g for g in db.list_games()}
+        updated = 0
+        missing = []
+        for rec in payload.get("games", []):
+            g = by_path.get(rec.get("path") or "")
+            if not g:
+                missing.append(rec.get("folder_name") or rec.get("path"))
+                continue
+            fields = {}
+            if rec.get("rating"):
+                fields["rating"] = min(int(rec["rating"]), 5)
+            if rec.get("notes"):
+                fields["notes"] = rec["notes"]
+            if rec.get("tags"):
+                fields["tags"] = _json.dumps(sorted(set(rec["tags"])), ensure_ascii=False)
+            if rec.get("title_manual"):
+                fields["title_manual"] = rec["title_manual"]
+            if rec.get("cover_path"):
+                fields["cover_path"] = rec["cover_path"]
+            if rec.get("launch_mode"):
+                fields["launch_mode"] = rec["launch_mode"]
+            if rec.get("exe_override"):
+                fields["exe_override"] = rec["exe_override"]
+            if rec.get("root_override"):
+                fields["root_override"] = rec["root_override"]
+            if rec.get("dlsite_meta"):
+                fields["dlsite_meta"] = _json.dumps(rec["dlsite_meta"], ensure_ascii=False)
+            if fields:
+                db._set(g["id"], **fields)
+                updated += 1
+        oplog.log("FULL-IMPORT", f"导入更新 {updated} 款（未匹配 {len(missing)} 款）")
+        msg = f"导入完成：更新 {updated} 款"
+        if missing:
+            msg += f"（{len(missing)} 款在本库未找到，多为不同机器的库）"
+        return jsonify({"ok": True, "message": msg})
 
     @app.route("/api/import_ratings", methods=["POST"])
     def api_import_ratings():

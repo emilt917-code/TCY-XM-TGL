@@ -85,6 +85,10 @@ def parse_work_page(html: str) -> dict:
         m = re.search(r'発売日[^0-9]{0,20}(20\d{2}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2})', html)
         if m:
             meta["release_date"] = m.group(1)
+    # 隐藏/受限/已下架作品：og:title 是站点默认标语或正文含"未找到"
+    if "ダウンロードなら「DLsite" in meta.get("title", "") or \
+            "一致する作品は見つかりませんでした" in html:
+        meta["unavailable"] = True
     meta["r18"] = bool(re.search(r"R18|18禁|成人向け", html))
     return meta
 
@@ -116,22 +120,39 @@ class DLsiteFetcher:
         _LAST_REQUEST[0] = self.clock()
 
     def fetch(self, code: str) -> dict | None:
-        """抓取单码信息；找不到/失败返回 None（调用方缓存空结果防轰炸）。"""
+        """抓取单码信息；失败返回 None，原因聚合进 self.last_error。
+
+        仅接受真作品页：被删/不可见作品会 302 回首页或搜索页（仍是 200，
+        og:title 为站点标语），旧判据因此把首页元数据当作品入库（RJ01576207 事故）。
+        """
         html = None
+        reasons = []
         for url in _work_urls(code):
             self._throttle()
             try:
                 r = self.session.get(url, headers=self.headers,
                                      proxies=self.proxies, timeout=20)
-            except requests.RequestException:
+            except requests.RequestException as e:
+                reasons.append(f"网络:{type(e).__name__}")
                 continue
-            if r.status_code == 200 and ("work_name" in r.text or "og:title" in r.text):
+            if r.status_code != 200:
+                reasons.append(f"{url.split('.com')[1].split('/')[1]} HTTP {r.status_code}")
+                continue
+            r.encoding = "utf-8"   # DLsite 全站 UTF-8；缺 charset 时 requests 按 latin-1 解出乱码
+            if "/product_id/" not in r.url:
+                reasons.append(f"重定向非作品页({r.url.split('.com')[-1][:40]})")
+                continue
+            if "work_name" in r.text or "og:title" in r.text:
                 html = r.text
                 break
+        self.last_error = " | ".join(reasons) if reasons else ""
         if not html:
             return None
         meta = parse_work_page(html)
         meta["code"] = code
+        if meta.get("unavailable"):
+            self.last_error = "作品不可见（IP限制/年龄墙/已下架）"
+            return None
         return meta
 
     def download_cover(self, cover_url: str, save_path: str) -> bool:

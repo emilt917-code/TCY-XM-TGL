@@ -18,11 +18,12 @@ import time
 
 
 class BatchFetchRunner:
-    def __init__(self, db, settings, fetcher_factory, data_file_fn):
+    def __init__(self, db, settings, fetcher_factory, data_file_fn, oplog=None):
         self.db = db
         self.settings = settings
         self.fetcher_factory = fetcher_factory      # 闭包：() -> DLsiteFetcher
         self.data_file_fn = data_file_fn            # data_file，取缓存路径
+        self.oplog = oplog                          # 全局日志（可选）
         self.thread: threading.Thread | None = None
         self.events: queue.Queue = queue.Queue()
         self.running = False
@@ -87,8 +88,13 @@ class BatchFetchRunner:
                     self.db.set_tags(g["id"], result["tags_new"])
                     self.db.set_dlsite_meta(g["id"], meta)
                     ok += 1
-                    cur = f"✓ {codes[0]} {meta.get('circle') or meta.get('title', '')[:24]}"
+                    title = (g.get("title_manual") or g.get("title")
+                             or g["folder_name"])[:24]
+                    cur = (f"✓ {codes[0]} {meta.get('circle') or '社团未知'}"
+                           f" 「{title}」")
                     self._log(cur)
+                    if self.oplog:
+                        self.oplog.log("BATCH-FETCH", cur)
                 else:
                     failed += 1
                     cur = f"✗ {codes[0]} 抓取失败"

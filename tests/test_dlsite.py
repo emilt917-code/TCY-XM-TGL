@@ -21,9 +21,10 @@ FAKE_HTML = '''
 
 
 class FakeResponse:
-    def __init__(self, status=200, text=""):
+    def __init__(self, status=200, text="", url=""):
         self.status_code = status
         self.text = text
+        self.url = url
 
 
 def test_parse_work_page():
@@ -49,8 +50,8 @@ def test_fetch_tries_sections(monkeypatch):
     def fake_get(url, **kw):
         calls.append(url)
         if "maniax" in url:
-            return FakeResponse(404)
-        return FakeResponse(200, FAKE_HTML)
+            return FakeResponse(404, url=url)
+        return FakeResponse(200, url=url, text=FAKE_HTML)
 
     monkeypatch.setattr(f.session, "get", fake_get)
     meta = f.fetch("RG123456")
@@ -61,7 +62,7 @@ def test_fetch_tries_sections(monkeypatch):
 def test_fetch_all_fail_returns_none(monkeypatch):
     f = dl.DLsiteFetcher(min_interval=0)
     monkeypatch.setattr(f.session, "get",
-                        lambda url, **kw: FakeResponse(404))
+                        lambda url, **kw: FakeResponse(404, url=url))
     assert f.fetch("RJ999999") is None
 
 
@@ -88,7 +89,7 @@ def test_rate_limit(monkeypatch):
     slept = []
     monkeypatch.setattr(time_mod := __import__("time"), "sleep",
                         lambda s: slept.append(s))
-    monkeypatch.setattr(f.session, "get", lambda url, **kw: FakeResponse(404))
+    monkeypatch.setattr(f.session, "get", lambda url, **kw: FakeResponse(404, url=url))
     f.fetch("RJ1")
     assert any(s >= 3 for s in slept)
 

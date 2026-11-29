@@ -28,6 +28,8 @@ _GENRE_KEYWORDS = [
     "人工翻译", "补丁", "无修正", "全CG", "CG", "HD", "4K", "同人", "新作",
     "合集", "DLC", "体验版", "demo", "Demo", "破解", "免安装", "整合",
     "更新", "Ver", "无限币", "AI汉化",
+    "GAL", "galgame", "音声", "ASMR", "動画", "同人誌", "同人ゲーム",
+    "育成", "养成", "R18", "DL版", "Android", "APK", "wall",
 ]
 _GENRE_RE = re.compile("|".join(_GENRE_KEYWORDS), re.IGNORECASE)
 
