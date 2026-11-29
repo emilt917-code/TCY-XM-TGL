@@ -132,22 +132,28 @@ if (sMaxR && sMaxN) {
   sMaxR.addEventListener('change', () => document.getElementById('chipsForm').submit());
   sMaxN.addEventListener('change', () => { sMaxR.value = sMaxN.value || {{ size_max_gb + 1 }}; document.getElementById('chipsForm').submit(); });
 }
-// 年份/体积「启用」勾选：未启用时禁用控件（不提交、不计入生效数）
-function syncEnable(cb, ids) {
-  ids.forEach(id => { const el = document.getElementById(id); if (el) el.disabled = !cb.checked; });
-}
-const yEn = document.getElementById('year-enabled');
-if (yEn) yEn.addEventListener('change', function() {
-  syncEnable(this, ['yearFromVal', 'yearToVal']);
-  document.querySelectorAll('input[name=year_from], input[name=year_to]').forEach(el => el.disabled = !this.checked);
-  document.getElementById('chipsForm').submit();
-});
-const sEn = document.getElementById('size-enabled');
-if (sEn) sEn.addEventListener('change', function() {
-  ['sizeMinN', 'sizeMinR', 'sizeMaxR', 'sizeMaxN'].forEach(id => {
-    const el = document.getElementById(id); if (el) el.disabled = !this.checked;
+// 滑块↔数值框双向同步（拖到极值=不限，自动提交）
+function bindSlider(sliderId, numId) {
+  const sl = document.getElementById(sliderId), num = numId ? document.getElementById(numId) : null;
+  if (!sl) return;
+  sl.addEventListener('input', () => { if (num) num.value = sl.value; });
+  sl.addEventListener('change', () => document.getElementById('chipsForm').submit());
+  if (num) num.addEventListener('change', () => {
+    if (num.value !== '') sl.value = num.value;
+    document.getElementById('chipsForm').submit();
   });
-  document.getElementById('chipsForm').submit();
+}
+bindSlider('sizeMinR', 'sizeMinN');
+bindSlider('sizeMaxR', 'sizeMaxN');
+const yF = document.querySelectorAll('input[name=year_from]')[0];
+const yT = document.querySelectorAll('input[name=year_to]')[0];
+if (yF) yF.addEventListener('input', function() {
+  document.getElementById('yearFromVal').textContent =
+    (yF.min && this.value <= yF.min) ? '不限' : this.value;
+});
+if (yT) yT.addEventListener('input', function() {
+  document.getElementById('yearToVal').textContent =
+    (yT.max && this.value >= yT.max) ? '不限' : this.value;
 });
 // 筛选项变更即应用（免点搜索按钮）
 document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').forEach(el => {

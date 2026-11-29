@@ -23,7 +23,10 @@
     <button id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled>⏹ 停止</button>
     <button id="btn-export" title="导出全部评分 CSV 到工具目录（TGL.exe 旁）">📤 导出评分 CSV</button>
     <button id="btn-import" title="按番号匹配回填评分（读取工具目录的导出文件，用于迁移/恢复）">📥 导入评分</button>
-    <button id="btn-full-export" title="导出全部个人数据（评分/备注/标签/标题/启动配置/元数据）JSON 到工具目录，用于整库迁移">🗃 全量导出 JSON</button>
+    <label class="fenable" title="勾选后导出文件才包含 DLsite cookie 等敏感凭据（默认不含）">
+      <input type="checkbox" id="include-cred">含凭据
+    </label>
+    <button id="btn-full-export" title="导出全部个人数据（评分/备注/标签/标题/启动配置/元数据）JSON 到工具目录，用于整库迁移；凭据默认不含">🗃 全量导出 JSON</button>
     <button id="btn-full-import" title="按路径匹配回填全部个人数据（读取工具目录的全量导出文件）">🗃 全量导入 JSON</button>
     <span id="ops-status" class="mono">空闲</span>
   </div>
@@ -71,8 +74,11 @@ document.getElementById('btn-import')?.addEventListener('click', async () => {
   setOps((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
 });
 document.getElementById('btn-full-export')?.addEventListener('click', async () => {
-  const j = await (await fetch('/api/export_full', {method: 'POST'})).json();
-  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  const cred = document.getElementById('include-cred')?.checked ? 'include_credentials=1' : '';
+  const j = await (await fetch('/api/export_full', {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: cred})).json();
+  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || '') +
+         (cred ? '（已含凭据，导出文件请勿外传）' : '（不含凭据）'));
 });
 document.getElementById('btn-full-import')?.addEventListener('click', async () => {
   if (!confirm('将按路径匹配回填个人数据（评分/备注/标签等），继续？')) return;

@@ -115,8 +115,8 @@ class BatchFetchRunner:
                 self._failed = failed
                 self.events.put({"type": "progress", "done": idx, "total": total,
                                  "current": cur, "ok": ok, "failed": failed})
-                # 抖动：DLsite 元数据页安全线 3s + 0~1.5s 随机
-                time.sleep(random.uniform(0, 1.5))
+                # 抖动：批量用更长间隔降低风控风险（TCY 实测触发 404 风控）
+                time.sleep(random.uniform(1.5, 3.5))   # 基础 3s 限速在 fetcher 内 + 1.5~3.5s 抖动
             self._log(f"批量抓取完成：成功 {ok} / 失败 {failed} / 共 {total}")
             self.events.put({"type": "done", "done": total, "ok": ok,
                              "failed": failed})

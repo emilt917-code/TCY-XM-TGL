@@ -78,9 +78,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def _log_post_result(resp):
         """TVD 同款：POST 结果统一补一行，tag 从路径派生。"""
         try:
-            if request.method != "POST" or not request.path.startswith(("/api/", "/scan")):
+            if request.method != "POST" or not request.path.startswith(("/api/", "/scan", "/settings")):
                 return resp
-            tag = _oplog_tag(request.path)
+            tag = "SETTINGS-SAVE" if request.path == "/settings" else _oplog_tag(request.path)
             body = resp.get_json(silent=True) or {}
             ok = body.get("ok")
             if ok is None:
@@ -197,6 +197,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         size_used = bool(size_min or size_max)
         active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
                                              rating_min, year_used, size_used))
+        # 搜索/筛选行为落全局日志（复盘用；纯浏览 GET 不记）
+        if q or active_count:
+            oplog.log("SEARCH", f"q={q or '无'} 引擎{engines_sel or '[]'} "
+                      f"社团{len(circles_sel)}个 标签{len(tags_sel)}个 "
+                      f"评分>={rating_min or 0} 年份[{year_from or ''}~{year_to or ''}] "
+                      f"体积[{size_min or ''}~{size_max or ''}] → {len(games)} 结果")
         return render_template("index.html", games=games, stats=db.stats(),
                                engines_all=engines_all, circles_all=circles_all.most_common(),
                                tags_all=tags_all.most_common(), years_all=years_all,
@@ -390,6 +396,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             pass
         url = meta.get("cover_url")
         if not url:
+            if meta:
+                return jsonify({"ok": False,
+                                "message": "该作品元数据里没有官方封面地址（旧式/受限页面拿不到图），只能用目录内图片当封面"}), 400
             return jsonify({"ok": False, "message": "先抓取 DLsite 信息"}), 400
         fetcher = dlsite_mod.DLsiteFetcher(
             cookie=settings.get("dlsite_cookie") or "",
@@ -575,11 +584,15 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         """全量个人数据导出 JSON：评分/备注/标签/标题/封面/启动配置/元数据。"""
         import json as _json
         path = data_file(_FULL_EXPORT)
+        # cookie/proxy 为敏感凭据：默认不导出，勾选「包含凭据」才写入（TCY 2026-11-29 定）
+        cred_keys = ("dlsite_cookie", "proxy") if \
+            request.form.get("include_credentials") else ()
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+                   "has_credentials": bool(cred_keys),
                    "games": [],
                    "settings": {k: settings.get(k) for k in
                                 ("scan_root", "whitelist_extra", "mtool_path",
-                                 "port", "dlsite_cookie", "cover_exts")
+                                 "port", "cover_exts") + cred_keys
                                 if settings.get(k)}}
         for g in db.list_games():
             payload["games"].append({
@@ -614,7 +627,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if st:
             settings.update(**{k: v for k, v in st.items()
                                if k in ("scan_root", "whitelist_extra", "mtool_path",
-                                        "port", "dlsite_cookie", "cover_exts")})
+                                        "port", "dlsite_cookie", "proxy", "cover_exts")})
         by_path = {g["path"]: g for g in db.list_games()}
         updated = 0
         missing = []
