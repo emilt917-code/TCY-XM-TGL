@@ -9,6 +9,9 @@
   <label>MTool 路径（R3 生效）
     <input type="text" name="mtool_path" value="{{ s.mtool_path }}" placeholder="MTool.exe 路径">
   </label>
+  <label>DLsite cookie（抓取 R18 页面的年龄确认凭据；浏览器登录 DLsite 后从 Cookie 里复制，敏感勿外传）
+    <textarea name="dlsite_cookie" rows="2" placeholder="adultchecked=1; 其他键=值（多行也行）">{{ s.dlsite_cookie }}</textarea>
+  </label>
   <label>白名单补充（每行一个目录名，扫描时跳过）
     <textarea name="whitelist_extra" rows="5">{{ s.whitelist_extra | join('\n') }}</textarea>
   </label>
@@ -17,22 +20,36 @@
 <p class="mono">数据文件：数据库与设置存储于程序数据目录（便携，与 exe 同目录）</p>
 
 <div class="glass page-card">
-  <h2 class="sec">🛠 库操作（批量抓取 / 评分导出导入）</h2>
-  <div class="opsrow">
-    <button id="btn-batch" title="批量抓取所有未抓取游戏的 DLsite 元数据（限速 3 秒/请求）">🌐 批量抓取 DLsite 信息</button>
-    <button id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled>⏹ 停止</button>
-    <button id="btn-export" title="导出全部评分 CSV 到工具目录（TGL.exe 旁）">📤 导出评分 CSV</button>
-    <button id="btn-import" title="按番号匹配回填评分（读取工具目录的导出文件，用于迁移/恢复）">📥 导入评分</button>
-    <label class="fenable" title="勾选后导出文件才包含 DLsite cookie 等敏感凭据（默认不含）">
-      <input type="checkbox" id="include-cred">含凭据
-    </label>
-    <button id="btn-full-export" title="导出全部个人数据（评分/备注/标签/标题/启动配置/元数据）JSON 到工具目录，用于整库迁移；凭据默认不含">🗃 全量导出 JSON</button>
-    <button id="btn-full-import" title="按路径匹配回填全部个人数据（读取工具目录的全量导出文件）">🗃 全量导入 JSON</button>
-    <span id="ops-status" class="mono">空闲</span>
+  <h2 class="sec">🛠 库操作</h2>
+
+  <div class="opsgroup">
+    <div class="opsgroup-title">🌐 批量抓取 DLsite 元数据</div>
+    <div class="opsrow">
+      <button id="btn-batch" title="批量抓取所有未抓取游戏的 DLsite 元数据（限速 3 秒/请求 + 抖动）">▶ 开始批量抓取</button>
+      <button id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled>⏹ 停止</button>
+      <span id="ops-status" class="mono">空闲</span>
+    </div>
+    <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
+    <p class="muted" style="margin:6px 0 2px;">⚠️ 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。</p>
+    <pre id="ops-logs" class="diag" style="max-height:260px">（暂无日志）</pre>
   </div>
-  <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
-  <p class="muted" style="margin:6px 0 2px;">⚠️ 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。</p>
-  <pre id="ops-logs" class="diag" style="max-height:260px">（暂无日志）</pre>
+
+  <div class="opsgroup">
+    <div class="opsgroup-title">📤 / 📥 个人数据迁移（评分 / 备注 / 标签 / 标题 / 启动配置 / 元数据 / 全局设置）</div>
+    <div class="opsrow">
+      <span class="opsgroup-label">评分 CSV：</span>
+      <button id="btn-export" title="导出全部评分 CSV 到工具目录（TGL.exe 旁）">📤 导出</button>
+      <button id="btn-import" title="按番号匹配回填评分（读取工具目录的导出文件，用于迁移/恢复）">📥 导入</button>
+    </div>
+    <div class="opsrow">
+      <span class="opsgroup-label">全量 JSON：</span>
+      <label class="fenable" title="勾选后导出文件才包含 DLsite cookie 等敏感凭据（默认不含）">
+        <input type="checkbox" id="include-cred">含凭据
+      </label>
+      <button id="btn-full-export" title="导出全部个人数据 JSON 到工具目录，用于整库迁移；凭据默认不含">🗃 全量导出</button>
+      <button id="btn-full-import" title="按路径匹配回填全部个人数据（读取工具目录的全量导出文件）">🗃 全量导入</button>
+    </div>
+  </div>
 </div>
 
 <script>

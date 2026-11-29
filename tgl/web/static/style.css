@@ -310,3 +310,15 @@ textarea { width: 100%; max-width: 640px; }
 
 .fenable { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); cursor: pointer; min-width: 56px; }
 .fenable input { accent-color: #4fc3f7; width: 14px; height: 14px; }
+
+/* 滑块整体容器（两滑块一体感） */
+.sliderunit {
+  display: flex; align-items: center; gap: 8px; flex: 1; max-width: 620px;
+  background: var(--card-bg2); border: 1px solid var(--border);
+  border-radius: 10px; padding: 6px 12px;
+}
+.sliderunit .fslider { flex: 1; width: auto; min-width: 110px; }
+/* 设置页库操作分组 */
+.opsgroup { border: 1px solid var(--border); border-radius: 10px; padding: 12px 16px; margin-top: 12px; background: var(--card-bg2); }
+.opsgroup-title { font-weight: 600; font-size: 14px; color: #4fc3f7; margin-bottom: 10px; }
+.opsgroup-label { font-size: 13px; color: var(--muted); min-width: 70px; }

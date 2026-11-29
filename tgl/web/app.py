@@ -244,6 +244,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             settings.update(
                 scan_root=request.form.get("scan_root", ""),
                 mtool_path=request.form.get("mtool_path", ""),
+                dlsite_cookie=request.form.get("dlsite_cookie", "").strip(),
                 whitelist_extra=[w.strip() for w in
                                  request.form.get("whitelist_extra", "").splitlines()
                                  if w.strip()],

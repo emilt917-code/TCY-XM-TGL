@@ -62,19 +62,23 @@
       </div>
       <div class="frow">
         <span class="flabel">📅 年份</span>
-        <input type="range" name="year_from" class="fslider" min="{{ years_all[0] if years_all else 2000 }}" max="{{ years_all[-1] if years_all else 2030 }}" step="1" value="{{ year_from or (years_all[0] if years_all else 2000) }}" title="起始年份（拖到最左=不限）">
-        <b class="fval" id="yearFromVal">{{ year_from or '最早' }}</b>
-        <span class="frange-sep">~</span>
-        <input type="range" name="year_to" class="fslider" min="{{ years_all[0] if years_all else 2000 }}" max="{{ years_all[-1] if years_all else 2030 }}" step="1" value="{{ year_to or (years_all[-1] if years_all else 2030) }}" title="截止年份（拖到最右=不限）">
-        <b class="fval" id="yearToVal">{{ year_to or '最新' }}</b>
+        <div class="sliderunit">
+          <b class="fval" id="yearFromVal">{{ year_from or '不限' }}</b>
+          <input type="range" name="year_from" class="fslider" min="{{ years_all[0] if years_all else 2000 }}" max="{{ years_all[-1] if years_all else 2030 }}" step="1" value="{{ year_from or (years_all[0] if years_all else 2000) }}" title="起始年份（拖到最左=不限）">
+          <span class="frange-sep">~</span>
+          <input type="range" name="year_to" class="fslider" min="{{ years_all[0] if years_all else 2000 }}" max="{{ years_all[-1] if years_all else 2030 }}" step="1" value="{{ year_to or (years_all[-1] if years_all else 2030) }}" title="截止年份（拖到最右=不限）">
+          <b class="fval" id="yearToVal">{{ year_to or '不限' }}</b>
+        </div>
       </div>
       <div class="frow">
         <span class="flabel">💾 体积 GB</span>
-        <input type="number" name="size_min" id="sizeMinN" value="{{ size_min }}" min="0" max="{{ size_max_gb }}" step="0.5" placeholder="最小" title="最小体积 GB" class="fnum">
-        <input type="range" id="sizeMinR" class="fslider" min="0" max="{{ size_max_gb }}" step="0.5" value="{{ size_min or 0 }}" title="最小体积滑块">
-        <span class="frange-sep">~</span>
-        <input type="range" id="sizeMaxR" class="fslider" min="0" max="{{ size_max_gb + 1 }}" step="0.5" value="{{ size_max or size_max_gb + 1 }}" title="最大体积滑块">
-        <input type="number" name="size_max" id="sizeMaxN" value="{{ size_max }}" min="0" max="{{ size_max_gb + 1 }}" step="0.5" placeholder="最大" title="最大体积 GB" class="fnum">
+        <div class="sliderunit">
+          <input type="number" name="size_min" id="sizeMinN" value="{{ size_min }}" min="0" max="{{ size_max_gb }}" step="0.5" placeholder="不限" title="最小体积 GB" class="fnum">
+          <input type="range" id="sizeMinR" class="fslider" min="0" max="{{ size_max_gb }}" step="0.5" value="{{ size_min or 0 }}" title="最小体积滑块（拉到最左=不限）">
+          <span class="frange-sep">~</span>
+          <input type="range" id="sizeMaxR" class="fslider" min="0" max="{{ size_max_gb }}" step="0.5" value="{{ size_max or size_max_gb }}" title="最大体积滑块（拉到最右=不限）">
+          <input type="number" name="size_max" id="sizeMaxN" value="{{ size_max }}" min="0" max="{{ size_max_gb }}" step="0.5" placeholder="不限" title="最大体积 GB" class="fnum">
+        </div>
       </div>
     </div>
   </form>
@@ -147,14 +151,20 @@ bindSlider('sizeMinR', 'sizeMinN');
 bindSlider('sizeMaxR', 'sizeMaxN');
 const yF = document.querySelectorAll('input[name=year_from]')[0];
 const yT = document.querySelectorAll('input[name=year_to]')[0];
-if (yF) yF.addEventListener('input', function() {
-  document.getElementById('yearFromVal').textContent =
-    (yF.min && this.value <= yF.min) ? '不限' : this.value;
-});
-if (yT) yT.addEventListener('input', function() {
-  document.getElementById('yearToVal').textContent =
-    (yT.max && this.value >= yT.max) ? '不限' : this.value;
-});
+if (yF) {
+  yF.addEventListener('input', function() {
+    document.getElementById('yearFromVal').textContent =
+      (yF.min && this.value <= yF.min) ? '不限' : this.value;
+  });
+  yF.addEventListener('change', () => document.getElementById('chipsForm').submit());
+}
+if (yT) {
+  yT.addEventListener('input', function() {
+    document.getElementById('yearToVal').textContent =
+      (yT.max && this.value >= yT.max) ? '不限' : this.value;
+  });
+  yT.addEventListener('change', () => document.getElementById('chipsForm').submit());
+}
 // 筛选项变更即应用（免点搜索按钮）
 document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').forEach(el => {
   el.addEventListener('change', () => document.getElementById('chipsForm').submit());
