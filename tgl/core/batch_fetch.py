@@ -1,8 +1,13 @@
 """批量 DLsite 元数据抓取线程（TCY 2026-11-29 指示）：限速 + 缓存断点续传 + 可停。
 
-设计对齐 ScanRunner：events 队列供前端轮询进度；每款游戏只抓 codes[:2]；
+设计对齐 ScanRunner：events 队列 + status() 快照供前端轮询；每款游戏只抓 codes[:2]；
 抓到即写 dlsite_meta + 合并标签；缓存命中/已抓过的直接跳过，中断重跑零浪费。
 限速：min_interval 3s（DLsite 元数据页安全线）+ 每请求 0~1.5s 随机抖动。
+
+⚠️ 安全提示（TCY 2026-11-29 定）：
+- 批量抓取属自动化访问，反爬风险自担；已做限速与抖动但未经 DLsite 官方许可，
+  如遇验证码/封禁请立即停止并拉长间隔。
+- 本功能未经大规模完整测试（首跑 766 款），先小批量试跑确认无误再全量。
 """
 from __future__ import annotations
 
@@ -22,6 +27,18 @@ class BatchFetchRunner:
         self.events: queue.Queue = queue.Queue()
         self.running = False
         self.cancel = False
+        self._done = 0
+        self._total = 0
+        self._ok = 0
+        self._failed = 0
+        self._logs: list[str] = []
+
+    def _log(self, msg: str):
+        from datetime import datetime as _dt
+        line = f"[{_dt.now().strftime('%m-%d %H:%M:%S')}] {msg}"
+        self._logs.append(line)
+        if len(self._logs) > 200:
+            self._logs = self._logs[-200:]
 
     def start(self, include_fetched: bool = False) -> bool:
         """include_fetched=False 时只抓没有元数据的游戏（默认断点续传语义）。"""
@@ -48,10 +65,13 @@ class BatchFetchRunner:
             if not include_fetched:
                 games = [g for g in games if not g.get("dlsite_meta")]
             total = len(games)
+            self._total = total
+            self._log(f"开始批量抓取：共 {total} 款待抓")
             self.events.put({"type": "start", "total": total})
-            ok = skipped = failed = 0
+            ok = failed = 0
             for idx, g in enumerate(games, 1):
                 if self.cancel:
+                    self._log(f"已停止（进行到 {idx - 1}/{total}），已抓取的保留")
                     self.events.put({"type": "cancelled", "done": idx - 1,
                                      "total": total})
                     return
@@ -67,15 +87,20 @@ class BatchFetchRunner:
                     self.db.set_tags(g["id"], result["tags_new"])
                     self.db.set_dlsite_meta(g["id"], meta)
                     ok += 1
-                    cur = f"✓ {codes[0]} {meta.get('circle') or meta.get('title', '')[:20]}"
+                    cur = f"✓ {codes[0]} {meta.get('circle') or meta.get('title', '')[:24]}"
+                    self._log(cur)
                 else:
                     failed += 1
                     cur = f"✗ {codes[0]} 抓取失败"
-                skipped += 1 if not meta else 0
+                    self._log(cur)
+                self._done = idx
+                self._ok = ok
+                self._failed = failed
                 self.events.put({"type": "progress", "done": idx, "total": total,
                                  "current": cur, "ok": ok, "failed": failed})
                 # 抖动：DLsite 元数据页安全线 3s + 0~1.5s 随机
                 time.sleep(random.uniform(0, 1.5))
+            self._log(f"批量抓取完成：成功 {ok} / 失败 {failed} / 共 {total}")
             self.events.put({"type": "done", "done": total, "ok": ok,
                              "failed": failed})
         except Exception as e:  # 线程级兜底
@@ -91,3 +116,10 @@ class BatchFetchRunner:
             except queue.Empty:
                 break
         return out
+
+    def status(self) -> dict:
+        """前端轮询快照：进度 + 最近日志行。"""
+        return {"running": self.running, "cancelled": self.cancel,
+                "done": self._done, "total": self._total,
+                "ok": self._ok, "failed": self._failed,
+                "logs": self._logs[-8:]}

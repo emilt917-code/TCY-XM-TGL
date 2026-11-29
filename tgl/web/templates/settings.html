@@ -1,5 +1,57 @@
 {% extends "base.html" %}
-{% block title %}设置{% endblock %}
+{% block title %}设置<div class="glass page-card">
+  <h2 class="sec">🛠 库操作（批量抓取 / 评分导出导入）</h2>
+  <div class="opsrow">
+    <button id="btn-batch" title="批量抓取所有未抓取游戏的 DLsite 元数据（限速 3 秒/请求）">🌐 批量抓取 DLsite 信息</button>
+    <button id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled>⏹ 停止</button>
+    <button id="btn-export" title="导出全部评分 CSV 到扫描根目录第一层">📤 导出评分 CSV</button>
+    <span id="ops-status" class="mono"></span>
+  </div>
+  <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
+  <p class="muted" style="margin:6px 0 2px;">⚠️ 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。</p>
+  <pre id="ops-logs" class="diag" style="max-height:200px">（暂无日志）</pre>
+</div>
+
+
+<script>
+// 批量抓取：轮询进度与日志
+let opsTimer = null;
+function setOps(text) { document.getElementById('ops-status').textContent = text; }
+function renderLogs(logs) {
+  const box = document.getElementById('ops-logs');
+  if (box) box.textContent = (logs || []).join('\n');
+}
+async function pollOps() {
+  const j = await (await fetch('/api/batch_fetch/status')).json();
+  if (j.total) document.getElementById('ops-fill').style.width = (j.done / j.total * 100) + '%';
+  setOps(j.running ? `进行中 ${j.done}/${j.total}（成功 ${j.ok} / 失败 ${j.failed}）`
+                   : (j.done ? `已完成 ${j.done}/${j.total}（成功 ${j.ok} / 失败 ${j.failed}）` : '空闲'));
+  renderLogs(j.logs);
+  document.getElementById('btn-batch').disabled = j.running;
+  document.getElementById('btn-batch-stop').disabled = !j.running;
+}
+document.getElementById('btn-batch')?.addEventListener('click', async () => {
+  const j = await (await fetch('/api/batch_fetch/start', {method: 'POST'})).json();
+  setOps(j.ok ? '已启动…' : '❌ ' + (j.message || ''));
+  pollOps();
+});
+document.getElementById('btn-batch-stop')?.addEventListener('click', async () => {
+  await fetch('/api/batch_fetch/stop', {method: 'POST'});
+  setOps('停止中（等当前请求完成）…');
+});
+document.getElementById('btn-export')?.addEventListener('click', async () => {
+  const j = await (await fetch('/api/export_ratings', {method: 'POST'})).json();
+  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  pollOps();
+});
+document.getElementById('btn-import')?.addEventListener('click', async () => {
+  const j = await (await fetch('/api/import_ratings', {method: 'POST'})).json();
+  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+});
+opsTimer = setInterval(pollOps, 1500);
+pollOps();
+</script>
+{% endblock %}
 {% block content %}
 <h1>设置</h1>
 <form method="post" class="settings">

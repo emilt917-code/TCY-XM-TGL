@@ -504,6 +504,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         runner.stop()
         return jsonify({"ok": True})
 
+    @app.route("/api/batch_fetch/status")
+    def api_batch_status():
+        return jsonify(_get_batch_runner().status())
+
     @app.route("/api/batch_fetch/events")
     def api_batch_events():
         runner = _get_batch_runner()
@@ -512,14 +516,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return Response("\n".join(json.dumps(e, ensure_ascii=False) for e in evs),
                         mimetype="text/event-stream")
 
+    _RATING_CSV = "TGL评分导出.csv"
+
     @app.route("/api/export_ratings", methods=["POST"])
     def api_export_ratings():
-        """评分导出 CSV（BOM 兼容 Excel），落扫描根目录第一层。"""
+        """评分导出 CSV（BOM 兼容 Excel），落工具目录（exe 旁，TCY 2026-11-29 定）。"""
         import csv as _csv
-        root = settings.get("scan_root") or ""
-        if not root or not os.path.isdir(root):
-            return jsonify({"ok": False, "message": "未设置扫描目录或目录不存在"}), 400
-        path = os.path.join(root, "TGL评分导出.csv")
+        path = data_file(_RATING_CSV)
         n = 0
         with open(path, "w", newline="", encoding="utf-8-sig") as f:
             w = _csv.writer(f)
@@ -534,6 +537,37 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 n += 1
         oplog.log("RATING-EXPORT", f"导出 {n} 条 → {path}")
         return jsonify({"ok": True, "message": f"已导出 {n} 条评分 → {path}"})
+
+    @app.route("/api/import_ratings", methods=["POST"])
+    def api_import_ratings():
+        """评分导入：按番号匹配更新评分（工具目录的导出文件，方便迁移/回填）。"""
+        import csv as _csv
+        path = data_file(_RATING_CSV)
+        if not os.path.isfile(path):
+            return jsonify({"ok": False,
+                            "message": "工具目录没有 TGL评分导出.csv，请先导出"}), 400
+        rating_by_code = {}
+        bad = 0
+        with open(path, encoding="utf-8-sig") as f:
+            for row in _csv.DictReader(f):
+                code = (row.get("番号") or "").strip()
+                try:
+                    rating = int(row.get("评分") or 0)
+                except ValueError:
+                    bad += 1
+                    continue
+                if code and 0 < rating <= 5:
+                    rating_by_code[code] = rating
+        updated = 0
+        for g in db.list_games():
+            for code in (g.get("codes") or {}).get("dlsite", []):
+                if code in rating_by_code:
+                    db.set_rating(g["id"], rating_by_code[code])
+                    updated += 1
+                    break
+        oplog.log("RATING-IMPORT", f"导入更新 {updated} 条（文件 {len(rating_by_code)} 条有效）")
+        return jsonify({"ok": True,
+                        "message": f"导入完成：更新 {updated} 条评分（文件有效 {len(rating_by_code)} 条）"})
 
     @app.route("/api/logs")
     def api_logs():
