@@ -119,6 +119,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         circles_sel = [c for c in request.args.getlist("circle") if c]
         tags_sel = [t for t in request.args.getlist("tag") if t]
         rating_min = request.args.get("rating", "", type=str).strip()
+        dl_rating_min = request.args.get("dl_rating", "", type=str).strip()
         size_min = request.args.get("size_min", "", type=str).strip()
         size_max = request.args.get("size_max", "", type=str).strip()
         year_from = request.args.get("year_from", "", type=str).strip()
@@ -170,6 +171,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 games = [g for g in games if g["rating"] >= int(rating_min)]
             except ValueError:
                 pass
+        if dl_rating_min:
+            try:
+                _thr = float(dl_rating_min)
+                games = [g for g in games if (json.loads(g.get("dlsite_meta") or "{}")
+                         or {}).get("dl_rating", 0) >= _thr]
+            except (ValueError, TypeError):
+                pass
         if size_min:
             try:
                 games = [g for g in games
@@ -201,7 +209,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if q or active_count:
             oplog.log("SEARCH", f"q={q or '无'} 引擎{engines_sel or '[]'} "
                       f"社团{len(circles_sel)}个 标签{len(tags_sel)}个 "
-                      f"评分>={rating_min or 0} 年份[{year_from or ''}~{year_to or ''}] "
+                      f"个人评分>={rating_min or 0} DLsite评分>={dl_rating_min or 0} "
+                      f"年份[{year_from or ''}~{year_to or ''}] "
                       f"体积[{size_min or ''}~{size_max or ''}] → {len(games)} 结果")
         return render_template("index.html", games=games, stats=db.stats(),
                                engines_all=engines_all, circles_all=circles_all.most_common(),
@@ -212,6 +221,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                size_min=size_min, size_max=size_max,
                                year_from=year_from, year_to=year_to,
                                year_used=year_used, size_used=size_used,
+                               dl_rating_min=dl_rating_min,
                                active_count=active_count,
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running)
@@ -228,14 +238,18 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         try:
             _meta = json.loads(g.get("dlsite_meta") or "{}")
             circle = _meta.get("circle") or ""
-            circle_src = "DLsite" if circle else ""
+            dl_rating = _meta.get("dl_rating")
+            dl_rating_count = _meta.get("dl_rating_count")
         except ValueError:
             circle, circle_src = "", ""
+            dl_rating = dl_rating_count = None
+        circle_src = "DLsite" if circle else ""
         if not circle:
             circle = parser_mod.extract_circle(g["folder_name"])
             circle_src = "目录名" if circle else ""
         return render_template("game.html", root_cands=root_cands,
-                              circle=circle, circle_src=circle_src, g=g, images=imgs,
+                              circle=circle, circle_src=circle_src,
+                              dl_rating=dl_rating, dl_rating_count=dl_rating_count, g=g, images=imgs,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/settings", methods=["GET", "POST"])
@@ -566,13 +580,17 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         n = 0
         with open(path, "w", newline="", encoding="utf-8-sig") as f:
             w = _csv.writer(f)
-            w.writerow(["番号", "标题", "评分", "引擎", "日期", "体积GB", "路径"])
+            w.writerow(["番号", "标题", "个人评分", "DLsite评分", "引擎", "日期", "体积GB", "路径"])
             for g in db.list_games():
                 if g["rating"] <= 0:
                     continue
+                try:
+                    dl_r = (json.loads(g.get("dlsite_meta") or "{}") or {}).get("dl_rating", "")
+                except ValueError:
+                    dl_r = ""
                 w.writerow([",".join((g.get("codes") or {}).get("dlsite") or [""]),
                             g.get("title_manual") or g.get("title") or g["folder_name"],
-                            g["rating"], g["engine"], g.get("date") or "",
+                            g["rating"], dl_r, g["engine"], g.get("date") or "",
                             round(g["size_bytes"] / 1073741824, 2), g["path"]])
                 n += 1
         oplog.log("RATING-EXPORT", f"导出 {n} 条 → {path}")
@@ -680,8 +698,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         with open(path, encoding="utf-8-sig") as f:
             for row in _csv.DictReader(f):
                 code = (row.get("番号") or "").strip()
+                rating_raw = row.get("个人评分") if "个人评分" in row else row.get("评分")
                 try:
-                    rating = int(row.get("评分") or 0)
+                    rating = int(rating_raw or 0)
                 except ValueError:
                     bad += 1
                     continue

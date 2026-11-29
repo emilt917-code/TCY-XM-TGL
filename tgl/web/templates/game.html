@@ -18,6 +18,9 @@
   <div class="info-col">
     <h1>{{ g.title_manual or g.title or g.folder_name }}</h1>
     <table class="info">
+      {% if g.dlsite_meta and dl_rating %}
+      <tr><th>DLsite 评分</th><td>★{{ dl_rating }}{% if dl_rating_count %} <span class="src-badge">{{ dl_rating_count }} 人评价</span>{% endif %}</td></tr>
+      {% endif %}
       {% if circle %}<tr><th>作者/社团</th><td>{{ circle }} <span class="src-badge">{{ circle_src }}</span></td></tr>{% endif %}
       <tr><th>番号</th><td>
         {% if g.codes.dlsite %}
@@ -50,7 +53,7 @@
     </table>
     <div class="tags">{% for t in g.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>
 
-    <h3>评分</h3>
+    <h3>⭐ 个人评分</h3>
     <div class="stars" id="stars">
       {% for i in range(5) %}<span class="star" data-v="{{ i + 1 }}">{{ '★' if i < g.rating else '☆' }}</span>{% endfor %}
     </div>

@@ -6,7 +6,7 @@
   <div class="stat-grid">
     <div class="stat-item"><div class="stat-num">{{ stats.total }}</div><div class="stat-label">游戏总数</div></div>
     <div class="stat-item"><div class="stat-num">{{ (stats.total_bytes / 1073741824) | round(1) }}</div><div class="stat-label">总体积 GB</div></div>
-    <div class="stat-item"><div class="stat-num">{{ stats.rated }}</div><div class="stat-label">已评分</div></div>
+    <div class="stat-item"><div class="stat-num">{{ stats.rated }}</div><div class="stat-label">已个人评分</div></div>
     <div class="stat-item"><div class="stat-num">{{ stats.engines | length }}</div><div class="stat-label">引擎种类</div></div>
     <div class="stat-item"><div class="stat-num">{{ tag_count }}</div><div class="stat-label">标签种类</div></div>
     <div class="stat-item"><div class="stat-num" style="font-size:20px;">{{ latest or '—' }}</div><div class="stat-label">最近入库</div></div>
@@ -46,7 +46,7 @@
   </details>
 
   <details class="statsec">
-    <summary>⭐ 评分分布 <span class="sum-badge">已评 {{ stats.rated }} / {{ stats.total }}</span></summary>
+    <summary>⭐ 个人评分分布 <span class="sum-badge">已评 {{ stats.rated }} / {{ stats.total }}</span></summary>
     <div class="statsec-body">
       <div class="barlist">
         {% for star in [5, 4, 3, 2, 1] %}

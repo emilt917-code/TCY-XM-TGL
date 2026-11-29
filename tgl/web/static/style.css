@@ -152,8 +152,16 @@ textarea { width: 100%; max-width: 640px; }
 .info th { text-align: left; color: var(--muted); font-weight: normal; padding: 4px 14px 4px 0; white-space: nowrap; }
 .mono { font-family: Consolas, monospace; font-size: 13px; word-break: break-all; }
 .stars .star { font-size: 28px; cursor: pointer; color: #e0af68; }
-.settings label { display: block; margin-bottom: 16px; }
-.settings input, .settings textarea { width: 100%; max-width: 700px; }
+.settings { max-width: 720px; }
+.settings label {
+  display: flex; flex-direction: column; gap: 5px; margin-bottom: 18px;
+  font-size: 13px; color: var(--muted);
+}
+.settings input, .settings textarea {
+  width: 100%; max-width: 700px; font-size: 14px; color: var(--text);
+}
+.settings textarea { font-family: Consolas, monospace; font-size: 13px; }
+.opsrow { margin-bottom: 8px; }
 
 .launchbox { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
 .launchbox select { max-width: 320px; }
