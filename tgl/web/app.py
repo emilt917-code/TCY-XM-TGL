@@ -10,8 +10,8 @@ from flask import Flask, Response, jsonify, redirect, render_template, request, 
 import tgl
 from tgl.core import covers
 from tgl.core.db import GameDB
-from tgl.core.paths import data_file  # 复用 JVault 同款便携定位
 from tgl.core import dlsite as dlsite_mod
+from tgl.core.paths import data_file
 from tgl.core import launcher as launcher_mod
 from tgl.core.scan_runner import ScanRunner
 from tgl.core.settings import Settings
@@ -347,7 +347,6 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 def main():
     import webbrowser
 
-    from tgl.core.paths import data_file
     app = create_app()
     settings = app.config["SETTINGS"]
     port = int(settings.get("port") or 8081)

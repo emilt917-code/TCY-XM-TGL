@@ -101,7 +101,7 @@ def detect_engine(path: str) -> str:
     if os.path.isdir(data_dir) and _glob_exists(data_dir, [".rpgsave"]):
         return "RPGMaker"
     # 像素/网页游戏：index.html
-    if _has(path, "index.html", "www\index.html", "www/index.html"):
+    if _has(path, "index.html") or os.path.isdir(os.path.join(path, "www")):
         return "网页/HTML"
     # 通用 exe 但无法判引擎
     try:

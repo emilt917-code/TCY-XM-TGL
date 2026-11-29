@@ -155,6 +155,104 @@ def c6_version() -> str:
     return f"VERSION={v} 与 tag 一致"
 
 
+
+
+# ------------------------------------------------ MG 补强项（2026-11-29）
+# C7 锁的是「幽灵变量名」事故：Flask 路由里打错变量名，pytest/py_compile 全抓不到
+def c7_pyflakes() -> str:
+    r = subprocess.run(
+        [os.path.join(".venv", "Scripts", "python.exe") if os.name == "nt"
+         else str(ROOT / ".venv" / "bin" / "python"), "-m", "pyflakes", "tgl/"],
+        cwd=ROOT, capture_output=True, text=True, timeout=120)
+    out = (r.stdout + r.stderr).strip()
+    if r.returncode != 0 or out:
+        raise AssertionError(f"pyflakes 报告:\n{out[:600]}")
+    return "tgl/ 无未定义名/未用导入"
+
+
+# C8 锁的是「幽灵 import」事故：from-import 的名字在目标模块里不存在，
+# 带病运行到重启才炸（TVD 11-03 教训，MG 补强项）
+def c8_imports() -> str:
+    import ast
+    pkg = ROOT / "tgl"
+    # 收集每个模块的可导入顶层名
+    mod_names: dict[str, set] = {}
+    for py in pkg.rglob("*.py"):
+        rel = py.relative_to(pkg).with_suffix("")
+        mod = "tgl." + ".".join(rel.parts) if rel.parts != ["__init__"] else "tgl"
+        if mod.endswith(".__init__"):
+            mod = mod[: -len(".__init__")]
+        tree = ast.parse(py.read_text(encoding="utf-8"))
+        names = set()
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                 ast.ClassDef)):
+                names.add(node.name)
+            elif isinstance(node, ast.Assign):
+                for t in node.targets:
+                    if isinstance(t, ast.Name):
+                        names.add(t.id)
+            elif isinstance(node, (ast.If, ast.Try)):
+                pass
+            elif isinstance(node, (ast.Import, ast.ImportFrom)):
+                for a in node.names:
+                    names.add(a.asname or a.name.split(".")[0])
+        mod_names[mod] = names
+    # 包的可导入名 |= 其子模块名（from tgl.core import covers 属合法子模块导入）
+    for mod in list(mod_names):
+        if "." in mod:
+            parent = mod.rsplit(".", 1)[0]
+            sub = mod.rsplit(".", 1)[1]
+            if parent in mod_names:
+                mod_names[parent].add(sub)
+    errors = []
+    for py in pkg.rglob("*.py"):
+        rel = py.relative_to(pkg).with_suffix("")
+        mod = "tgl." + ".".join(rel.parts) if rel.parts != ["__init__"] else "tgl"
+        if mod.endswith(".__init__"):
+            mod = mod[: -len(".__init__")]
+        tree = ast.parse(py.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and node.module and \
+                    node.module.startswith("tgl") and node.level == 0:
+                target = mod_names.get(node.module)
+                if target is None:
+                    continue
+                for a in node.names:
+                    if a.name not in target:
+                        errors.append(f"{py.name}: from {node.module} import "
+                                      f"{a.name} 不存在")
+    if errors:
+        raise AssertionError("; ".join(errors[:6]))
+    return f"{len(mod_names)} 模块交叉校验通过"
+
+
+# C9 锁的是「函数在但调用链断」事故：关键行为特征锚点
+# 每条锚点 = 一次历史事故的回归锁（勿删）
+_BEHAVIOR_ANCHORS = [
+    ("tgl/core/scan_runner.py", "on_progress", "SSE 扫描进度回调（B7 空闲误刷新事故）"),
+    ("tgl/web/templates/index.html", "scan/events", "SSE 前端订阅"),
+    ("tgl/core/scan_runner.py", "cancel_check", "扫描取消链路（B6 双线程事故）"),
+    ("tgl/core/db.py", "game_root=?", "game_root 入库（启动失败根因）"),
+    ("tgl/core/launcher.py", "game_root", "启动基准目录（exe 路径错位事故）"),
+    ("tgl/core/covers.py", "[DLFetch]", "官方封面落盘位置（TCY 指定）"),
+    ("tgl/core/dlsite.py", "adultchecked", "R18 年龄 cookie（无它抓全 404）"),
+    ("tgl/web/templates/game.html", "/api/rating/${gid}", "B1 插值事故回归锁"),
+    ("tgl/web/templates/index.html", "scan/events", "SSE 前端订阅"),
+]
+
+
+def c9_anchors() -> str:
+    missing = []
+    for rel, needle, why in _BEHAVIOR_ANCHORS:
+        f = ROOT / rel
+        if not f.exists() or needle not in f.read_text(encoding="utf-8"):
+            missing.append(f"{rel} 缺 '{needle}' ({why})")
+    if missing:
+        raise AssertionError("; ".join(missing))
+    return f"{len(_BEHAVIOR_ANCHORS)} 条行为锚点全在"
+
+
 def main() -> int:
     print("=" * 56)
     print("TGL 功能完整性校验")
@@ -165,6 +263,9 @@ def main() -> int:
     check("C4 端到端冒烟", c4_e2e)
     check("C5 番号解析覆盖", c5_codes)
     check("C6 版本一致性", c6_version)
+    check("C7 pyflakes 静态名检查（幽灵变量名锁）", c7_pyflakes)
+    check("C8 跨模块 import AST 校验（幽灵 import 锁）", c8_imports)
+    check("C9 行为特征锚点（调用链断裂锁）", c9_anchors)
     print("=" * 56)
     failed = [r for r in RESULTS if not r[1]]
     print(f"结果: {len(RESULTS) - len(failed)}/{len(RESULTS)} 通过")

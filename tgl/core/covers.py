@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import os
 
-from .settings import Settings
 
 IMAGE_EXTS = [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"]
 # 排除明显非封面的文件名
