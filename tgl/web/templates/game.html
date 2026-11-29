@@ -24,6 +24,17 @@
       <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
       <tr><th>目录</th><td class="mono">{{ g.path }} <button id="btn-open-dir" class="mini">📂 打开目录</button></td></tr>
       <tr><th>启动候选</th><td class="mono">{{ g.exe_candidates | join(', ') or '—' }}</td></tr>
+      {% if root_cands | length > 1 %}
+      <tr><th>游戏根目录</th><td>
+        <select id="root-select" title="目录内存在多个版本时手动指定真游戏目录">
+          <option value="" {% if not g.root_override %}selected{% endif %}>自动识别{% if g.game_root %}（{{ g.game_root }}）{% endif %}</option>
+          {% for rc in root_cands %}
+          <option value="{{ rc }}" {% if g.root_override == rc %}selected{% endif %}>{{ rc }}</option>
+          {% endfor %}
+        </select>
+        <span id="root-msg" class="mono"></span>
+      </td></tr>
+      {% endif %}
     </table>
     <div class="tags">{% for t in g.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>
 
@@ -46,6 +57,7 @@
       <select id="launch-mode">
         <option value="direct" {% if g.launch_mode == 'direct' %}selected{% endif %}>direct 直接运行</option>
         <option value="mtool" {% if g.launch_mode == 'mtool' %}selected{% endif %}>mtool 经 MTool 启动</option>
+        <option value="mtool_manual" {% if g.launch_mode == 'mtool_manual' %}selected{% endif %}>mtool 手动模式（MTool 主页选游戏）</option>
       </select>
       <select id="exe-select">
         {% for exe in g.exe_candidates %}
@@ -91,6 +103,14 @@ document.querySelectorAll('.star').forEach(s => {
       el.textContent = i < +s.dataset.v ? '★' : '☆');
   };
 });
+const rootSel = document.getElementById('root-select');
+if (rootSel) rootSel.onchange = async () => {
+  const r = await fetch(`/api/root_override/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'root=' + encodeURIComponent(rootSel.value)});
+  const j = await r.json();
+  document.getElementById('root-msg').textContent = (j.ok ? '✓ ' : '✗ ') + (j.message || '');
+};
 document.getElementById('launch-mode').onchange = async () => {
   await fetch(`/api/launch_mode/${gid}`, {method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded'},

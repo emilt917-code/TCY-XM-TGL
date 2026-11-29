@@ -9,13 +9,22 @@ class LaunchError(Exception):
     pass
 
 
+def _effective_root(game: dict) -> str:
+    """生效游戏根目录：root_override（相对 path）> 扫描 game_root > path。"""
+    ovr = game.get("root_override") or ""
+    base = game.get("path") or ""
+    if ovr:
+        return os.path.normpath(os.path.join(base, ovr))
+    return game.get("game_root") or base
+
+
 def _resolve_full(game: dict, game_exe: str) -> str:
     """相对路径 exe 补全为绝对路径（相对 game_root/path）。
 
     前端下拉框/DB 里的候选都是相对路径，直接传回会被当成相对 cwd 而找不到。
     """
     if game_exe and not os.path.isabs(game_exe):
-        root = game.get("game_root") or game.get("path") or ""
+        root = _effective_root(game)
         joined = os.path.join(root, game_exe)
         if os.path.isfile(joined):
             return joined
@@ -35,14 +44,16 @@ def resolve_exe(game: dict) -> str:
     exe = game.get("exe_override") or ""
     if exe:
         return _resolve_full(game, exe)
+    root = _effective_root(game)
     cands = game.get("exe_candidates") or []
-    if not cands:
+    # 候选相对的是扫描时自动识别的根；手动切根后相对基准变了，必须按新根实时重扫
+    if not cands or (game.get("root_override") and
+                     not os.path.isfile(_resolve_full(game, cands[0]))):
         from tgl.core.scanner import _exe_candidates
-        root = game.get("game_root") or game.get("path") or ""
         cands = _exe_candidates(root) if root and os.path.isdir(root) else []
     if not cands:
         raise LaunchError("目录下未找到可执行文件（或被排除规则滤掉）")
-    return _resolve_full(game, cands[0])
+    return os.path.join(root, cands[0])
 
 
 def launch(game: dict, settings, exe: str | None = None) -> str:
@@ -52,14 +63,21 @@ def launch(game: dict, settings, exe: str | None = None) -> str:
     mode=mtool：先拉起 MTool，并把游戏 exe 作为参数传入（MTool 支持命令行传参时直连，
                 不支持时用户在 MTool 里手动选，目录路径会打日志方便找）
     """
+    mode = game.get("launch_mode", "direct")
+    mtool = settings.get("mtool_path") or ""
+    if mode == "mtool_manual":
+        # TCY 2026-11-29：CLI 传游戏路径会导致 MTool 重启游戏；
+        # 手动模式只拉起 MTool 主页，游戏由用户在 MTool 里选，退出即回主页不重启。
+        if not mtool or not os.path.isfile(mtool):
+            raise LaunchError("未配置 MTool 路径或路径无效（设置页填写）")
+        subprocess.Popen([mtool], cwd=os.path.dirname(mtool))
+        return "MTool 启动（手动模式：请在 MTool 里选择游戏）"
     game_exe = _resolve_full(game, exe or resolve_exe(game))
     if not os.path.isfile(game_exe):
         raise LaunchError(f"exe 不存在: {game_exe}（游戏根目录: "
                           f"{game.get('game_root') or game.get('path')}）")
-    base = game.get("game_root") or game.get("path") or ""
-    mode = game.get("launch_mode", "direct")
+    base = _effective_root(game)
     if mode == "mtool":
-        mtool = settings.get("mtool_path") or ""
         if not mtool or not os.path.isfile(mtool):
             raise LaunchError("未配置 MTool 路径或路径无效（设置页填写）")
         subprocess.Popen([mtool, game_exe], cwd=os.path.dirname(mtool))

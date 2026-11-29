@@ -101,7 +101,7 @@ textarea { width: 100%; max-width: 640px; }
   border: 1px solid var(--border);
 }
 .card:hover { transform: translateY(-3px); border-color: rgba(79,195,247,0.4); box-shadow: 0 0 8px rgba(79,195,247,0.15); }
-.card img { width: 100%; aspect-ratio: 5/7; object-fit: cover; background: var(--log-bg); }
+.card img { width: 100%; aspect-ratio: 4/3; object-fit: cover; background: var(--log-bg); }
 .card-body { padding: 10px 12px; }
 .card .rating { color: #e0af68; font-size: 13px; }
 .card .title { font-size: 14px; margin: 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

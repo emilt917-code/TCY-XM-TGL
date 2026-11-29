@@ -168,3 +168,37 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
         if on_progress:
             on_progress(done, len(dirs), name)
         yield entry
+
+
+def find_root_candidates(top: str, max_depth: int = 2) -> list[str]:
+    """列出顶层及以内含游戏特征的候选根目录（内层多版本目录场景）。
+
+    特征：目录内（含一层）存在可启动 exe 或 Game.rpgproject/Data/www。
+    返回绝对路径列表，顶层在前。TCY 2026-11-29 指示：新旧版本并存时由用户选择。
+    """
+    def _is_gameish(d: str) -> bool:
+        try:
+            names = os.listdir(d)
+        except OSError:
+            return False
+        if any(_exe_ok(n) for n in names):
+            return True
+        return any(n in ("Game.rpgproject", "Data", "www", "Game.exe", "RPG_RT.exe")
+                   for n in names)
+
+    out: list[str] = []
+    if _is_gameish(top):
+        out.append(top)
+    try:
+        for dirpath, dirnames, filenames in os.walk(top):
+            depth = dirpath.rstrip(os.sep).count(os.sep) - top.rstrip(os.sep).count(os.sep)
+            if depth >= max_depth:
+                dirnames[:] = []
+                continue
+            for d in sorted(dirnames):
+                full = os.path.join(dirpath, d)
+                if _is_gameish(full):
+                    out.append(full)
+    except OSError:
+        pass
+    return out

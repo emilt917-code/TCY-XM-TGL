@@ -131,11 +131,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/game/<int:game_id>")
     def game_page(game_id: int):
+        from tgl.core.scanner import find_root_candidates
         g = db.get_game(game_id)
         if not g:
             return redirect(url_for("index"))
         imgs = covers.list_all_cover_candidates(g["path"], g.get("game_root") or "")
-        return render_template("game.html", g=g, images=imgs,
+        root_cands = [os.path.relpath(r, g["path"]) if r != g["path"] else "（外层目录）"
+                      for r in find_root_candidates(g["path"])]
+        return render_template("game.html", root_cands=root_cands, g=g, images=imgs,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/settings", methods=["GET", "POST"])
@@ -202,6 +205,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         g = db.get_game(game_id)
         if not g:
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        g["game_root"] = launcher_mod._effective_root(g)
         if not request.form.get("exe") and not (g.get("exe_candidates") or []):
             # 旧记录候选为空：实时扫描兜底并写回，下次启动直接可用
             from tgl.core.scanner import _exe_candidates
@@ -238,7 +242,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         g = db.get_game(game_id)
         if not g:
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
-        path = g.get("game_root") or g["path"]
+        path = launcher_mod._effective_root(g)
         all_exes, top_files = [], []
         try:
             for dirpath, dirnames, filenames in os.walk(path):
@@ -254,6 +258,25 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return jsonify({"ok": True, "all_exes": all_exes[:40],
                         "exe_count": len(all_exes),
                         "top_files": top_files[:40]})
+
+    @app.route("/api/root_override/<int:game_id>", methods=["POST"])
+    def api_root_override(game_id: int):
+        """手动指定游戏根目录（内层多版本并存场景）；空 = 恢复自动。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        root = request.form.get("root", "")
+        if root:
+            full = os.path.normpath(os.path.join(g["path"], root))
+            if not full.startswith(os.path.normpath(g["path"])):
+                return jsonify({"ok": False, "message": "根目录必须在游戏目录内"}), 400
+            if not os.path.isdir(full):
+                return jsonify({"ok": False, "message": "目录不存在"}), 400
+            db.set_root_override(game_id, root)
+            oplog.log("ROOT-SET", f"#{game_id} 根目录 → {root}")
+            return jsonify({"ok": True, "message": f"游戏根目录已设为 {root}（重开详情页生效）"})
+        db.set_root_override(game_id, "")
+        return jsonify({"ok": True, "message": "已恢复自动识别的根目录"})
 
     @app.route("/api/shutdown", methods=["POST"])
     def api_shutdown():
@@ -307,7 +330,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             db.set_launch_mode(game_id, mode)
             return jsonify({"ok": True})
         except AssertionError:
-            return jsonify({"ok": False, "message": "mode 需为 direct/mtool"}), 400
+            return jsonify({"ok": False, "message": "mode 需为 direct/mtool/mtool_manual"}), 400
 
     @app.route("/api/fetch/<int:game_id>", methods=["POST"])
     def api_fetch(game_id: int):

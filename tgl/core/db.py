@@ -75,6 +75,8 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN dlsite_meta TEXT DEFAULT ''")
         if "game_root" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN game_root TEXT DEFAULT ''")
+        if "root_override" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN root_override TEXT DEFAULT ''")
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close
@@ -132,8 +134,12 @@ class GameDB:
     def set_title_manual(self, game_id: int, title: str):
         self._set(game_id, title_manual=title)
 
+    def set_root_override(self, game_id: int, root: str):
+        """手动指定游戏根目录（内层多版本目录场景，TCY 2026-11-29）；空串恢复自动。"""
+        self._set(game_id, root_override=root)
+
     def set_launch_mode(self, game_id: int, mode: str):
-        assert mode in ("direct", "mtool")
+        assert mode in ("direct", "mtool", "mtool_manual")
         self._set(game_id, launch_mode=mode)
 
     def set_exe_override(self, game_id: int, exe: str):
