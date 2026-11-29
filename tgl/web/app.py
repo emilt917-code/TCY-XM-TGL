@@ -32,26 +32,61 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     app.config["SETTINGS"] = settings
     app.config["SCAN_RUNNER"] = _scan_runner
 
-    # ------------------------------------------------ 全局操作日志（TCY 要求：可复盘）
+    # ------------------------------------------------ 全局操作日志（TVD 同款，TCY 要求可复盘）
+    # 设计对齐 TVD：显式 oplog.log 记"attempt 行"（做了什么），
+    # after_request 钩子统一补"result 行"（结果如何）—— 零侵入覆盖所有 POST。
     import tgl.core.oplog as oplog
+
+    @app.template_filter("log_color")
+    def log_color_filter(line):
+        """TVD 同款日志着色：内容关键词 → CSS 类。"""
+        lower = line.lower()
+        if any(k in lower for k in ("fatal", "error", "fail", "crit", "❌")):
+            return "log-fatal"
+        if any(k in lower for k in ("✅", "ok]", "启动", "已下载", "已保存")):
+            return "log-success"
+        if any(k in lower for k in ("scan", "扫描", "诊断")):
+            return "log-step"
+        if any(k in lower for k in ("warn", "跳过", "skip", "先抓取")):
+            return "log-warn"
+        if any(k in lower for k in ("dlsite", "封面", "抓取")):
+            return "log-gate"
+        return ""
+
+    def _oplog_tag(path: str) -> str:
+        """路由路径 → 日志 TAG：/api/rating/1 → RATING，/scan/start → SCAN-START。"""
+        segs = [seg for seg in path.strip("/").split("/") if seg]
+        if segs and segs[0] == "api":
+            segs = segs[1:]
+        if segs and segs[-1].isdigit():
+            segs = segs[:-1]
+        return "-".join(segs).upper() or "POST"
 
     @app.before_request
     def _oplog_request():
         request.environ["_oplog_t0"] = time.time()
-        if request.method == "POST":
+        if request.method == "POST" and request.path.startswith(("/api/", "/scan")):
+            tag = _oplog_tag(request.path)
             form_keys = {k for k in request.form if k not in
-                          ("dlsite_cookie", "proxy", "notes")}
-            oplog.log("request", method="POST", path=request.path,
-                      form_keys=sorted(form_keys))
+                         ("dlsite_cookie", "proxy")}
+            oplog.log(tag, "操作 " + (" ".join(sorted(form_keys)) or ""))
 
     @app.after_request
-    def _oplog_response(resp):
-        dur = round(time.time() - request.environ.get("_oplog_t0", time.time()), 3)
-        # 静态图/封面高频 GET 不记，避免日志暓音
-        if request.path.startswith(("/cover/", "/image/", "/static/")):
-            return resp
-        oplog.log("response", method=request.method, path=request.path,
-                  status=resp.status_code, seconds=dur)
+    def _log_post_result(resp):
+        """TVD 同款：POST 结果统一补一行，tag 从路径派生。"""
+        try:
+            if request.method != "POST" or not request.path.startswith(("/api/", "/scan")):
+                return resp
+            tag = _oplog_tag(request.path)
+            body = resp.get_json(silent=True) or {}
+            ok = body.get("ok")
+            if ok is None:
+                ok = resp.status_code < 400
+            msg = str(body.get("message") or body.get("error") or "").replace("\n", " ")[:150]
+            oplog.log(tag, ("✅" if ok else "❌") + f" 结果 status={resp.status_code}"
+                      + (f" {msg}" if msg else ""))
+        except Exception:
+            pass
         return resp
 
     # ------------------------------------------------ 安全：POST 来源校验（S1 缓解）
@@ -177,10 +212,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     db._set(g["id"], exe_candidates=json.dumps(cands))
         try:
             detail = launcher_mod.launch(g, settings, request.form.get("exe") or None)
-            oplog.log("launch", game_id=game_id, ok=True, detail=detail)
+            oplog.log("LAUNCH", f"启动游戏 #{game_id}：{detail}")
             return jsonify({"ok": True, "message": detail})
         except launcher_mod.LaunchError as e:
-            oplog.log("launch", game_id=game_id, ok=False, error=str(e))
+            oplog.log("LAUNCH", f"启动失败 #{game_id}：{e}")
             return jsonify({"ok": False, "message": str(e)}), 400
 
     @app.route("/api/open_folder/<int:game_id>", methods=["POST"])
@@ -251,10 +286,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         save_path = os.path.join(fetch_dir, f"cover_{code}.jpg")
         if dlsite_mod.DLsiteFetcher.download_cover(fetcher, url, save_path):
             db.set_cover(game_id, save_path)
-            oplog.log("cover_download", game_id=game_id, code=code,
-                      saved=save_path)
+            oplog.log("COVER-DL", f"封面已存游戏目录 [{code}]：{save_path}")
             return jsonify({"ok": True, "cover": save_path})
-        oplog.log("cover_download", game_id=game_id, ok=False, code=code)
+        oplog.log("COVER-DL", f"下载失败 [{code}]")
         return jsonify({"ok": False, "message": "封面下载失败"}), 502
 
     @app.route("/api/exe_override/<int:game_id>", methods=["POST"])
@@ -309,21 +343,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 json.dump(merged, f, ensure_ascii=False, indent=2)
         except OSError:
             pass
-        oplog.log("dlsite_fetch", game_id=game_id, ok=True, code=codes[0],
-                  tags_added=result["tags_added"])
+        oplog.log("DLSITE-FETCH", f"抓取成功 [{codes[0]}] 新标签: {result['tags_added'] or '无'}")
         return jsonify({"ok": True, "meta": merged,
                         "tags_added": result["tags_added"]})
 
     @app.route("/logs")
     def logs_page():
         """全局操作日志页（TCY 要求可复盘，样式对齐 TVD 流水线）。"""
-        records = []
-        for line in oplog.tail(300):
-            try:
-                records.append(json.loads(line))
-            except ValueError:
-                continue
-        return render_template("logs.html", records=records,
+        return render_template("logs.html", lines=oplog.tail(300),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/version")

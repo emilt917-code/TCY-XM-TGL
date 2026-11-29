@@ -1,7 +1,15 @@
 {% extends "base.html" %}
 {% block title %}统计{% endblock %}
 {% block content %}
-<h1>统计</h1>
+<div class="glass page-card">
+  <h2 class="sec">📊 库总览</h2>
+  <div class="stat-grid">
+    <div class="stat-item"><div class="stat-num">{{ stats.total }}</div><div class="stat-label">游戏总数</div></div>
+    <div class="stat-item"><div class="stat-num">{{ (stats.total_bytes / 1073741824) | round(1) }}</div><div class="stat-label">总体积 GB</div></div>
+    <div class="stat-item"><div class="stat-num">{{ stats.rated }}</div><div class="stat-label">已评分</div></div>
+    <div class="stat-item"><div class="stat-num">{{ stats.engines | length }}</div><div class="stat-label">引擎种类</div></div>
+  </div>
+</div>
 <div class="statsgrid">
   <div class="statpanel">
     <h3>引擎分布</h3>
@@ -17,26 +25,25 @@
       {% for t, n in top_tags %}<li>{{ t }}: {{ n }}</li>{% endfor %}
     </ul>
   </div>
-  <div class="statpanel">
-    <h3>总量</h3>
-    <p class="big">{{ stats.total }} 款</p>
-    <p class="big">{{ (stats.total_bytes / 1073741824) | round(1) }} GB</p>
-    <p>已评分 {{ stats.rated }}</p>
-  </div>
 </div>
 <script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
 <script>
+const chartColors = ['#4fc3f7','#81c784','#ffb74d','#f48fb1','#ce93d8','#64b5f6','#9ece6a','#e0af68','#888','#b0bec5'];
 new Chart(document.getElementById('engineChart'), {
   type: 'doughnut',
   data: {labels: {{ stats.engines.keys() | list | tojson }},
-    datasets: [{data: {{ stats.engines.values() | list | tojson }}]}},
+    datasets: [{data: {{ stats.engines.values() | list | tojson }},
+      backgroundColor: chartColors, borderWidth: 0}]}},
   options: {plugins: {legend: {display: false}}}
 });
 new Chart(document.getElementById('tagChart'), {
   type: 'bar',
   data: {labels: {{ top_tags | map(attribute=0) | list | tojson }},
-    datasets: [{data: {{ top_tags | map(attribute=1) | list | tojson }} }]},
-  options: {plugins: {legend: {display: false}}, scales: {y: {beginAtZero: true}}}
+    datasets: [{data: {{ top_tags | map(attribute=1) | list | tojson }},
+      backgroundColor: '#4fc3f7', borderRadius: 4}]}},
+  options: {plugins: {legend: {display: false}},
+    scales: {y: {beginAtZero: true, ticks: {color: '#888'}, grid: {color: 'rgba(255,255,255,0.06)'}},
+             x: {ticks: {color: '#888'}, grid: {display: false}}}}
 });
 </script>
 {% endblock %}

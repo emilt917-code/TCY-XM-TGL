@@ -1,20 +1,43 @@
 {% extends "base.html" %}
 {% block title %}版本{% endblock %}
 {% block content %}
-<h1>🎮 TGL — TCY's Game Library</h1>
-<div class="glass version-intro">
-  <p><b>TGL</b> 是本地游戏库管理工具：全库扫描 · 番号解析 · 封面墙 · 评分/标签/备注 · DLsite 元数据抓取 · direct / mtool 双模式启动 · 启动诊断 · 全局操作日志。本地数据库，不出网。</p>
-  <p class="mono">当前版本：v{{ version }} · 作者 {{ author }} · <a href="https://github.com/emilt917-code/TCY-XM-TGL" target="_blank">GitHub 仓库</a></p>
+<div class="glass page-card">
+  <h2 class="sec">🎮 TGL — TCY's Game Library</h2>
+  <p class="intro"><strong>TGL</strong> 是本地游戏库管理工具：全库扫描 → 番号解析（DLsite/Steam/Pro）→ 封面墙 → 评分/标签/备注 → DLsite 元数据抓取 → direct / mtool 双模式启动 → 启动诊断 → 全局操作日志。本地数据库，不出网。
+  本页展示版本发布历史，版本号遵循 stable-vMAJOR.MINOR.FEATURE.PATCH 四段制（与 MG 的 TVD 流水线同标准）。当前版本 v{{ version }} · 作者 {{ author }} · <a href="https://github.com/emilt917-code/TCY-XM-TGL" target="_blank" class="link">GitHub 仓库</a></p>
 </div>
 
-<h2>版本更新记录</h2>
-{% for e in entries %}
-<div class="glass version-card">
-  <div class="version-head">{{ e.version }}</div>
-  <ul class="version-items">
-    {% for item in e['items'] %}<li>{{ item }}</li>{% endfor %}
-  </ul>
+<div class="glass page-card">
+  <h2 class="sec">版本信息</h2>
+  <div id="versionsList">
+  {% for e in entries %}
+  <div class="version-card">
+    <div class="version-header" onclick="toggleVersion({{ loop.index }})">
+      <div class="version-row">
+        <span class="version-tag">{{ e.version.split(' — ')[0] }}</span>
+        <span class="version-date">{{ e.version.split(' — ')[1] if ' — ' in e.version else '' }}</span>
+        <span class="version-badge">{{ e['items'] | length }} 条</span>
+        <span class="version-arrow" id="arrow-{{ loop.index }}">▸</span>
+      </div>
+    </div>
+    <div class="version-detail" id="commits-{{ loop.index }}" style="display:{% if loop.first %}block{% else %}none{% endif %};">
+      {% for item in e['items'] %}
+      <div class="version-item">{{ item }}</div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endfor %}
+  {% if not entries %}<p class="muted">CHANGELOG.md 缺失或为空</p>{% endif %}
+  </div>
 </div>
-{% endfor %}
-{% if not entries %}<p class="muted">CHANGELOG.md 缺失或为空</p>{% endif %}
+
+<script>
+function toggleVersion(i) {
+  const d = document.getElementById('commits-' + i);
+  const a = document.getElementById('arrow-' + i);
+  const open = d.style.display !== 'none';
+  d.style.display = open ? 'none' : 'block';
+  a.style.transform = open ? '' : 'rotate(90deg)';
+}
+</script>
 {% endblock %}

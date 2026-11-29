@@ -8,20 +8,22 @@
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="{{ url_for('index') }}">🎮 TGL</a>
-    <nav class="topnav">
+  <header class="nav">
+    <div class="nav-header">
+      <a class="brand" href="{{ url_for('index') }}" title="TGL 首页">🎮 TGL <span class="version">v{{ version }}</span></a>
+    </div>
+    <nav class="nav-links">
       <a href="{{ url_for('index') }}" title="所有游戏的封面墙首页">封面墙</a>
       <a href="{{ url_for('stats_page') }}" title="库容量/引擎分布/评分统计">统计</a>
       <a href="{{ url_for('logs_page') }}" title="全局操作日志，可复盘">日志</a>
       <a href="{{ url_for('version_page') }}" title="工具简介与版本更新记录">版本</a>
       <a href="{{ url_for('settings_page') }}" title="扫描根目录/MTool/白名单设置">设置</a>
+      <span class="ver">{{ author }}</span>
+      <button class="quit" onclick="fetch('/api/shutdown',{method:'POST'}).then(()=>document.title='已退出').finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务">⏻</button>
     </nav>
-    <span class="ver">v{{ version }} · {{ author }}</span>
-    <button class="quit" onclick="fetch('/api/shutdown',{method:'POST'}).then(()=>document.title='已退出').finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务">⏻</button>
   </header>
   {% if scanning %}<div class="notice">⏳ 扫描进行中（见下方进度）</div>{% endif %}
-  <main>
+  <main class="container">
     {% block content %}{% endblock %}
   </main>
   <footer class="foot">TGL v{{ version }} — TCY's Game Library · 作者 {{ author }} · 本地数据库，不出网</footer>
