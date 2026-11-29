@@ -182,10 +182,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                          if g["size_bytes"] <= float(size_max) * 1073741824]
             except ValueError:
                 pass
-        if year_from:
-            games = [g for g in games if (g.get("date") or "9999") >= year_from]
-        if year_to:
-            games = [g for g in games if (g.get("date") or "0000") <= year_to]
+        # 年份滑块默认停在最小/最大年份=未启用；无日期游戏不受年份筛选影响
+        # （旧逻辑把无日期游戏当 9999 年，被 year_to 默认值整体排除——TCY 实测 5 星游戏消失根因）
+        _ymin = years_all[0] if years_all else None
+        _ymax = years_all[-1] if years_all else None
+        if year_from and _ymin and year_from > _ymin:
+            games = [g for g in games if (g.get("date") or "") >= year_from]
+        if year_to and _ymax and year_to < _ymax:
+            games = [g for g in games if (g.get("date") or "0000")[:4] <= year_to]
 
         active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
                                              rating_min, size_min, size_max,

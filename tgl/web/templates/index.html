@@ -81,10 +81,14 @@
 </details>
 
 <div class="scanbar" id="scanbar">
-  <button id="scan-start" {% if scanning %}disabled{% endif %}>🔄 重新扫描</button>
-  <button id="scan-stop" {% if not scanning %}disabled{% endif %}>停止</button>
-  <span id="scan-status">{% if scanning %}扫描进行中…{% else %}空闲{% endif %}</span>
-  <div class="bar"><div id="scan-fill" class="fill"></div></div>
+  <div class="scanbar-top">
+    <button id="scan-start" {% if scanning %}disabled{% endif %}>🔄 重新扫描</button>
+    <button id="scan-stop" {% if not scanning %}disabled{% endif %}>停止</button>
+    <span id="scan-status">{% if scanning %}扫描进行中…{% else %}空闲{% endif %}</span>
+  </div>
+  <div class="scanbar-track">
+    <div id="scan-fill" class="fill {% if scanning %}animating{% endif %}"></div>
+  </div>
 </div>
 
 <div class="grid">
@@ -162,8 +166,9 @@ function listenEvents() {
     if (ev.type === 'progress') {
       document.getElementById('scan-status').textContent =
         `${ev.done}/${ev.total} ${ev.current.slice(0, 40)}`;
-      document.getElementById('scan-fill').style.width =
-        (ev.done / ev.total * 100) + '%';
+      const fill = document.getElementById('scan-fill');
+      fill.style.width = (ev.done / ev.total * 100) + '%';
+      fill.classList.add('animating');
     }
     if (ev.type === 'idle') {
       es.close();

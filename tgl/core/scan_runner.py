@@ -35,9 +35,8 @@ class ScanRunner:
             if not root:
                 self.events.put({"type": "error", "message": "未设置扫描目录"})
                 return
-            whitelist = ["MTool_146F3A3F_不要分享", "MTool_20D8FB4A", "MTool", "ntlea",
-                         "RPG三件套[转码]", "RPG存档修改器", "SpoilerAL", "游戏转区Locale.Emulator.2.4.1.0", "RPGVXAce", "GTA按键宏", "MC RTX", "头瞄", ".accelerate",
-                         "crass-0.4.14.0-final"]
+            whitelist = ["MTool", "SpoilerAL", "ntlea", "游戏转区",
+                         "RPGVXAce", "crass", ".accelerate", "存档修改器"]
             whitelist += self.settings.get("whitelist_extra") or []
             self.events.put({"type": "start", "root": root})
             extra = whitelist + (self.settings.get("whitelist_extra") or [])
