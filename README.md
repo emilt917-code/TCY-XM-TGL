@@ -2,7 +2,7 @@
 
 本地游戏库可视化管理工具（便携单文件，本地 Web，数据不出网）。
 
-![status](https://img.shields.io/badge/status-stable--v0.1.2.0-blue)
+![status](https://img.shields.io/badge/status-stable--v0.1.3.0-blue)
 
 ## 快速上手（发布版 / 普通用户）
 
