@@ -43,8 +43,14 @@ def parse_work_page(html: str) -> dict:
         m = re.search(r'<a href="[^"]*circle[^"]*"[^>]*>([^<]{2,60})</a>', html)
         if m:
             meta["circle"] = _strip_tags(m.group(1))
-    # 类型标签：work_genre 区块内的链接
+    # 类型标签：多种现行页面结构逐一尝试
     genres = re.findall(r'class="_genre[^"]*"[^>]*>([^<]+)</a>', html)
+    if not genres:
+        genres = re.findall(r'href="[^"]*/genre/[^"]*"[^>]*>([^<]{1,30})</a>', html)
+    if not genres:
+        genres = re.findall(r'<th>ジャンル</th>\s*<td>(.*?)</td>', html, re.S) and \
+            re.findall(r'>([^<>]{1,30})</a>', re.findall(
+                r'<th>ジャンル</th>\s*<td>(.*?)</td>', html, re.S)[0])
     meta["tags"] = sorted({g.strip() for g in genres if g.strip()})
     m = re.search(r'作品発売日[^<]*<[^>]*>(?:\s|<[^>]*>)*([0-9／/-]{8,12})', html)
     if m:

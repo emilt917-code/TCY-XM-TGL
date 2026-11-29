@@ -62,7 +62,7 @@ def _exe_candidates(path: str) -> list[str]:
     try:
         for dirpath, dirnames, filenames in os.walk(path):
             depth = dirpath[len(path):].count(os.sep)
-            if depth >= 2:
+            if depth >= 3:
                 dirnames[:] = []
                 continue
             for f in sorted(filenames):

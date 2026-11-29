@@ -59,7 +59,8 @@ def detect_engine(path: str) -> str:
     if _glob_exists(path, [".xp3"]):
         return "KiriKiri"
     # Unity：UnityPlayer.dll + *_Data
-    if _has(path, "UnityPlayer.dll") or _has(path, "UnityCrashHandler64.exe"):
+    if _has(path, "UnityPlayer.dll", "UnityCrashHandler64.exe",
+            "globalgamemanagers") or _glob_exists(path, ["_Data"]):
         return "Unity"
     # SRPG Studio：srpg 映射文件
     if _has(path, "srpg_project.srpgs"):
@@ -70,8 +71,30 @@ def detect_engine(path: str) -> str:
     # Unreal：*.pak（Engine/Contents 或游戏名/Content/Paks）
     if _glob_exists(path, [".pak"]):
         return "Unreal"
-    # RPG Maker 2000/2003：RPG_RT.exe
+    # RPG Maker MV/MZ 提取版：Game.exe + Data/*.json（Map/Actors 等）
+    data_dir = os.path.join(path, "Data")
+    if os.path.isdir(data_dir):
+        try:
+            data_files = [f.lower() for f in os.listdir(data_dir)]
+            if any(f.endswith(".rvdata2") for f in data_files):
+                return "RPGMaker VX Ace"
+            if any(f.endswith(".rvdata") for f in data_files):
+                return "RPGMaker VX/XP"
+            if any(f.endswith(".rxdata") for f in data_files):
+                return "RPGMaker 2000/2003"
+            if any(f.endswith(".json") for f in data_files) and \
+                    _has(path, "Game.exe"):
+                return "RPGMaker MV/MZ"
+        except OSError:
+            pass
+    # RPG Maker MV/MZ 网页提取：save/*.rpgsave
+    save_dir = os.path.join(path, "save")
+    if os.path.isdir(save_dir) and _glob_exists(save_dir, [".rpgsave"]):
+        return "RPGMaker MV/MZ"
+    # RPG Maker 2000/2003：RPG_RT.exe + *.lmu 地图
     if _has(path, "RPG_RT.exe"):
+        if _glob_exists(path, [".lmu"]):
+            return "RPGMaker 2000/2003"
         return "RPGMaker 2000/2003"
     # RPG Maker 广谱：Data 目录含 *.rpgsave 存档（VX Ace 提取版常见）
     data_dir = os.path.join(path, "Data")

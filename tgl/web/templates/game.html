@@ -41,6 +41,12 @@
     <textarea id="notes" rows="4">{{ g.notes }}</textarea>
     <button id="save-notes">保存备注</button>
 
+    <div class="launchbox" style="margin-bottom:4px">
+      <button id="btn-open-folder">📂 打开目录</button>
+      <button id="btn-fetch-cover">🖼 下载 DLsite 官方封面</button>
+    </div>
+    <p id="open-msg" class="mono"></p>
+
     <h3>启动</h3>
     <div class="launchbox">
       <select id="launch-mode">
@@ -113,6 +119,23 @@ document.getElementById('btn-fetch').onclick = async () => {
     msg.textContent = '✓ 抓到: ' + (j.meta.title || '') + ' / ' + (j.meta.circle || '');
     if (j.tags_added.length) msg.textContent += ' | 新标签: ' + j.tags_added.join(', ');
     document.getElementById('dlsite-meta').textContent = JSON.stringify(j.meta);
+  } else {
+    msg.textContent = '❌ ' + j.message;
+  }
+};
+document.getElementById('btn-open-folder').onclick = async () => {
+  const r = await fetch(`/api/open_folder/${gid}`, {method: 'POST'});
+  const j = await r.json();
+  document.getElementById('open-msg').textContent = j.ok ? '已打开' : j.message;
+};
+document.getElementById('btn-fetch-cover').onclick = async () => {
+  const msg = document.getElementById('open-msg');
+  msg.textContent = '下载官方封面…';
+  const r = await fetch(`/api/cover_from_dlsite/${gid}`, {method: 'POST'});
+  const j = await r.json();
+  if (j.ok) {
+    document.querySelector('.cover-big').src = '{{ url_for("cover", game_id=g.id) }}?' + Date.now();
+    msg.textContent = '✓ 官方封面已下载';
   } else {
     msg.textContent = '❌ ' + j.message;
   }
