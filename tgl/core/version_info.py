@@ -18,6 +18,10 @@ import re
 import subprocess
 import sys
 
+# --windowed 打包的应用里起 git.exe（控制台程序）会弹黑窗秒没（TCY 实测），
+# Windows 下一律挂 CREATE_NO_WINDOW 压掉
+_PFLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+
 
 def _base_dir() -> str:
     """git 仓库根（源码运行）或 exe 所在目录（打包态）。"""
@@ -76,7 +80,8 @@ def _from_git() -> list[dict] | None:
             ["git", "for-each-ref", "refs/tags/stable-*",
              "--format=%(refname:short)%09%(creatordate:short)%09%(contents)%00"],
             capture_output=True, text=True, encoding="utf-8",
-            errors="replace", cwd=_base_dir(), timeout=10)
+            errors="replace", cwd=_base_dir(), timeout=10,
+            creationflags=_PFLAGS)
         if result.returncode != 0 or not result.stdout.strip():
             return None
     except (OSError, subprocess.SubprocessError):
@@ -122,7 +127,8 @@ def _from_git() -> list[dict] | None:
             try:
                 lr = subprocess.run(["git", "log", "--oneline", "--no-decorate", rng],
                                     capture_output=True, text=True, encoding="utf-8",
-                                    errors="replace", cwd=_base_dir(), timeout=10)
+                                    errors="replace", cwd=_base_dir(), timeout=10,
+                                    creationflags=_PFLAGS)
                 commits = [l.strip() for l in lr.stdout.splitlines() if l.strip()]
             except (OSError, subprocess.SubprocessError):
                 commits = []
@@ -135,7 +141,8 @@ def _from_git() -> list[dict] | None:
                 ur = subprocess.run(["git", "log", "--oneline", "--no-decorate",
                                      f"{tag}..HEAD"], capture_output=True,
                                     text=True, encoding="utf-8",
-                                    errors="replace", cwd=_base_dir(), timeout=10)
+                                    errors="replace", cwd=_base_dir(), timeout=10,
+                                    creationflags=_PFLAGS)
                 unpublished = [l.strip() for l in ur.stdout.splitlines() if l.strip()]
             except (OSError, subprocess.SubprocessError):
                 unpublished = []
