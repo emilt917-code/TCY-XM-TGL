@@ -1,50 +1,83 @@
 # TGL — TCY's Game Library
 
-私人游戏库可视化管理系统（本地 Web，便携单文件）。TCY-XM 出品，作者标注与动态版本号见界面顶栏。
+本地游戏库可视化管理工具（便携单文件，本地 Web，数据不出网）。
 
-![status](https://img.shields.io/badge/status-stable--v0.1.0.0-blue)
+![status](https://img.shields.io/badge/status-stable--v0.1.1.0-blue)
+
+## 快速上手（发布版 / 普通用户）
+
+1. 从 GitHub Releases 下载 `TGL-vX.Y.Z.zip`，解压到任意目录
+2. 双击 **TGL.exe**（便携运行，无需安装 Python；数据自动存 exe 旁）
+3. 浏览器打开 http://127.0.0.1:8081 → 进入 **设置** 页 → 填写「扫描根目录」（你的游戏总目录）→ 保存
+4. 首页点 **🔄 重新扫描**，完成后封面墙即可浏览
+5. 可选：设置页填 DLsite cookie（R18 页面年龄确认，抓取元数据需要）与 MTool 路径
+
+> ⚠️ 杀毒软件提示：TGL.exe 由 PyInstaller 打包，部分杀软可能误报，加入白名单/信任即可。仅官方 Releases 下载的包可信任。
+
+## 目录命名约定（扫描解析规则）
+
+扫描器从**游戏文件夹名**解析番号、日期、社团、体积、类型标签。推荐格式（各段顺序不强制）：
+
+```
+[下载日期][类型标签][番号][社团名]游戏标题 [体积]
+[2026-11-29][社保东方SLG官中][RJ01576207][大アザラシ帝国]ふしだら幻想郷 v0.13 294M
+```
+
+| 字段 | 识别方式 | 缺失时的表现 |
+|---|---|---|
+| 番号 | 目录名任意位置的 RJ / RG / RA / d_ / SteamApp 码 | 无法 DLsite 抓取与跳转（不影响扫描与启动） |
+| 下载日期 | 括号内 `2026-11-29` / `261129` 等日期段 | 显示 `—`（不报错） |
+| 社团名 | DLsite 抓取优先；否则括号段启发式（假名/拉丁段优先，跳过日期/番号/体裁/体积段） | 不显示作者行 |
+| 体积 | `917M` / `1.25GB` 段 | 按 EXE 旁实际文件计算目录体积 |
+| 类型标签 | RPG / SLG / 3D / 官中 / 汉化 等关键词段 | 无标签（DLsite 抓取可补） |
+
+**最低限情况**：目录名只有番号（如 `RJ01576207`）也能正常扫描入库——番号识别、引擎识别、封面墙、启动全部可用；日期显示 `—`、无社团，其余信息可通过 DLsite 抓取补全。
+
+## 数据结构（运行时文件）
+
+全部存放在 TGL.exe 同目录（便携，移动 exe = 搬家）：
+
+| 文件/目录 | 说明 |
+|---|---|
+| `tgl.db` | SQLite 主数据库（游戏/评分/备注/标签/番号/引擎/路径） |
+| `tgl_settings.json` | 扫描根目录、MTool 路径、DLsite cookie、代理、白名单 |
+| `tgl-ops.log` | 全局操作日志（JSONL→文本行，超 5MB 自动轮转 .old） |
+| `dlsite_cache.json` | DLsite 抓取永久缓存（重抓不重复请求） |
+| `covers/` | 封面缓存 |
+
+游戏目录内（扫描/抓取写入）：
+
+| 位置 | 说明 |
+|---|---|
+| `[DLFetch]/` | DLsite 抓取资料：`cover_番号.jpg` 官方封面、`番号_dlsite.json` 元数据 |
+| `TGL评分导出.csv` | 评分导出/导入文件（工具目录，Excel 友好） |
 
 ## 功能
 
-- **扫描引擎**：目录名全文匹配 RJ / RG / RA / d_（DLsite Pro）/ SteamApp 五类番号（支持一目录多码、连写码、前导零），工具目录白名单跳过，日期/类型标签/体积自动解析
-- **引擎识别**：RPG Maker MV / MZ / VX Ace / 2000、Unity、KiriKiri、Wolf RPG、SRPG Studio、Godot、Unreal
-- **封面墙**：瀑布流卡片 + 搜索（番号/标题/备注）+ 标签筛选 + 排序；封面自动选取（cover 文件名优先 → 最大图），支持从游戏目录图片九宫格手动指定
-- **详情页**：完整信息表 + 1-5 星评分 + 备注 + DLsite 元数据抓取按钮
-- **启动器**：direct（直接运行 exe）/ MTool 双模式，exe 候选下拉指定
-- **DLsite 抓取**：标题/社团/类型标签/发售日/官方封面；限速 3 秒/请求、永久缓存、失败即弃、年龄确认 cookie 自动携带、可选代理
-- **统计页**：引擎分布环形图 + 类型标签 TOP10（Chart.js 本地引用）
-- **安全**：封面/图片端点防路径穿越、评分 0-5 校验、重扫描保留全部人工数据
+- **扫描引擎**：目录名全文匹配 RJ / RG / RA / d_（DLsite Pro）/ SteamApp 五类番号（一目录多码、连写码、前导零），白名单跳过，日期/类型标签/体积/社团自动解析
+- **引擎识别**：RPG Maker MV / MZ / VX Ace / 2000 / 网页导出、Unity、KiriKiri、Wolf RPG、SRPG Studio、Godot、Unreal（目录结构签名判定）
+- **封面墙**：卡片流 + 多组并行筛选（引擎/作者/标签/评分/体积/年份）+ 多词搜索 + 排序；封面自动选取，支持九宫格手动指定与 DLsite 官方封面下载
+- **详情页**：信息表 + 番号跳转链接 + 评分 + 备注 + 根目录手动指定（多版本目录）+ 启动诊断
+- **启动器**：direct / MTool / MTool 手动模式，exe 候选下拉，旧记录候选空时实时扫描兜底
+- **DLsite 抓取**：单款 + 批量后台队列（限速 3 秒 + 随机抖动 + 永久缓存断点续传 + 一键停止）；标题/社团/标签/发售日
+- **评分导出/导入**：CSV（Excel 友好），按番号回填，用于迁移/恢复
+- **统计页**：库总览 + 引擎分布 / 标签 TOP10 / 评分分布 / 年度趋势（折叠卡片）
+- **日志页**：全局操作日志（[时间][类型] 配色行），可复盘
+- **安全**：路径穿越防护、评分校验、重扫描保留人工数据、敏感字段不落日志
 
 ## 技术栈
 
-Flask + Jinja2 + 原生 JS + Chart.js + SSE + SQLite（与 TVD Pipeline 网页看板同套）
+Flask + Jinja2 + 原生 JS + Chart.js + SQLite。打包：PyInstaller。
 
-## 使用
+## 开发
 
 ```powershell
-# 开发运行
-python run.py            # 自动打开浏览器 http://127.0.0.1:8081
-
-# Windows 打包（在 Windows 上执行）
-build_win.bat            # 产物 dist\TGL.exe，双击即用（便携，数据存 exe 旁）
+python run.py            # 开发运行 http://127.0.0.1:8081
+.venv\Scripts\python check.py   # 功能完整性校验（9 项，改码后必须全绿）
+pytest tests/ -q                # 单元测试
+build_win.bat            # Windows 打包 → dist\TGL.exe
 ```
 
-首次使用：设置页填入扫描根目录（如 `G:\Games Program Files\112720]3`）→ 回封面墙点「重新扫描」。
+## 版本
 
-## 数据位置（便携）
-
-打包态：exe 同目录下 `tgl.db`（数据库）、`tgl_settings.json`（设置）、`dlsite_cache.json`（抓取缓存）。拷走这三个文件 = 完整备份。
-
-## 目录结构
-
-- `tgl/core/` codes（番号）/ parser（目录名解析）/ scanner（扫描）/ engine_detect（引擎）/ db（SQLite）/ launcher（启动器）/ dlsite（抓取）/ covers（封面）/ settings / paths
-- `tgl/web/` Flask 应用 + templates + static
-- `tests/` 52 项单元测试
-
-## 测试与打包
-
-```bash
-.venv/bin/python -m pytest tests/ -q          # 52 项
-# macOS:  .venv/bin/pyinstaller --onefile --windowed --name TGL --add-data "tgl/web/templates:tgl/web/templates" --add-data "tgl/web/static:tgl/web/static" run.py
-# Windows: build_win.bat
-```
+遵循 stable-v主.次.功能.修订 四段制；发布历史见 **版本页** 或 [CHANGELOG.md](CHANGELOG.md)。

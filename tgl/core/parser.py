@@ -79,6 +79,8 @@ def _circle_pick(leftovers: list[str]) -> str:
 
     优先级：含假名的段（日文社团名）> 纯拉丁词组（西文品牌）> 最后一段。
     """
+    _CODE_RE = re.compile(r"(RJ|RG|RE|VJ|BG)\d+", re.IGNORECASE)
+    leftovers = [seg for seg in leftovers if not _CODE_RE.search(seg)]
     for seg in reversed(leftovers):
         if _KANA_RE.search(seg):
             return seg
@@ -117,6 +119,8 @@ def parse_name(name: str) -> ParsedName:
                 if piece and piece.upper() not in [t.upper() for t in parsed.genre_tags]:
                     if _is_genre(piece) or len(piece) <= 12:
                         parsed.genre_tags.append(piece)
+        elif re.fullmatch(r"(RJ|RG|RE|VJ|BG)\d+", token, re.IGNORECASE):
+            pass                          # 番号段：codes.py 负责提取，不进社团/标题
         else:
             leftovers.append(token)
     # 无括号日期兜底：前缀 2023-8-29 / 261129

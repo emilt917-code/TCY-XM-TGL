@@ -1,17 +1,34 @@
 {% extends "base.html" %}
-{% block title %}设置<div class="glass page-card">
+{% block title %}设置{% endblock %}
+{% block content %}
+<h1>设置</h1>
+<form method="post" class="settings">
+  <label>扫描根目录
+    <input type="text" name="scan_root" value="{{ s.scan_root }}" placeholder="G:\Games Program Files\112720]3">
+  </label>
+  <label>MTool 路径（R3 生效）
+    <input type="text" name="mtool_path" value="{{ s.mtool_path }}" placeholder="MTool.exe 路径">
+  </label>
+  <label>白名单补充（每行一个目录名，扫描时跳过）
+    <textarea name="whitelist_extra" rows="5">{{ s.whitelist_extra | join('\n') }}</textarea>
+  </label>
+  <button type="submit">保存</button>
+</form>
+<p class="mono">数据文件：数据库与设置存储于程序数据目录（便携，与 exe 同目录）</p>
+
+<div class="glass page-card">
   <h2 class="sec">🛠 库操作（批量抓取 / 评分导出导入）</h2>
   <div class="opsrow">
     <button id="btn-batch" title="批量抓取所有未抓取游戏的 DLsite 元数据（限速 3 秒/请求）">🌐 批量抓取 DLsite 信息</button>
     <button id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled>⏹ 停止</button>
-    <button id="btn-export" title="导出全部评分 CSV 到扫描根目录第一层">📤 导出评分 CSV</button>
-    <span id="ops-status" class="mono"></span>
+    <button id="btn-export" title="导出全部评分 CSV 到工具目录（TGL.exe 旁）">📤 导出评分 CSV</button>
+    <button id="btn-import" title="按番号匹配回填评分（读取工具目录的导出文件，用于迁移/恢复）">📥 导入评分</button>
+    <span id="ops-status" class="mono">空闲</span>
   </div>
   <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
   <p class="muted" style="margin:6px 0 2px;">⚠️ 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。</p>
   <pre id="ops-logs" class="diag" style="max-height:200px">（暂无日志）</pre>
 </div>
-
 
 <script>
 // 批量抓取：轮询进度与日志
@@ -19,7 +36,7 @@ let opsTimer = null;
 function setOps(text) { document.getElementById('ops-status').textContent = text; }
 function renderLogs(logs) {
   const box = document.getElementById('ops-logs');
-  if (box) box.textContent = (logs || []).join('\n');
+  if (box && logs && logs.length) box.textContent = logs.join('\n');
 }
 async function pollOps() {
   const j = await (await fetch('/api/batch_fetch/status')).json();
@@ -51,21 +68,4 @@ document.getElementById('btn-import')?.addEventListener('click', async () => {
 opsTimer = setInterval(pollOps, 1500);
 pollOps();
 </script>
-{% endblock %}
-{% block content %}
-<h1>设置</h1>
-<form method="post" class="settings">
-  <label>扫描根目录
-    <input type="text" name="scan_root" value="{{ s.scan_root }}" placeholder="G:\Games Program Files\112720]3">
-  </label>
-  <label>MTool 路径（R3 生效）
-    <input type="text" name="mtool_path" value="{{ s.mtool_path }}" placeholder="MTool.exe 路径">
-  </label>
-  <label>白名单补充（每行一个目录名，扫描时跳过）
-    <textarea name="whitelist_extra" rows="5">{{ s.whitelist_extra | join('\n') }}</textarea>
-  </label>
-  <button type="submit">保存</button>
-</form>
-<p class="mono">数据文件：{{ request.url_root }} → 数据库与设置存储于程序数据目录（便携）</p>
-
 {% endblock %}

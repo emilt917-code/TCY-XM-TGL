@@ -50,3 +50,18 @@ def test_title_fallback():
     assert r.title == "A Lose Hero in the Castle of the Succubi"
     r2 = parse_name("MTool_146F3A3F_不要分享")
     assert r2.title
+
+
+def test_code_only_bracket_not_circle():
+    """[RJ01576207] 番号段不能当社团名（TCY 2026-11-29 最低限目录实测）。"""
+    assert extract_circle("[RJ01576207]ふしだら幻想郷") == ""
+
+
+def test_minimal_name():
+    from tgl.core.parser import parse_name
+    p = parse_name("RJ01576207")
+    assert p.date == "" and p.circle == "" and p.codes_bracket == ""
+
+
+def test_kana_circle_preferred():
+    assert extract_circle("[2026-11-29][社保东方SLG官中][大アザラシ帝国]ふしだら幻想郷生活") == "大アザラシ帝国"
