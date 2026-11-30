@@ -47,6 +47,11 @@ def _ver_key(v):
 
 PLAY_POLL_INTERVAL = 10   # 游戏进程时长轮询间隔（秒）
 
+# 游玩状态（TCY 2026-12-01 论坛反馈⑤）：值 -> 显示文案
+_PLAY_STATUS_META = {
+    "playing": "在玩", "cleared": "已通关", "dropped": "弃坑", "on_hold": "搁置",
+}
+
 _SORT_FIELDS = {
     "date": ("日期", "calendar-blank", lambda g: g.get("date") or "", "desc"),
     "last_played": ("最近运行", "joystick", lambda g: g.get("last_played") or 0, "desc"),
@@ -232,6 +237,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         circles_sel = [c for c in request.args.getlist("circle") if c]
         tags_sel = [t for t in request.args.getlist("tag") if t]
         versions_sel = [v for v in request.args.getlist("version") if v]
+        play_status_sel = [p for p in request.args.getlist("play_status") if p]
         rating_min = request.args.get("rating", "", type=str).strip()
         dl_rating_min = request.args.get("dl_rating", "", type=str).strip()
         size_min = request.args.get("size_min", "", type=str).strip()
@@ -253,6 +259,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 return (0,)
         versions_all = sorted({g["version"] for g in all_games if g.get("version")},
                               key=_vkey)
+        play_status_all = Counter(g["play_status"] for g in all_games
+                                  if g.get("play_status"))
         tags_all = Counter(t for g in all_games for t in g["tags"])
         years_all = sorted({g["date"][:4] for g in all_games if g.get("date")})
         size_max_gb = int((max((g["size_bytes"] for g in all_games), default=0)
@@ -277,6 +285,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             games = [g for g in games if sel & {t.lower() for t in g["tags"]}]
         if versions_sel:
             games = [g for g in games if g.get("version") in versions_sel]
+        if play_status_sel:
+            games = [g for g in games if g.get("play_status") in play_status_sel]
         if rating_min:
             try:
                 games = [g for g in games if g["rating"] >= int(rating_min)]
@@ -315,7 +325,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             or bool(year_to and years_all and year_to < years_all[-1])
         size_used = bool(size_min or size_max)
         active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
-                                             versions_sel, rating_min, year_used, size_used))
+                                             versions_sel, play_status_sel,
+                                             rating_min, year_used, size_used))
 
         # ── 排序（#2：字段字典 + 点击切向）──
         _lbl, _ic, key_fn, _defdir = _SORT_FIELDS[sort_field]
@@ -355,6 +366,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                sort_defaults=sort_defaults, page_info=page_info,
                                versions_all=versions_all, versions_sel=versions_sel,
                                versions_count=versions_count,
+                               play_status_all=play_status_all.most_common(),
+                               play_status_sel=play_status_sel,
+                               play_status_meta=_PLAY_STATUS_META,
                                engines_all=engines_all, circles_all=circles_all.most_common(),
                                tags_all=tags_all.most_common(), years_all=years_all,
                                size_max_gb=size_max_gb, q=q,
@@ -801,6 +815,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
             db.set_tags(game_id, result["tags_new"])          # B5: 标签落库
         db.set_dlsite_meta(game_id, merged)
+        # P1-标题（论坛反馈②）：DLsite 官方名回填 title 列（title_manual 手写优先展示，不受影响）
+        if merged.get("title"):
+            db._set(game_id, title=merged["title"])
         oplog.log("DLSITE-FETCH-SAVE", "元数据汇总至 dlsite_cache.json（统一文件，不再写游戏目录）")
         oplog.log("DLSITE-FETCH", f"抓取成功 [{codes[0]}] 新标签: {result['tags_added'] or '无'}")
 
@@ -862,8 +879,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         circle = request.form.get("circle")
         engine = request.form.get("engine")
         version = request.form.get("version")
+        title = request.form.get("title")
+        play_status = request.form.get("play_status")
+        if play_status is not None and play_status not in ("", "playing", "cleared", "dropped", "on_hold"):
+            return jsonify({"ok": False, "message": "非法游玩状态"}), 400
         tags_raw = request.form.get("tags")
-        if circle is None and engine is None and version is None and tags_raw is None:
+        if circle is None and engine is None and version is None \
+                and title is None and play_status is None and tags_raw is None:
             return jsonify({"ok": False, "message": "没有要修改的字段"}), 400
         tags_manual = None
         if tags_raw is not None:
@@ -873,11 +895,15 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                          circle_manual=None if circle is None else " ".join(circle.split()),
                          engine_manual=None if engine is None else " ".join(engine.split()),
                          tags_manual=tags_manual,
-                         version_manual=None if version is None else " ".join(version.split()))
+                         version_manual=None if version is None else " ".join(version.split()),
+                         title_manual=None if title is None else " ".join(title.split()),
+                         play_status=None if play_status is None else play_status)
         oplog.log("EDIT-META", f"#{game_id} 手写编辑元数据"
                  + f"（社团={circle if circle is not None else '-'}，"
                    f"引擎={engine if engine is not None else '-'}，"
                    f"版本={version if version is not None else '-'}，"
+                   f"标题={title if title is not None else '-'}，"
+                   f"状态={play_status if play_status is not None else '-'}，"
                    f"标签={tags_raw if tags_raw is not None else '-'}）")
         return jsonify({"ok": True, "message": "✓ 已保存（重扫/重抓不覆盖手写值）"})
 

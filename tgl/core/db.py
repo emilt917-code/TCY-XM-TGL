@@ -97,6 +97,8 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN play_count INTEGER DEFAULT 0") # 运行次数
         if "play_seconds" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN play_seconds REAL DEFAULT 0")  # 累计游戏时长秒
+        if "play_status" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN play_status TEXT DEFAULT ''")  # 游玩状态（playing/cleared/dropped/on_hold）
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close
@@ -231,7 +233,9 @@ class GameDB:
     def set_edit_meta(self, game_id: int, circle_manual: str | None = None,
                       engine_manual: str | None = None,
                       tags_manual: list[str] | None = None,
-                      version_manual: str | None = None):
+                      version_manual: str | None = None,
+                      title_manual: str | None = None,
+                      play_status: str | None = None):
         """手写社团/引擎/标签/版本（可编辑性）：None=不改，''=清除恢复自动值。"""
         fields = {}
         if circle_manual is not None:
@@ -242,6 +246,10 @@ class GameDB:
             fields["tags_manual"] = json.dumps(tags_manual, ensure_ascii=False)
         if version_manual is not None:
             fields["version_manual"] = version_manual
+        if title_manual is not None:
+            fields["title_manual"] = title_manual
+        if play_status is not None:
+            fields["play_status"] = play_status
         if fields:
             self._set(game_id, **fields)
 

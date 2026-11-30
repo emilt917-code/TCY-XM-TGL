@@ -26,6 +26,15 @@
     <input type="hidden" name="q" value="{{ q }}">
     <input type="hidden" name="sort" value="{{ sort_field }}:{{ sort_dir }}">
 
+    {% if play_status_all %}
+    <div class="fgroup"><div class="flabel">🎯 游玩状态</div>
+      <div class="chips">
+        {% for ps, meta_p in play_status_all %}
+        <label class="chip"><input type="checkbox" name="play_status" value="{{ ps }}" {% if ps in play_status_sel %}checked{% endif %}><span>{{ meta_p.label }} <em>{{ meta_p.n }}</em></span></label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
     <div class="fgroup"><div class="flabel"><span class="ic" data-icon="ph:puzzle-piece"></span> 引擎</div>
       <div class="chips scrollarea">
         {% for eng, n in engines_all %}
@@ -127,6 +136,7 @@
   <a class="card {% if g.status == 'missing' %}card-missing{% endif %}" href="{{ url_for('game_page', game_id=g.id) }}">
     <img loading="lazy" src="{{ url_for('cover', game_id=g.id) }}" alt="">
     {% if g.status == 'missing' %}<span class="missing-badge" title="目录已删除，可到设置页批量清理">目录已删除</span>{% endif %}
+    {% if g.play_status %}<span class="ps-badge ps-{{ g.play_status }}">{{ play_status_meta[g.play_status] }}</span>{% endif %}
     <div class="card-body">
       <div class="rating">{% for i in range(5) %}{{ '★' if i < g.rating else '☆' }}{% endfor %}</div>
       <div class="title" title="{{ g.folder_name }}">{{ g.title_manual or g.title or g.folder_name }}</div>

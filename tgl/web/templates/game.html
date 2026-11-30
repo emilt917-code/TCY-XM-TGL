@@ -26,7 +26,14 @@
 
   <!-- ── 右列：信息/启动/抓取/备注 ── -->
   <div class="info-col">
-    <h1 class="detail-title">{{ g.title_manual or g.title or g.folder_name }}</h1>
+    <h1 class="detail-title"><span class="val">{{ g.title_manual or g.title or g.folder_name }}</span>
+      <button class="mini edit-btn" data-edit="title" title="编辑标题">✏️</button>
+      <span class="editbox" id="edit-title" hidden>
+        <input type="text" id="title-input" class="fnum" style="width:320px;" value="{{ g.title_manual or g.title or g.folder_name }}" placeholder="游戏名（清空=恢复自动值）">
+        <button class="mini" id="btn-set-title">保存</button>
+        <button class="mini" data-cancel>取消</button>
+      </span>
+    </h1>
 
     <div class="dsection">
       <h3><span class="ic" data-icon="ph:star-fill"></span> 个人评分</h3>
@@ -86,6 +93,16 @@
             <button class="mini b-blue" id="btn-set-version">保存</button>
             <button class="mini" data-cancel>取消</button>
           </span>
+        </td></tr>
+        <tr><th>游玩状态</th><td>
+          <select id="play-status" class="fctl" title="标记游玩状态（选择即保存）">
+            <option value="" {% if not g.play_status %}selected{% endif %}>未标记</option>
+            <option value="playing" {% if g.play_status == 'playing' %}selected{% endif %}>在玩</option>
+            <option value="cleared" {% if g.play_status == 'cleared' %}selected{% endif %}>已通关</option>
+            <option value="dropped" {% if g.play_status == 'dropped' %}selected{% endif %}>弃坑</option>
+            <option value="on_hold" {% if g.play_status == 'on_hold' %}selected{% endif %}>搁置</option>
+          </select>
+          {% if g.play_status %}<span class="hint">（手写）</span>{% endif %}
         </td></tr>
         <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
         {% if g.play_count %}
@@ -290,6 +307,24 @@ document.querySelectorAll('.star').forEach(star => {
 });
 
 /* ── 元数据编辑保存 ── */
+document.getElementById('play-status').addEventListener('change', async () => {
+  const v = document.getElementById('play-status').value;
+  const r = await fetch(`/api/edit_meta/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'play_status=' + encodeURIComponent(v)});
+  const j = await r.json();
+  tglToast(j.ok ? '✓ 游玩状态已保存：' + (v || '未标记') : '✗ ' + (j.message || '保存失败'), j.ok);
+  if (j.ok) setTimeout(() => location.reload(), 1200);
+});
+document.getElementById('btn-set-title').onclick = () => tglBusy(
+  document.getElementById('btn-set-title'), async () => {
+    const r = await fetch(`/api/edit_meta/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'title=' + encodeURIComponent(document.getElementById('title-input').value.trim())});
+    const j = await r.json();
+    tglToast(j.ok ? '✓ ' + j.message : '✗ ' + (j.message || '保存失败'), j.ok);
+    if (j.ok) setTimeout(() => location.reload(), 1200);
+  });
 document.getElementById('btn-set-circle').onclick = () => tglBusy(
   document.getElementById('btn-set-circle'), async () => {
     const r = await fetch(`/api/edit_meta/${gid}`, {method: 'POST',

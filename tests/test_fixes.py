@@ -2,6 +2,7 @@
 """审查修复验证测试（B1/B2/B4/B8/B9/S1/S2/S3）。"""
 import json
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -856,9 +857,9 @@ def test_detail_page_anchor_elements(tmp_path):
     db = app.config["DB"]
     gid = db.upsert_from_scan(scan(str(games))[0])
     html = app.test_client().get(f"/game/{gid}").data.decode()
-    # 展示类锚点（曾静默消失的 h1 大标题在首位，内容为解析标题非空）
     import re as _re
-    m = _re.search(r'<h1 class="detail-title">([^<]+)</h1>', html)
+    # 展示类锚点（曾静默消失的 h1 大标题在首位，内容为解析标题非空）
+    m = _re.search(r'<h1 class="detail-title">.*?<span class="val">([^<]+)</span>', html, re.S)
     assert m and m.group(1).strip(), "详情页大标题不得缺失且非空"
     # 分区标题锚点
     for sec in ("个人评分", "元数据", "启动", "DLsite", "备注"):
@@ -955,3 +956,32 @@ def test_running_flag_display(tmp_path):
     db.add_play_seconds(gid, 7200)
     html2 = c.get(f"/game/{gid}").data.decode()
     assert "累计 2.0 小时" in html2
+
+
+def test_play_status_filter_and_edit(tmp_path):
+    """游玩状态：标记/筛选/角标渲染/非法值 400。"""
+    games = tmp_path / "games"
+    for n in ("[RJ01576207]a", "[RJ01576208]b"):
+        (games / n).mkdir(parents=True)
+        (games / n / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    from tgl.core.scanner import scan as _scan
+    ids = {x["folder_name"]: x["id"] for x in db.list_games()} if False else None
+    entries = _scan(str(games))
+    ida = db.upsert_from_scan(entries[0]); idb = db.upsert_from_scan(entries[1])
+    c = app.test_client()
+    # 标记 a 在玩
+    r = c.post(f"/api/edit_meta/{ida}", data={"play_status": "playing"})
+    assert r.get_json()["ok"] is True
+    assert db.get_game(ida)["play_status"] == "playing"
+    # 非法值 400
+    assert c.post(f"/api/edit_meta/{ida}", data={"play_status": "xxx"}).status_code == 400
+    # 首页筛选 playing → 只显示 a，角标渲染
+    html = c.get("/?play_status=playing").data.decode()
+    assert "RJ01576207" in html and "RJ01576208" not in html
+    assert "ps-playing" in html
+    # chips 渲染
+    assert "游玩状态" in html

@@ -519,3 +519,14 @@ button { border-left: 3px solid rgba(255,255,255,0.22); }
 button.b-blue { border-left-color: #4fc3f7; }
 button.b-green { border-left-color: #66bb6a; }
 button.b-danger { border-left-color: #b71c1c; }
+
+/* 游玩状态角标（TCY 2026-12-01） */
+.ps-badge {
+  position: absolute; top: 8px; right: 8px; z-index: 2;
+  font-size: 11px; padding: 2px 8px; border-radius: 6px;
+  background: #2e7d32; color: #fff;
+}
+.ps-playing { background: #2e7d32; }
+.ps-cleared { background: #1565c0; }
+.ps-dropped { background: #616161; }
+.ps-on_hold { background: #ef6c00; }
