@@ -46,19 +46,22 @@ class ScanRunner:
             seen: set[str] = set()
             done = 0
             skipped = 0
+            skipped_system = [0]
             # 增量扫描：dir_mtime 未变化的目录跳过深度统计（仅对账 seen）。
             # force=True 时忽略检测全量重算。老库无 dir_mtime（0.0）自然不命中。
             mtimes = {} if getattr(self, "force", False) else self.db.dir_mtimes()
             def unchanged_check(p, mt):
                 stored = mtimes.get(p)
                 return stored is not None and stored == mt
+            def _on_system_skip(name):
+                skipped_system[0] += 1
             def on_progress(done, total, name):
                 self.events.put({"type": "progress", "done": done,
                                  "total": total, "current": name})
             def cancel_check():
                 return self.cancel
             for entry in iter_scan(root, extra, cancel_check, on_progress,
-                                   unchanged_check):
+                                   unchanged_check, _on_system_skip):
                 seen.add(entry.path)
                 if entry.unchanged:
                     skipped += 1
@@ -76,6 +79,7 @@ class ScanRunner:
                 self.db.mark_missing_by_path(path)
             self.events.put({"type": "done", "done": done, "skipped": skipped})
             _oplog("SCAN", f"✅ 扫描完成：深度处理 {done}，跳过未变化 {skipped}"
+                   + (f"，系统目录拦截 {skipped_system[0]}" if skipped_system[0] else "")
                    + ("（全量模式）" if getattr(self, "force", False) else "（增量）"))
         except Exception as e:  # 线程级兜底
             self.events.put({"type": "error", "message": str(e)})

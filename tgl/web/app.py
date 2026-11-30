@@ -17,6 +17,7 @@ from tgl.core import launcher as launcher_mod
 from tgl.core import pathguard
 from tgl.core import parser as parser_mod
 from tgl.core.scan_runner import ScanRunner
+from tgl.core.scanner import scan_scope_warning
 from tgl.core.settings import Settings
 
 _scan_runner: ScanRunner | None = None
@@ -275,6 +276,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.route("/scan/start", methods=["POST"])
     def scan_start():
         force = request.form.get("force") == "1"
+        confirmed = request.form.get("confirm") == "1"
+        warn = scan_scope_warning(settings.get("scan_root") or "")
+        if warn and not confirmed:
+            return jsonify({"ok": False, "need_confirm": True, "message": warn})
         started = _scan_runner.start(force=force)
         return jsonify({"ok": started, "message": "" if started else "扫描已在进行"})
 

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import os
+import re
+import stat as stat_mod
 from dataclasses import dataclass, field
 
 from .codes import extract_codes, primary_code
@@ -15,6 +17,45 @@ DEFAULT_WHITELIST = [
     "crass-0.4.14.0-final", "ntlea", "游戏转区Locale.Emulator.2.4.1.0",
     "RPGVXAce", "GTA按键宏", "MC RTX", "头瞄", ".accelerate",
 ]
+
+# 系统/非游戏目录黑名单（论坛反馈①防坑：用户把扫描范围设成整个盘）
+SYSTEM_DIRS = {
+    "windows", "program files", "program files (x86)", "users",
+    "programdata", "appdata", "$recycle.bin", "system volume information",
+    "recovery", "perflogs",
+}
+
+
+def _dir_is_protected(full: str, name: str) -> bool:
+    """系统/隐藏目录判定：名字黑名单 + 点开头 + Windows 隐藏/系统属性。"""
+    if name.startswith('.') or name.lower() in SYSTEM_DIRS:
+        return True
+    try:
+        attrs = getattr(os.stat(full), "st_file_attributes", 0)
+    except OSError:
+        return True   # stat 不了的当受保护处理，宁可不扫
+    if attrs & getattr(stat_mod, "FILE_ATTRIBUTE_HIDDEN", 0) \
+            or attrs & getattr(stat_mod, "FILE_ATTRIBUTE_SYSTEM", 0):
+        return True
+    return False
+
+
+def scan_scope_warning(root: str) -> str | None:
+    """扫描范围体检：盘根/包含系统目录时返回警告文案，否则 None。"""
+    if not root:
+        return None
+    if re.match(r"^[A-Za-z]:[\\/]?$", root.strip()):
+        return (f"扫描范围「{root}」是整个盘根，通常会包含大量非游戏目录和系统文件夹，"
+                f"扫描会非常慢且产生大量垃圾记录。建议指向「每个子文件夹是一款游戏」的库目录"
+                f"（如 D:\\Games\\Library）。仍要继续吗？")
+    try:
+        first_level = os.listdir(root)
+    except OSError:
+        return None
+    if any(n.lower() in SYSTEM_DIRS for n in first_level):
+        return (f"扫描范围「{root}」第一层包含系统目录（如 Windows/Program Files/Users），"
+                f"疑似设成了过大范围。仍要继续吗？")
+    return None
 
 
 @dataclass
@@ -103,7 +144,7 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
         full = os.path.join(root, name)
         if not os.path.isdir(full):
             continue
-        if name.lower() in wl_lower:
+        if name.lower() in wl_lower or _dir_is_protected(full, name):
             continue
         parsed = parse_name(name)
         codes = extract_codes(name)
@@ -133,8 +174,9 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
 
 
 def iter_scan(root: str, whitelist: list[str] | None = None,
-              cancel_check=None, on_progress=None, unchanged_check=None):
-    """统一扫描生成器（供 Web 后台线程使用）：支持取消/进度/增量跳过。
+              cancel_check=None, on_progress=None, unchanged_check=None,
+              on_system_skip=None):
+    """统一扫描生成器（供 Web 后台线程使用）：支持取消/进度/增量跳过/系统目录防护。
 
     unchanged_check(path, mtime) 返回 True 时跳过深度统计，仅产出
     unchanged=True 的轻量条目（供对账 seen 使用，不入库重算）。
@@ -152,8 +194,20 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
         if cancel_check and cancel_check():
             return
         full = os.path.join(root, name)
-        if not os.path.isdir(full) or name.lower() in wl_lower:
+        if not os.path.isdir(full):
             done += 1
+            if on_progress:
+                on_progress(done, len(dirs), name)
+            continue
+        if name.lower() in wl_lower:
+            done += 1
+            if on_progress:
+                on_progress(done, len(dirs), name)
+            continue
+        if _dir_is_protected(full, name):
+            done += 1
+            if on_system_skip:
+                on_system_skip(name)
             if on_progress:
                 on_progress(done, len(dirs), name)
             continue

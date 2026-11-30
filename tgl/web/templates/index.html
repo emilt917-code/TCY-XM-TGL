@@ -195,9 +195,24 @@ document.getElementById('q')?.addEventListener('input', function() {
 
 document.getElementById('scan-start').onclick = async () => {
   const force = document.getElementById('scan-force')?.checked ? 'force=1' : '';
-  await fetch('/scan/start', {method: 'POST',
-    headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: force});
-  document.getElementById('scan-start').disabled = true;
+  const btnStart = document.getElementById('scan-start');
+  const post = (body) => fetch('/scan/start', {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body});
+  btnStart.disabled = true;
+  let j = await (await post(force)).json();
+  if (j.need_confirm) {
+    if (!confirm(j.message)) {
+      btnStart.disabled = false;
+      document.getElementById('scan-status').textContent = '已取消（范围疑似过大）';
+      return;
+    }
+    j = await (await post(force ? force + '&confirm=1' : 'confirm=1')).json();
+  }
+  if (!j.ok) {
+    btnStart.disabled = false;
+    tglToast('✗ ' + (j.message || '扫描启动失败'), false);
+    return;
+  }
   document.getElementById('scan-stop').disabled = false;
   document.getElementById('scan-status').textContent =
     force ? '全量扫描中…' : '扫描中（增量，仅深度处理变化目录）…';

@@ -302,3 +302,48 @@ def test_delete_game_record(tmp_path):
     assert db.stats()["total"] == 0
     # 删不存在 id → 404
     assert c.post("/api/delete/999").status_code == 404
+
+
+def test_system_dirs_skipped_in_scan(tmp_path):
+    """系统目录防护：Windows/Program Files/$RECYCLE.BIN/点开头目录不入库。"""
+    games = tmp_path / "games"
+    (games / "[RJ1]x").mkdir(parents=True)
+    (games / "[RJ1]x" / "Game.exe").write_bytes(b"MZ")
+    for junk in ("Windows", "Program Files", "$RECYCLE.BIN", ".accelerate", "Users"):
+        (games / junk).mkdir()
+        (games / junk / "some.exe").write_bytes(b"MZ")
+    from tgl.core.scanner import scan
+    entries = scan(str(games))
+    assert [e.folder_name for e in entries] == ["[RJ1]x"], "系统/隐藏目录必须被拦截"
+
+
+def test_scan_scope_warning(tmp_path):
+    """盘根/系统目录范围警告：scan/start 首次返回 need_confirm，confirm=1 放行。"""
+    from tgl.core.scanner import scan_scope_warning
+    assert scan_scope_warning("D:\\") is not None             # 盘根 D:\
+    games = tmp_path / "games"
+    (games / "Windows").mkdir(parents=True)
+    (games / "[RJ1]x").mkdir()
+    (games / "[RJ1]x" / "Game.exe").write_bytes(b"MZ")
+    assert scan_scope_warning(str(games)) is not None         # 一层含系统目录
+    assert scan_scope_warning(str(tmp_path / "empty")) is None  # 不存在的目录不报
+    plain = tmp_path / "plain"; plain.mkdir()
+    (plain / "[RJ2]y").mkdir()
+    assert scan_scope_warning(str(plain)) is None             # 正常库目录不报
+
+    # 端到端：/scan/start 需确认 → confirm=1 放行并入库（只有游戏，无系统目录）
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["SETTINGS"].update(scan_root=str(games))
+    c = app.test_client()
+    r = c.post("/scan/start")
+    j = r.get_json()
+    assert j["need_confirm"] is True
+    r2 = c.post("/scan/start", data={"confirm": "1"})
+    assert r2.get_json()["ok"] is True
+    runner = app.config["SCAN_RUNNER"]
+    while runner.running:
+        import time; time.sleep(0.05)
+    names = {x["folder_name"] for x in app.config["DB"].list_games()}
+    assert names == {"[RJ1]x"}
