@@ -793,3 +793,47 @@ def test_cleanup_missing_detailed_log(tmp_path):
     log = open(log_path(), encoding="utf-8", errors="replace").read()
     assert "[RJ01576207]某游戏A_v1.06" in log and "[RJ01576208]某游戏B" in log, \
         "清理日志须含完整文件夹名"
+
+
+def test_fetch_auto_downloads_official_cover(tmp_path, monkeypatch):
+    """单款抓取后自动下载官方封面；用户上传封面不被覆盖。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    cache = str(tmp_path / "cache.json")
+    from tgl.core.paths import data_file
+    cover_dir = data_file("covers")
+    os.makedirs(cover_dir, exist_ok=True)
+    saved = {}
+    def fake_download(fetcher, url, path):
+        saved["path"] = path
+        open(path, "wb").write(b"jpg-official")
+        return True
+    monkeypatch.setattr("tgl.core.dlsite.DLsiteFetcher.download_cover", fake_download)
+    monkeypatch.setattr("tgl.core.dlsite.DLsiteFetcher.fetch",
+                        lambda self, code: {"title": "T", "code": code,
+                                            "circle": "C", "cover_url": "https://x/cover.jpg",
+                                            "tags": ["RPG"]})
+    c = app.test_client()
+    r = c.post(f"/api/fetch/{gid}", data={"force": "1"},
+               content_type="multipart/form-data")
+    # fetch 是 form post（非 multipart）：改用 urlencoded
+    r = c.post(f"/api/fetch/{gid}", data={"force": "1"})
+    j = r.get_json()
+    assert j["ok"] is True
+    assert saved.get("path"), "应触发官方封面下载"
+    assert os.path.isfile(saved["path"])
+    assert db.get_game(gid)["cover_path"] == saved["path"], "官方封面自动设为封面"
+    # 用户上传封面后：重抓不得覆盖上传封面
+    up_path = os.path.join(cover_dir, "RJ01576207_up123.png")
+    open(up_path, "wb").write(b"user-image")
+    db.set_cover(gid, up_path)
+    saved.clear()
+    c.post(f"/api/fetch/{gid}", data={"force": "1"})
+    assert db.get_game(gid)["cover_path"] == up_path, "用户上传封面不得被官方图覆盖"
+    assert not saved, "covers/ 内既定封面不再触发下载"

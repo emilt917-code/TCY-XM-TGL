@@ -633,6 +633,25 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         db.set_dlsite_meta(game_id, merged)
         oplog.log("DLSITE-FETCH-SAVE", "元数据汇总至 dlsite_cache.json（统一文件，不再写游戏目录）")
         oplog.log("DLSITE-FETCH", f"抓取成功 [{codes[0]}] 新标签: {result['tags_added'] or '无'}")
+
+        # 单款抓取后自动下载官方封面（TCY 2026-11-30：单款低频可接受；批量不加——避免加深风控）
+        # 守则：仅当当前封面不是 covers/ 内的既定封面（用户上传的 _up 文件/已有官方图）时才覆盖；
+        #       游戏目录内自动/手动选的图允许被更漂亮的官方图替换。失败不影响抓取结果。
+        cover_url = merged.get("cover_url") or ""
+        cur_cover = g.get("cover_path") or ""
+        cur_in_covers = os.path.realpath(cur_cover).startswith(
+            os.path.realpath(data_file("covers")) + os.sep) if cur_cover else False
+        if cover_url and not cur_in_covers:
+            try:
+                cdir = data_file("covers")
+                os.makedirs(cdir, exist_ok=True)
+                save_path = os.path.join(cdir, f"{codes[0]}.jpg")
+                if dlsite_mod.DLsiteFetcher.download_cover(fetcher, cover_url, save_path):
+                    db.set_cover(game_id, save_path)
+                    oplog.log("COVER-AUTO", f"#{game_id} 抓取后自动下载官方封面 [{codes[0]}]")
+            except Exception as e:
+                oplog.log("COVER-AUTO", f"#{game_id} 自动封面失败（不影响抓取）：{e}")
+
         return jsonify({"ok": True, "meta": merged,
                         "tags_added": result["tags_added"]})
 
