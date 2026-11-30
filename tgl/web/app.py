@@ -599,11 +599,18 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             proc = launcher_mod.pop_tracked(game_id)
             if proc is not None:
                 def _watch_play(pid, pr):
-                    start = time.time()
+                    # Steam 式边玩边写（TCY 2026-12-01）：每周期落库，TGL 重启最多丢最后 10 秒
+                    last = time.time()
                     while pr.poll() is None:
                         time.sleep(PLAY_POLL_INTERVAL)
+                        now = time.time()
+                        try:
+                            db.add_play_seconds(pid, now - last)
+                            last = now
+                        except Exception:
+                            pass
                     try:
-                        db.add_play_seconds(pid, time.time() - start)
+                        db.add_play_seconds(pid, time.time() - last)
                     except Exception:
                         pass
                 threading.Thread(target=_watch_play, args=(game_id, proc),
