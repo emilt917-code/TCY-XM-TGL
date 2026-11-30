@@ -12,14 +12,16 @@
       <button id="btn-upload-cover">📤 上传封面</button>
       <button id="auto-cover">🎯 自动选取</button>
     </div>
-    <h3>本目录图片（点击设为封面）</h3>
-    <div class="imggrid">
+    <details class="imgbasket">
+      <summary>🖼 本目录图片（{{ images | length }} 张，点击设为封面）</summary>
+      <div class="imggrid">
     {% for img in images %}
       <img class="pick {% if img == g.cover_path %}cur{% endif %}"
            src="/image/{{ g.id }}/{{ img | replace(g.path ~ '/', '') }}"
            data-path="{{ img }}" alt="" loading="lazy">
     {% endfor %}
-    </div>
+      </div>
+    </details>
   </div>
 
   <!-- ── 右列：信息/启动/抓取/备注 ── -->
