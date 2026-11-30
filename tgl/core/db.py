@@ -134,6 +134,31 @@ class GameDB:
         assert 0 <= rating <= 5
         self._set(game_id, rating=rating)
 
+    # ------------------------------------------------ 删
+    def delete_game(self, game_id: int) -> bool:
+        """删除单条记录（仅库内记录，不动磁盘游戏目录）。"""
+        with self.conn._lock:
+            cur = self.conn._conn.execute("DELETE FROM games WHERE id=?", (game_id,))
+            self.conn._conn.commit()
+        return cur.rowcount > 0
+
+    def count_missing(self) -> int:
+        return self.conn.execute(
+            "SELECT COUNT(*) n FROM games WHERE status='missing'").fetchone()["n"]
+
+    def missing_cover_paths(self) -> set[str]:
+        """缺失记录引用的封面路径（清理时判他用）。"""
+        rows = self.conn.execute(
+            "SELECT cover_path FROM games WHERE status='missing' AND cover_path!=''").fetchall()
+        return {r["cover_path"] for r in rows}
+
+    def delete_all_missing(self) -> int:
+        """批量删除全部 missing 记录，返回删除数。"""
+        with self.conn._lock:
+            cur = self.conn._conn.execute("DELETE FROM games WHERE status='missing'")
+            self.conn._conn.commit()
+        return cur.rowcount
+
     def set_notes(self, game_id: int, notes: str):
         self._set(game_id, notes=notes)
 

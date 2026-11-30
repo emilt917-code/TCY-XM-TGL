@@ -105,8 +105,9 @@
 
 <div class="grid">
   {% for g in games %}
-  <a class="card" href="{{ url_for('game_page', game_id=g.id) }}">
+  <a class="card {% if g.status == 'missing' %}card-missing{% endif %}" href="{{ url_for('game_page', game_id=g.id) }}">
     <img loading="lazy" src="{{ url_for('cover', game_id=g.id) }}" alt="">
+    {% if g.status == 'missing' %}<span class="missing-badge" title="目录已删除，可到设置页批量清理">目录已删除</span>{% endif %}
     <div class="card-body">
       <div class="rating">{% for i in range(5) %}{{ '★' if i < g.rating else '☆' }}{% endfor %}</div>
       <div class="title" title="{{ g.folder_name }}">{{ g.title_manual or g.title or g.folder_name }}</div>

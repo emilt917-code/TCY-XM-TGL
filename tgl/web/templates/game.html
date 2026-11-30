@@ -93,6 +93,7 @@
     <div class="toolrow">
       <button id="btn-fetch-cover">🖼 DLsite 官方封面下载</button>
       <button id="btn-diagnose">🔎 启动诊断</button>
+      <button id="btn-delete" class="danger">🗑 删除记录</button>
     </div>
     <pre id="tool-msg" class="diag" hidden></pre>
     <p id="launch-msg" class="mono"></p>
@@ -198,6 +199,19 @@ document.getElementById('btn-diagnose').onclick = async () => {
   lines.push('  ' + j.top_files.slice(0, 14).join('  '));
   out.textContent = lines.join('\n');
 };
+
+document.getElementById('btn-delete').onclick = () => tglBusy(
+  document.getElementById('btn-delete'), async () => {
+    if (!confirm('确认删除该条库内记录？\n只删记录，磁盘游戏文件不动。\n注意：若游戏目录仍在，下次扫描会重新录入；目录已删除的（缺失记录）不会被重新录入。')) return;
+    const r = await fetch(`/api/delete/${gid}`, {method: 'POST'});
+    const j = await r.json();
+    if (j.ok) {
+      tglToast('✓ ' + j.message);
+      setTimeout(() => { location.href = '/'; }, 1000);
+    } else {
+      tglToast('✗ ' + (j.message || '删除失败'), false);
+    }
+  });
 
 document.getElementById('btn-launch').onclick = () => tglBusy(
   document.getElementById('btn-launch'), async () => {

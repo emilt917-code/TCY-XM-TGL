@@ -363,3 +363,12 @@ textarea { width: 100%; max-width: 640px; }
 #tgl-toast.ok { background: #1b5e20; }
 #tgl-toast.err { background: #b71c1c; }
 #tgl-toast.show { opacity: 1; }
+
+/* 缺失记录（目录已删除）：灰显+角标；删除按钮危险色 */
+.card-missing { opacity: .45; filter: grayscale(.8); }
+.card-missing .title { text-decoration: line-through; }
+.missing-badge { position: absolute; top: 8px; left: 8px; background: #b71c1c; color: #fff;
+  font-size: 11px; padding: 2px 8px; border-radius: 6px; z-index: 2; }
+button.danger { border-color: #b71c1c; color: #b71c1c; }
+button.danger:hover { background: #b71c1c; color: #fff; }
+.card { position: relative; }

@@ -267,6 +267,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return redirect(url_for("settings_page", saved=1))
         return render_template("settings.html", s=settings.data,
                                saved=request.args.get("saved"),
+                               missing_n=db.count_missing(),
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running)
 
@@ -281,6 +282,59 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def scan_stop():
         _scan_runner.stop()
         return jsonify({"ok": True})
+
+    def _cleanup_cover_file(cover_path: str, keep_game_id: int | None = None):
+        """删除记录后清理工具目录 covers/ 下的孤立封面文件。
+
+        仅删 covers/ 内的文件；其他游戏仍引用同一路径时不删。
+        """
+        if not cover_path:
+            return
+        cover_dir = os.path.realpath(data_file("covers"))
+        real = os.path.realpath(cover_path)
+        if os.path.dirname(real) != cover_dir:
+            return   # 游戏目录内的封面随目录走，不管
+        still_used = any(
+            g["cover_path"] == cover_path
+            for g in db.list_games() if g["id"] != keep_game_id)
+        if not still_used:
+            try:
+                os.remove(real)
+            except OSError:
+                pass
+
+    @app.route("/api/delete/<int:game_id>", methods=["POST"])
+    def api_delete(game_id: int):
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        ok = db.delete_game(game_id)
+        if ok:
+            _cleanup_cover_file(g.get("cover_path", ""), keep_game_id=game_id)
+            return jsonify({"ok": True,
+                            "message": f"已删除记录「{g['folder_name']}」（磁盘文件未动）"})
+        return jsonify({"ok": False, "message": "删除失败"}), 500
+
+    @app.route("/api/cleanup_missing", methods=["POST"])
+    def api_cleanup_missing():
+        covers_used = {g["cover_path"] for g in db.list_games()
+                       if g["status"] == "missing" and g.get("cover_path")}
+        n = db.delete_all_missing()
+        # 批量删完后统一清孤儿封面（已无任何记录引用的 covers/ 文件）
+        cover_dir = os.path.realpath(data_file("covers"))
+        all_cover_paths = {g.get("cover_path", "") for g in db.list_games()}
+        removed = 0
+        for p in covers_used:
+            real = os.path.realpath(p)
+            if p in all_cover_paths or os.path.dirname(real) != cover_dir:
+                continue
+            try:
+                os.remove(real)
+                removed += 1
+            except OSError:
+                pass
+        return jsonify({"ok": True,
+                        "message": f"已清理 {n} 条缺失记录" + (f"，删除孤立封面 {removed} 个" if removed else "")})
 
     @app.route("/scan/events")
     def scan_events():

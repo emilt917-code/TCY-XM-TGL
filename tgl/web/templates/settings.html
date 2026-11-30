@@ -46,6 +46,10 @@
 
   <div class="opsgroup">
     <div class="opsgroup-title">📤 / 📥 个人数据迁移（评分 / 备注 / 标签 / 标题 / 启动配置 / 元数据 / 全局设置）</div>
+    <div class="opsrow" style="margin-bottom:8px;">
+      <span class="opsgroup-label">缺失记录：</span>
+      <button id="btn-cleanup-missing" title="批量删除全部『目录已删除』的库内记录（磁盘文件不动，孤立封面一并清理）">🧹 清理缺失记录（{{ missing_n }}）</button>
+    </div>
     <div class="opsrow">
       <span class="opsgroup-label">评分 CSV：</span>
       <button id="btn-export" title="导出全部评分 CSV 到工具目录（TGL.exe 旁）">📤 导出</button>
@@ -117,6 +121,12 @@ document.getElementById('btn-full-export')?.addEventListener('click', async () =
     headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: cred})).json();
   setAction((j.ok ? '✓ ' : '❌ ') + (j.message || '') +
          (cred ? '（已含凭据，导出文件请勿外传）' : '（不含凭据）'));
+});
+document.getElementById('btn-cleanup-missing')?.addEventListener('click', async () => {
+  if (!confirm('将批量删除全部「目录已删除」的库内记录（磁盘文件不动），继续？')) return;
+  const j = await (await fetch('/api/cleanup_missing', {method: 'POST'})).json();
+  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  if (j.ok) setTimeout(() => location.reload(), 1500);
 });
 document.getElementById('btn-full-import')?.addEventListener('click', async () => {
   if (!confirm('将按路径匹配回填个人数据（评分/备注/标签等），继续？')) return;

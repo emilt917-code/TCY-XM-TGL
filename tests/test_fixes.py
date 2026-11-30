@@ -261,3 +261,44 @@ def test_incremental_reconcile_still_marks_missing(tmp_path):
     names = {x["folder_name"]: x["status"] for x in db.list_games()}
     assert names["[RJ2]b"] == "active"
     assert names["[RJ1]a"] == "missing"
+
+
+def test_delete_game_record(tmp_path):
+    """删除功能：单删/批量清 missing/封面孤儿清理，磁盘文件不动。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ1]a"; g1.mkdir(parents=True)
+    g2 = games / "[RJ2]b"; g2.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    (g2 / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    from tgl.core.scanner import scan as _scan
+    ids = [db.upsert_from_scan(e) for e in _scan(str(games))]
+    c = app.test_client()
+    # 标记 g1 缺失（模拟目录被删）
+    db.mark_missing_by_path(str(g1))
+    # 工具目录 covers/ 给缺失记录配个封面文件（模拟 DLsite 下载落盘）
+    from tgl.core.paths import data_file
+    cover_dir = data_file("covers")
+    os.makedirs(cover_dir, exist_ok=True)
+    cover_file = os.path.join(cover_dir, "RJ1.jpg")
+    open(cover_file, "wb").write(b"jpg")
+    db._set(ids[0], cover_path=cover_file)
+    # 单删 g1：记录没了，孤立封面被清，磁盘游戏文件不动
+    r = c.post(f"/api/delete/{ids[0]}")
+    assert r.get_json()["ok"] is True
+    assert db.get_game(ids[0]) is None
+    assert not os.path.exists(cover_file)
+    assert (g1 / "Game.exe").exists()          # 磁盘文件不动
+    # 清理缺失（此时无 missing）→ 0 条
+    r2 = c.post("/api/cleanup_missing")
+    assert r2.get_json()["ok"] is True
+    # g2 标缺失再清理 → 删 1 条
+    db.mark_missing_by_path(str(g2))
+    r3 = c.post("/api/cleanup_missing")
+    assert "1" in r3.get_json()["message"]
+    assert db.stats()["total"] == 0
+    # 删不存在 id → 404
+    assert c.post("/api/delete/999").status_code == 404
