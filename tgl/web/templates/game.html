@@ -9,8 +9,8 @@
     </div>
     <input type="file" id="cover-file" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif" hidden>
     <div class="cover-actions">
-      <button id="btn-upload-cover"><span class="ic" data-icon="ph:upload-simple"></span> 上传封面</button>
-      <button id="auto-cover"><span class="ic" data-icon="ph:crosshair"></span> 自动选取</button>
+      <button class="b-blue" id="btn-upload-cover"><span class="ic" data-icon="ph:upload-simple"></span> 上传封面</button>
+      <button class="b-blue" id="auto-cover"><span class="ic" data-icon="ph:crosshair"></span> 自动选取</button>
     </div>
     <details class="imgbasket">
       <summary><span class="ic" data-icon="ph:image"></span> 本目录图片（{{ images | length }} 张，点击设为封面）</summary>
@@ -47,7 +47,7 @@
           <button class="mini edit-btn" data-edit="circle" title="编辑社团"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-circle" hidden>
             <input type="text" id="circle-input" class="fnum" value="{{ g.circle_manual or circle }}" placeholder="社团名（清空=恢复自动值）">
-            <button class="mini" id="btn-set-circle">保存</button>
+            <button class="mini b-blue" id="btn-set-circle">保存</button>
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
@@ -56,7 +56,7 @@
           <button class="mini edit-btn" data-edit="code" title="{{ '改写主番号（旧番号移除）' if g.codes.dlsite else '补录番号' }}"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-code" hidden>
             <input type="text" id="code-input" class="fnum" placeholder="RJ01576207" title="输入 DLsite 番号（RJ/RE/VJ + 数字）">
-            <button class="mini" id="btn-set-code" title="{{ '改写主番号并强制重抓' if g.codes.dlsite else '补录番号并立即抓取信息' }}">{{ '改番号并重抓' if g.codes.dlsite else '补录并抓取' }}</button>
+            <button class="mini b-blue" id="btn-set-code" title="{{ '改写主番号并强制重抓' if g.codes.dlsite else '补录番号并立即抓取信息' }}">{{ '改番号并重抓' if g.codes.dlsite else '补录并抓取' }}</button>
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
@@ -65,7 +65,7 @@
           <button class="mini edit-btn" data-edit="date" title="手写日期（重扫不覆盖）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-date" hidden>
             <input type="text" id="date-input" class="fnum" value="{{ g.date_manual or g.date or '' }}" placeholder="YYYY-MM-DD" title="手写下载日期（重扫不覆盖）；清空保存=恢复目录名日期">
-            <button class="mini" id="btn-set-date">保存</button>
+            <button class="mini b-blue" id="btn-set-date">保存</button>
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
@@ -74,7 +74,7 @@
           <button class="mini edit-btn" data-edit="engine" title="编辑引擎"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-engine" hidden>
             <input type="text" id="engine-input" class="fnum" value="{{ g.engine_manual or g.engine }}" placeholder="引擎（清空=恢复自动值）">
-            <button class="mini" id="btn-set-engine">保存</button>
+            <button class="mini b-blue" id="btn-set-engine">保存</button>
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
@@ -83,7 +83,7 @@
           <button class="mini edit-btn" data-edit="version" title="编辑版本"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-version" hidden>
             <input type="text" id="version-input" class="fnum" value="{{ g.version_manual or g.version }}" placeholder="如 1.06（清空=恢复自动值）">
-            <button class="mini" id="btn-set-version">保存</button>
+            <button class="mini b-blue" id="btn-set-version">保存</button>
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
@@ -96,7 +96,7 @@
           <button class="mini edit-btn" data-edit="tags" title="编辑标签（逗号分隔；清空=恢复自动值）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-tags" hidden>
             <input type="text" id="tags-input" class="fnum" style="width:280px;" value="{{ g.tags | join(', ') }}" placeholder="标签，逗号分隔">
-            <button class="mini" id="btn-set-tags">保存</button>
+            <button class="mini b-blue" id="btn-set-tags">保存</button>
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
@@ -135,7 +135,7 @@
           {% endfor %}
           {% if not g.exe_candidates %}<option value="">（无候选）</option>{% endif %}
         </select>
-        <button id="btn-launch"><span class="ic" data-icon="ph:play-fill"></span> 启动游戏</button>
+        <button class="b-blue" id="btn-launch"><span class="ic" data-icon="ph:play-fill"></span> 启动游戏</button>
         <button id="btn-open-dir" class="mini"><span class="ic" data-icon="ph:folder-open"></span> 打开目录</button>
         <button id="btn-diagnose" class="mini"><span class="ic" data-icon="ph:magnifying-glass"></span> 诊断</button>
       </div>
@@ -170,11 +170,11 @@
     <div class="dsection">
       <h3><span class="ic" data-icon="ph:globe-hemisphere-west"></span> DLsite</h3>
       <div class="toolrow">
-        <button id="btn-fetch"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 抓取信息</button>
+        <button class="b-green" id="btn-fetch"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 抓取信息</button>
         <label class="fenable" title="勾选后忽略本地缓存强制重抓（元数据功能升级后用，如补 DLsite 评分）">
           <input type="checkbox" id="force-fetch">强制重抓
         </label>
-        <button id="btn-fetch-cover"><span class="ic" data-icon="ph:image"></span> 官方封面下载</button>
+        <button class="b-green" id="btn-fetch-cover"><span class="ic" data-icon="ph:image"></span> 官方封面下载</button>
       </div>
       <span id="fetch-msg" class="mono"></span>
       {% if g.dlsite_meta %}
@@ -188,11 +188,11 @@
     <div class="dsection">
       <h3><span class="ic" data-icon="ph:note-pencil"></span> 备注</h3>
       <textarea id="notes" rows="4">{{ g.notes }}</textarea>
-      <div class="form-actions"><button id="save-notes">保存备注</button></div>
+      <div class="form-actions"><button class="b-blue" id="save-notes">保存备注</button></div>
     </div>
 
     <div class="dsection dsection-danger">
-      <button id="btn-delete" class="danger"><span class="ic" data-icon="ph:trash-simple"></span> 删除记录</button>
+      <button class="b-danger" id="btn-delete" class="danger"><span class="ic" data-icon="ph:trash-simple"></span> 删除记录</button>
       <span class="hint">只删库内记录，磁盘文件不动</span>
     </div>
   </div>

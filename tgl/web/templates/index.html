@@ -104,9 +104,9 @@
 
 <div class="scanbar" id="scanbar">
   <div class="scanbar-top">
-    <button id="scan-start" {% if scanning %}disabled{% endif %}><span class="ic" data-icon="ph:arrows-clockwise"></span> 重新扫描</button>
+    <button class="b-green" id="scan-start" {% if scanning %}disabled{% endif %}><span class="ic" data-icon="ph:arrows-clockwise"></span> 重新扫描</button>
     <label class="fenable" title="忽略增量检测，全库深度重扫（体积/引擎/exe 全部重算）"><input type="checkbox" id="scan-force">全量重扫</label>
-    <button id="scan-stop" {% if not scanning %}disabled{% endif %}>停止</button>
+    <button class="b-danger" id="scan-stop" {% if not scanning %}disabled{% endif %}>停止</button>
     <span id="scan-status">{% if scanning %}扫描进行中…{% else %}空闲{% endif %}</span>
       </div>
   <div class="scanbar-track">
