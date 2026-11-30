@@ -2,7 +2,7 @@
 {% block title %}操作日志{% endblock %}
 {% block content %}
 <div class="glass page-card">
-  <h2 class="sec">📜 操作日志</h2>
+  <h2 class="sec">操作日志</h2>
   <p class="muted">
     <a class="logswitch {{ 'cur' if src == 'ops' else '' }}" href="{{ url_for('logs_page') }}?src=ops"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 全局日志（tgl-ops.log）</a>
     ·

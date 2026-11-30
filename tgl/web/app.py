@@ -202,9 +202,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         from collections import Counter
 
         q = request.args.get("q", "").strip()
-        sort_field = request.args.get("sort", "date")
-        sort_dir = request.args.get("dir", _SORT_FIELDS.get(sort_field, ("", "", None, "desc"))[3])
-        if sort_field not in _SORT_FIELDS:
+        sort_raw = request.args.get("sort", "date:desc")
+        sort_field, _, sort_dir = sort_raw.partition(":")
+        if sort_field not in _SORT_FIELDS or sort_dir not in ("asc", "desc"):
             sort_field, sort_dir = "date", "desc"
         page = max(request.args.get("page", 1, type=int) or 1, 1)
         page_size = int(settings.get("page_size") or 0)
@@ -310,6 +310,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         page = min(page, max(total_pages, 1))
         if page_size > 0:
             games = games[(page - 1) * page_size: page * page_size]
+        pager_qs = {k: v for k, v in request.args.to_dict().items() if k != "page"}
         page_info = {"page": page, "total_pages": total_pages, "total": total,
                      "page_size": page_size}
         # 搜索/筛选行为落全局日志（复盘用；纯浏览 GET 不记）
@@ -321,26 +322,17 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                       f"体积[{size_min or ''}~{size_max or ''}] → {len(games)} 结果")
         versions_count = Counter(g["version"] for g in all_games if g.get("version"))
 
-        # 排序 chips：href 保留现有全部查询参数，仅替换 sort/dir
-        from urllib.parse import urlencode as _urlencode
-        def _chip_href(field):
-            params = {k: request.args.getlist(k)
-                      for k in request.args if k not in ("sort", "dir", "page")}
-            params["sort"] = [field]
-            if sort_field == field:
-                params["dir"] = ["asc" if sort_dir == "desc" else "desc"]
-            else:
-                params["dir"] = [_SORT_FIELDS[field][2]]
-            return "/?" + _urlencode(params, doseq=True)
-        sort_chips = []
+        # 排序下拉选项：字段×方向，当前项选中（刷新后维持，TCY 2026-12-01）
+        sort_options = []
         for f, (lbl, icn, _kf, dd) in _SORT_FIELDS.items():
-            active = (f == sort_field)
-            arrow = ("▲" if sort_dir == "asc" else "▼") if active else ""
-            sort_chips.append({"field": f, "label": lbl, "icon": icn, "active": active,
-                               "arrow": arrow, "href": _chip_href(f)})
+            for d, arrow in (("asc", "▲"), ("desc", "▼")):
+                val = f"{f}:{d}"
+                sort_options.append({"val": val, "label": f"{lbl} {arrow}",
+                                     "sel": val == f"{sort_field}:{sort_dir}"})
 
         return render_template("index.html", games=games, stats=db.stats(),
-                               sort_chips=sort_chips, sort_field=sort_field,
+                               pager_qs=pager_qs,
+                               sort_options=sort_options, sort_field=sort_field,
                                sort_dir=sort_dir, page_info=page_info,
                                versions_all=versions_all, versions_sel=versions_sel,
                                versions_count=versions_count,

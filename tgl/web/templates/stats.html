@@ -13,16 +13,15 @@
   </div>
 </div>
 
-{%- set eng_icon = {'RPGMaker MZ': '🎲', 'RPGMaker MV': '🎲', 'RPGMaker MV/MZ': '🎲', 'RPGMaker VX Ace': '🎲', 'RPGMaker VX/XP': '🎲', 'RPGMaker 2000/2003': '🎲', 'RPGMaker': '🎲', 'Unity': '<span class="ic" data-icon="ph:crosshair"></span>', 'Wolf RPG': '🐺', 'KiriKiri': '📦', 'Godot': '🤖', 'Unreal': '🏗️', 'SRPG Studio': '⚔️', '网页/HTML': '<span class="ic" data-icon="ph:globe-hemisphere-west"></span>'} %}
 <div class="glass page-card">
-  <h2 class="sec">📈 分布明细</h2>
+  <h2 class="sec">分布明细</h2>
 
   <details class="statsec" open>
     <summary><span class="ic" data-icon="ph:puzzle-piece"></span> 引擎分布 <span class="sum-badge">{{ stats.engines | length }} 种 · 最多 {{ top_engines[0][0] if top_engines else '—' }} {{ top_engines[0][1] if top_engines else 0 }} 款</span></summary>
     <div class="statsec-body">
       <div class="barlist">
         {% for eng, n in top_engines %}
-        <div class="barrow"><span class="barlabel">{{ eng_icon.get(eng, '<span class="ic" data-icon="ph:game-controller"></span>') }} {{ eng }}</span>
+        <div class="barrow"><span class="barlabel">{{ eng }}</span>
           <div class="bartrack"><div class="barfill" style="width: {{ (n / (top_engines[0][1] or 1) * 100) | round(1) }}%"></div></div>
           <span class="barnum">{{ n }}</span></div>
         {% endfor %}

@@ -10,36 +10,20 @@
 
 <form class="toolbar" method="get" id="filterForm" autocomplete="off">
   <input type="text" name="q" id="q" value="{{ q }}" placeholder="搜索 番号/标题/作者/备注…（空格分词，多词 AND）">
-  <span class="sortchips">
-    {% for sc in sort_chips %}
-    <a class="sortchip {{ 'cur' if sc.active }}" href="{{ sc.href }}" title="点击切换排序方向"><span class="ic" data-icon="ph:{{ sc.icon }}"></span> {{ sc.label }} <span class="arrow">{{ sc.arrow }}</span></a>
+    <select name="sort" title="排序方式（选择即应用）">
+    {% for so in sort_options %}
+    <option value="{{ so.val }}" {% if so.sel %}selected{% endif %}>{{ so.label }}</option>
     {% endfor %}
-  </span>
+  </select>
   <button type="submit" title="应用搜索与筛选">搜索</button>
   {% if active_count %}<button type="button" class="btn-clear" id="clearAll" title="清除全部筛选条件"><span class="ic" data-icon="ph:x"></span> 清除筛选</button>{% endif %}
 </form>
-
-  {% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}
-  <div class="pager">
-    {% set qs_pr = request.args.to_dict() %}
-    {% set _ = qs_pr.pop('page', None) %}
-    {% if page_info.page > 1 %}
-    <a class="pager-btn" href="{{ url_for('index', page=page_info.page - 1, **qs_pr) }}">← 上一页</a>
-    {% endif %}
-    <span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} 款</span>
-    {% if page_info.page < page_info.total_pages %}
-    <a class="pager-btn" href="{{ url_for('index', page=page_info.page + 1, **qs_pr) }}">下一页 →</a>
-    {% endif %}
-  </div>
-  {% endif %}
 
 <details class="glass page-card" id="filterpanel" {% if active_count %}open{% endif %}>
   <summary><span class="ic" data-icon="ph:faders"></span> 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ games | length }}/{{ stats.total }}{% else %}未启用 · 全部 {{ stats.total }} 款{% endif %}</span></summary>
   <form method="get" id="chipsForm" autocomplete="off">
     <input type="hidden" name="q" value="{{ q }}">
-    <input type="hidden" name="sort" value="{{ sort_field }}">
-    <input type="hidden" name="dir" value="{{ sort_dir }}">
-    <input type="hidden" name="sort" value="{{ sort }}">
+    <input type="hidden" name="sort" value="{{ sort_field }}:{{ sort_dir }}">
 
     <div class="fgroup"><div class="flabel"><span class="ic" data-icon="ph:puzzle-piece"></span> 引擎</div>
       <div class="chips scrollarea">
@@ -123,6 +107,13 @@
     <label class="fenable" title="忽略增量检测，全库深度重扫（体积/引擎/exe 全部重算）"><input type="checkbox" id="scan-force">全量重扫</label>
     <button id="scan-stop" {% if not scanning %}disabled{% endif %}>停止</button>
     <span id="scan-status">{% if scanning %}扫描进行中…{% else %}空闲{% endif %}</span>
+    {% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}
+    <div class="pager">
+      <a class="pager-btn" href="{{ url_for('index', page=page_info.page - 1, **pager_qs) }}" style="{% if page_info.page <= 1 %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-left"></span> 上一页</a>
+      <span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} 款</span>
+      <a class="pager-btn" href="{{ url_for('index', page=page_info.page + 1, **pager_qs) }}" style="{% if page_info.page >= page_info.total_pages %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-right"></span> 下一页</a>
+    </div>
+    {% endif %}
   </div>
   <div class="scanbar-track">
     <div id="scan-fill" class="fill {% if scanning %}animating{% endif %}"></div>
