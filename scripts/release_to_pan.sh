@@ -1,6 +1,7 @@
 #!/bin/bash
 # TGL 发布后度盘链：下载 Release zip → 上传百度网盘 → 创建分享链接
-# 用法: ./scripts/release_to_pan.sh <版本号如 0.2.0.0> [分享天数: 0=永久,1,7,30，默认 0]
+# 用法: ./scripts/release_to_pan.sh <版本号如 0.2.0.0> [分享天数: 0=永久,1,7,30，默认 0（永久）]
+# 规矩（TCY 2026-11-30 定）：分享链接一律永久(0)；提取码固定 TCYY——CLI 不支持自定义提取码，脚本末尾会提醒网页端手改
 # 依赖: gh（GitHub CLI）、bdpan v3.8.9+（已登录）、baidu-drive skill ≥ v1.7.8
 # 产出: 打印分享链接+提取码（贴进论坛帖）；生产目录 /apps/bdpan/TCY-XM-TGL/
 set -euo pipefail
@@ -29,4 +30,5 @@ bdpan share "/apps/bdpan/TCY-XM-TGL/TGL-v$VER.zip" --period "$PERIOD" "${COMMON[
   --session-input "TGL 发布流程-分享 $VER" --json | grep -E '"link"|"pwd"|"period"|"error"'
 
 echo "── 完成：把上面的 link + pwd 贴进论坛帖 ──"
+echo "⚠️ 提醒：提取码是系统自动生成的，网盘网页端「我的分享」里把提取码改成 TCYY 再发帖"
 rm -rf "$TMP"
