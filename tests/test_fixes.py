@@ -769,3 +769,27 @@ def test_versions_aggregation(tmp_path):
     html2 = c.get(f"/game/{ids['[RJ01576207]a_v1.10']}").data.decode()
     seg2 = html2.split("同作品其他版本")[1].split("</details>")[0]
     assert "已缺失" in seg2 and seg2.find("2.0") < seg2.find("1.06")
+
+
+def test_cleanup_missing_detailed_log(tmp_path):
+    """清理缺失记录：日志记录被清文件夹名（精确到完整目录名）。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]某游戏A_v1.06"; g1.mkdir(parents=True)
+    g2 = games / "[RJ01576208]某游戏B"; g2.mkdir()
+    for g in (g1, g2):
+        (g / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    from tgl.core.scanner import scan as _scan
+    ids = [db.upsert_from_scan(e) for e in _scan(str(games))]
+    db.mark_missing_by_path(str(g1))
+    db.mark_missing_by_path(str(g2))
+    c = app.test_client()
+    r = c.post("/api/cleanup_missing")
+    assert r.get_json()["ok"] is True and db.stats()["total"] == 0
+    from tgl.core.oplog import log_path
+    log = open(log_path(), encoding="utf-8", errors="replace").read()
+    assert "[RJ01576207]某游戏A_v1.06" in log and "[RJ01576208]某游戏B" in log, \
+        "清理日志须含完整文件夹名"

@@ -406,8 +406,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/cleanup_missing", methods=["POST"])
     def api_cleanup_missing():
-        covers_used = {g["cover_path"] for g in db.list_games()
-                       if g["status"] == "missing" and g.get("cover_path")}
+        missing_games = [g for g in db.list_games()
+                         if g["status"] == "missing"]
+        covers_used = {g["cover_path"] for g in missing_games
+                       if g.get("cover_path")}
         n = db.delete_all_missing()
         # 批量删完后统一清孤儿封面（已无任何记录引用的 covers/ 文件）
         cover_dir = os.path.realpath(data_file("covers"))
@@ -422,6 +424,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 removed += 1
             except OSError:
                 pass
+        oplog.log("CLEANUP-MISSING", f"清理 {n} 条缺失记录："
+                 + ("；".join(g["folder_name"] for g in missing_games) if missing_games else "无")
+                 + (f"；孤儿封面 {removed} 个" if removed else ""))
         return jsonify({"ok": True,
                         "message": f"已清理 {n} 条缺失记录" + (f"，删除孤立封面 {removed} 个" if removed else "")})
 

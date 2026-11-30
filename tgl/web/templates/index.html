@@ -205,10 +205,7 @@ document.getElementById('clearAll')?.addEventListener('click', () => {
 });
 // 搜索框 600ms 防抖自动提交
 let _qTimer = null;
-document.getElementById('q')?.addEventListener('input', function() {
-  clearTimeout(_qTimer);
-  _qTimer = setTimeout(() => document.getElementById('filterForm').submit(), 600);
-});
+/* 搜索框：不再自动提交（TCY 2026-11-30：打字中途跳转干扰），回车原生提交 filterForm */
 
 document.getElementById('scan-start').onclick = async () => {
   const force = document.getElementById('scan-force')?.checked ? 'force=1' : '';
