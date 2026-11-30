@@ -94,6 +94,7 @@
 <div class="scanbar" id="scanbar">
   <div class="scanbar-top">
     <button id="scan-start" {% if scanning %}disabled{% endif %}>🔄 重新扫描</button>
+    <label class="fenable" title="忽略增量检测，全库深度重扫（体积/引擎/exe 全部重算）"><input type="checkbox" id="scan-force">全量重扫</label>
     <button id="scan-stop" {% if not scanning %}disabled{% endif %}>停止</button>
     <span id="scan-status">{% if scanning %}扫描进行中…{% else %}空闲{% endif %}</span>
   </div>
@@ -192,10 +193,13 @@ document.getElementById('q')?.addEventListener('input', function() {
 });
 
 document.getElementById('scan-start').onclick = async () => {
-  await fetch('/scan/start', {method: 'POST'});
+  const force = document.getElementById('scan-force')?.checked ? 'force=1' : '';
+  await fetch('/scan/start', {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: force});
   document.getElementById('scan-start').disabled = true;
   document.getElementById('scan-stop').disabled = false;
-  document.getElementById('scan-status').textContent = '扫描中…';
+  document.getElementById('scan-status').textContent =
+    force ? '全量扫描中…' : '扫描中（增量，仅深度处理变化目录）…';
   listenEvents();
 };
 document.getElementById('scan-stop').onclick = async () => {
@@ -223,7 +227,12 @@ function listenEvents() {
     }
     if (ev.type === 'done' || ev.type === 'error' || ev.type === 'cancelled') {
       es.close();
-      location.reload();
+      if (ev.type === 'done' && window.tglToast) {
+        tglToast(`✓ 扫描完成：深度处理 ${ev.done}，跳过未变化 ${ev.skipped ?? 0}`);
+        setTimeout(() => location.reload(), 1500);
+      } else {
+        location.reload();
+      }
     }
   };
 }

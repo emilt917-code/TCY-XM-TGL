@@ -5,6 +5,7 @@ import queue
 import threading
 
 from .scanner import iter_scan
+from .oplog import log as _oplog
 
 
 class ScanRunner:
@@ -15,11 +16,13 @@ class ScanRunner:
         self.events: queue.Queue = queue.Queue()
         self.running = False
         self.cancel = False
+        self.force = False   # True=全量重扫（忽略增量检测）
 
-    def start(self):
+    def start(self, force: bool = False):
         if self.running:
             return False
         self.cancel = False
+        self.force = force
         self.running = True        # B6: 先置位再起线程，杜绝并发双扫
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
@@ -42,15 +45,26 @@ class ScanRunner:
             extra = whitelist + (self.settings.get("whitelist_extra") or [])
             seen: set[str] = set()
             done = 0
+            skipped = 0
+            # 增量扫描：dir_mtime 未变化的目录跳过深度统计（仅对账 seen）。
+            # force=True 时忽略检测全量重算。老库无 dir_mtime（0.0）自然不命中。
+            mtimes = {} if getattr(self, "force", False) else self.db.dir_mtimes()
+            def unchanged_check(p, mt):
+                stored = mtimes.get(p)
+                return stored is not None and stored == mt
             def on_progress(done, total, name):
                 self.events.put({"type": "progress", "done": done,
                                  "total": total, "current": name})
             def cancel_check():
                 return self.cancel
-            for entry in iter_scan(root, extra, cancel_check, on_progress):
-                self.db.upsert_from_scan(entry)
+            for entry in iter_scan(root, extra, cancel_check, on_progress,
+                                   unchanged_check):
                 seen.add(entry.path)
-                done += 1
+                if entry.unchanged:
+                    skipped += 1
+                else:
+                    self.db.upsert_from_scan(entry)
+                    done += 1
             # 议题#2（2026-11-30）：取消≠目录消失。iter_scan 的取消是优雅 return，
             # 循环正常结束后对账会把没扫到的 active 记录全部误标 missing（全库变灰）。
             # 取消时跳过对账，前端已支持 cancelled 事件类型。
@@ -60,7 +74,9 @@ class ScanRunner:
             # B4: 完整扫完后，本次未扫到的 active 记录标记缺失
             for path in self.db.all_active_paths() - seen:
                 self.db.mark_missing_by_path(path)
-            self.events.put({"type": "done", "done": done})
+            self.events.put({"type": "done", "done": done, "skipped": skipped})
+            _oplog("SCAN", f"✅ 扫描完成：深度处理 {done}，跳过未变化 {skipped}"
+                   + ("（全量模式）" if getattr(self, "force", False) else "（增量）"))
         except Exception as e:  # 线程级兜底
             self.events.put({"type": "error", "message": str(e)})
         finally:

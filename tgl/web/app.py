@@ -273,7 +273,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     # ------------------------------------------------ 动作
     @app.route("/scan/start", methods=["POST"])
     def scan_start():
-        started = _scan_runner.start()
+        force = request.form.get("force") == "1"
+        started = _scan_runner.start(force=force)
         return jsonify({"ok": started, "message": "" if started else "扫描已在进行"})
 
     @app.route("/scan/stop", methods=["POST"])

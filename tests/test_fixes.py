@@ -207,3 +207,57 @@ def test_s3_cover_must_be_image(tmp_path):
     r = c.post(f"/api/cover/{gid}",
                data={"image": os.path.join(g, "save.dat")})
     assert r.status_code == 400
+
+
+def test_incremental_scan_skips_unchanged(tmp_path):
+    """增量扫描：dir_mtime 未变化跳过深度统计，变化/新增才重算。"""
+    games = tmp_path / "games"
+    for name in ("[RJ1]a", "[RJ2]b"):
+        (games / name).mkdir(parents=True)
+        (games / name / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db, runner = app.config["DB"], app.config["SCAN_RUNNER"]
+    app.config["SETTINGS"].update(scan_root=str(games))
+    runner.force = True                    # 第一次全量建基准
+    runner._run()
+    assert db.dir_mtimes() != {}           # 基准已入库
+    mtime_before = {p: m for p, m in db.dir_mtimes().items()}
+
+    # 第二次增量：无变化 → 全部跳过（size/引擎不重算，upsert 不发生）
+    runner.force = False
+    runner._run()
+    evs = runner.drain()
+    done_ev = [e for e in evs if e["type"] == "done"][-1]
+    assert done_ev["skipped"] == 2 and done_ev["done"] == 0
+
+    # 第三次：game2 内部新增文件 → 目录 mtime 变化 → 深度处理
+    (games / "[RJ2]b" / "new.bin").write_bytes(b"x")
+    runner._run()
+    evs = runner.drain()
+    done_ev = [e for e in evs if e["type"] == "done"][-1]
+    assert done_ev["done"] == 1 and done_ev["skipped"] == 1
+
+
+def test_incremental_reconcile_still_marks_missing(tmp_path):
+    """增量跳过的目录仍进对账 seen：目录删除后正确标 missing（B4 语义不变）。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ1]a"; g1.mkdir(parents=True)
+    g2 = games / "[RJ2]b"; g2.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    (g2 / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    import shutil
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db, runner = app.config["DB"], app.config["SCAN_RUNNER"]
+    app.config["SETTINGS"].update(scan_root=str(games))
+    runner.force = True
+    runner._run()
+    shutil.rmtree(g1)
+    runner.force = False
+    runner._run()
+    names = {x["folder_name"]: x["status"] for x in db.list_games()}
+    assert names["[RJ2]b"] == "active"
+    assert names["[RJ1]a"] == "missing"

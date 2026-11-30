@@ -77,6 +77,8 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN game_root TEXT DEFAULT ''")
         if "root_override" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN root_override TEXT DEFAULT ''")
+        if "dir_mtime" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN dir_mtime REAL DEFAULT 0")   # 增量扫描基准
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close
@@ -89,6 +91,12 @@ class GameDB:
             "SELECT path FROM games WHERE status='active'").fetchall()
         return {r["path"] for r in rows}
 
+    def dir_mtimes(self) -> dict:
+        """{path: dir_mtime}：增量扫描的未变化检测基准。"""
+        rows = self.conn.execute(
+            "SELECT path, dir_mtime FROM games").fetchall()
+        return {r["path"]: (r["dir_mtime"] or 0.0) for r in rows}
+
     # ------------------------------------------------ 写
     def upsert_from_scan(self, entry) -> int:
         """扫描条目入库：按 path upsert，保留人工数据（评分/备注/封面/标题修正）。"""
@@ -100,24 +108,25 @@ class GameDB:
             self.conn.execute(
                 "UPDATE games SET folder_name=?, codes=?, primary_code=?, title=?, "
                 "date=?, size_bytes=?, size_mb=?, engine=?, tags=?, "
-                "exe_candidates=?, game_root=?, status='active', updated_at=? WHERE id=?",
+                "exe_candidates=?, game_root=?, status='active', updated_at=?, "
+                "dir_mtime=? WHERE id=?",
                 (entry.folder_name, json.dumps(entry.codes), entry.primary_code,
                  entry.title, entry.date, entry.size_bytes, entry.size_mb,
                  entry.engine, json.dumps(entry.genre_tags),
                  json.dumps(entry.exe_candidates), entry.game_root,
-                 now, existing["id"]))
+                 now, getattr(entry, "dir_mtime", 0.0), existing["id"]))
             self.conn.commit()
             return existing["id"]
         cur = self.conn.execute(
             "INSERT INTO games(path, folder_name, game_root, codes, primary_code, "
             "title, date, size_bytes, size_mb, engine, tags, exe_candidates, "
-            "status, created_at, updated_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "status, created_at, updated_at, dir_mtime) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (entry.path, entry.folder_name, entry.game_root,
              json.dumps(entry.codes), entry.primary_code, entry.title,
              entry.date, entry.size_bytes, entry.size_mb, entry.engine,
              json.dumps(entry.genre_tags), json.dumps(entry.exe_candidates),
-             "active", now, now))
+             "active", now, now, getattr(entry, "dir_mtime", 0.0)))
         self.conn.commit()
         return cur.lastrowid
 

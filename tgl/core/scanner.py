@@ -32,6 +32,8 @@ class ScanEntry:
     title: str = ""
     engine: str = "未知"
     exe_candidates: list[str] = field(default_factory=list)
+    dir_mtime: float = 0.0        # 扫描时点目录 mtime（增量扫描基准）
+    unchanged: bool = False       # True=增量扫描命中未变化，无需入库重算
 
 
 def dir_size_bytes(path: str) -> int:
@@ -106,9 +108,14 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
         parsed = parse_name(name)
         codes = extract_codes(name)
         game_root = find_game_root(full, codes)
+        try:
+            dir_mtime = os.path.getmtime(full)
+        except OSError:
+            dir_mtime = 0.0
         entry = ScanEntry(
             path=full,
             folder_name=name,
+            dir_mtime=dir_mtime,
             game_root=game_root,
             codes=codes,
             primary_code=primary_code(codes),
@@ -126,8 +133,12 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
 
 
 def iter_scan(root: str, whitelist: list[str] | None = None,
-              cancel_check=None, on_progress=None):
-    """统一扫描生成器（供 Web 后台线程使用）：支持取消与进度回调。"""
+              cancel_check=None, on_progress=None, unchanged_check=None):
+    """统一扫描生成器（供 Web 后台线程使用）：支持取消/进度/增量跳过。
+
+    unchanged_check(path, mtime) 返回 True 时跳过深度统计，仅产出
+    unchanged=True 的轻量条目（供对账 seen 使用，不入库重算）。
+    """
     wl_lower = {w.lower() for w in (DEFAULT_WHITELIST + (whitelist or []))}
     try:
         names = sorted(os.listdir(root))
@@ -146,6 +157,17 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
             if on_progress:
                 on_progress(done, len(dirs), name)
             continue
+        try:
+            dir_mtime = os.path.getmtime(full)
+        except OSError:
+            dir_mtime = 0.0
+        if unchanged_check and unchanged_check(full, dir_mtime):
+            done += 1
+            if on_progress:
+                on_progress(done, len(dirs), name)
+            yield ScanEntry(path=full, folder_name=name,
+                            dir_mtime=dir_mtime, unchanged=True)
+            continue
         parsed = parse_name(name)
         codes = extract_codes(name)
         game_root = find_game_root(full, codes)
@@ -163,6 +185,7 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
             title=parsed.title,
             engine=detect_engine(game_root),
             exe_candidates=_exe_candidates(game_root),
+            dir_mtime=dir_mtime,
         )
         done += 1
         if on_progress:
