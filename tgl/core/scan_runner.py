@@ -32,32 +32,41 @@ class ScanRunner:
     def stop(self):
         self.cancel = True
 
+    @staticmethod
+    def _roots_of(settings) -> list[str]:
+        """生效扫描根列表：scan_roots 优先，回退旧版单值 scan_root。"""
+        roots = settings.get("scan_roots") or []
+        if not roots:
+            legacy = settings.get("scan_root") or ""
+            roots = [legacy] if legacy else []
+        return [r.strip() for r in roots if r and r.strip()]
+
+    def _roots(self) -> list[str]:
+        return self._roots_of(self.settings)
+
+    @staticmethod
+    def _under(path: str, root: str) -> bool:
+        """path 是否位于 root 内（sep 边界判断，非字符串前缀）。"""
+        p = os.path.normcase(os.path.abspath(path))
+        r = os.path.normcase(os.path.abspath(root))
+        return p == r or p.startswith(r + os.sep)
+
     def _run(self):
         self.running = True
         try:
-            root = self.settings.get("scan_root")
-            if not root:
+            roots = self._roots()
+            if not roots:
                 self.events.put({"type": "error", "message": "未设置扫描目录"})
                 return
             whitelist = ["MTool", "SpoilerAL", "ntlea", "游戏转区",
                          "RPGVXAce", "crass", ".accelerate", "存档修改器"]
             whitelist += self.settings.get("whitelist_extra") or []
-            # A1（外部审查）：移动硬盘/网盘未挂载时 listdir 失败，旧逻辑静默
-            # 零条目 → 对账把全库标 missing。先探测，读不到就不扫不对账。
-            try:
-                os.listdir(root)
-            except OSError as e:
-                self.events.put({"type": "error",
-                                 "message": f"扫描目录不可读：{root}（{e}）。"
-                                            f"移动硬盘/网盘挂载了吗？本次不扫描不对账，库保持原状"})
-                _oplog("SCAN", f"❌ 扫描目录不可读：{root}——已跳过扫描与对账")
-                return
-            self.events.put({"type": "start", "root": root})
             extra = whitelist + (self.settings.get("whitelist_extra") or [])
             seen: set[str] = set()
             done = 0
             skipped = 0
             skipped_system = [0]
+            scanned_roots: list[str] = []
             # 增量扫描：dir_mtime 未变化的目录跳过深度统计（仅对账 seen）。
             # force=True 时忽略检测全量重算。老库无 dir_mtime（0.0）自然不命中。
             mtimes = {} if getattr(self, "force", False) else self.db.dir_mtimes()
@@ -71,26 +80,42 @@ class ScanRunner:
                                  "total": total, "current": name})
             def cancel_check():
                 return self.cancel
-            for entry in iter_scan(root, extra, cancel_check, on_progress,
-                                   unchanged_check, _on_system_skip):
-                seen.add(entry.path)
-                if entry.unchanged:
-                    skipped += 1
-                else:
-                    self.db.upsert_from_scan(entry)
-                    done += 1
-            # 议题#2（2026-11-30）：取消≠目录消失。iter_scan 的取消是优雅 return，
-            # 循环正常结束后对账会把没扫到的 active 记录全部误标 missing（全库变灰）。
-            # 取消时跳过对账，前端已支持 cancelled 事件类型。
+            # 多根逐个扫描（TCY 2026-11-30：正版库等独立目录）；A1 逐根推广——
+            # 某根不可读（盘没挂）只跳过该根并提示，不误伤其他根的游戏。
+            for root in roots:
+                try:
+                    os.listdir(root)
+                except OSError as e:
+                    self.events.put({"type": "warn",
+                                     "message": f"跳过不可读目录：{root}（{e}）。"
+                                                f"该目录下的游戏保持原状，其余目录正常扫描"})
+                    _oplog("SCAN", f"⚠️ 跳过不可读根目录：{root}")
+                    continue
+                scanned_roots.append(root)
+                self.events.put({"type": "start", "root": root})
+                for entry in iter_scan(root, extra, cancel_check, on_progress,
+                                       unchanged_check, _on_system_skip):
+                    seen.add(entry.path)
+                    if entry.unchanged:
+                        skipped += 1
+                    else:
+                        self.db.upsert_from_scan(entry)
+                        done += 1
             if self.cancel:
                 self.events.put({"type": "cancelled", "done": done})
                 return
-            # B4: 完整扫完后，本次未扫到的 active 记录标记缺失
+            # B4+多根：只对「本次成功扫过的根」下的 active 记录对账标缺失；
+            # 未扫到的根（没挂载）下的游戏不动，手工收录/异根游戏不受影响。
+            missing = 0
             for path in self.db.all_active_paths() - seen:
-                self.db.mark_missing_by_path(path)
+                if any(self._under(path, r) for r in scanned_roots):
+                    self.db.mark_missing_by_path(path)
+                    missing += 1
             self.events.put({"type": "done", "done": done, "skipped": skipped})
-            _oplog("SCAN", f"✅ 扫描完成：深度处理 {done}，跳过未变化 {skipped}"
+            _oplog("SCAN", f"✅ 扫描完成（{len(scanned_roots)}/{len(roots)} 根）：深度处理 {done}，"
+                   f"跳过未变化 {skipped}，标缺失 {missing}"
                    + (f"，系统目录拦截 {skipped_system[0]}" if skipped_system[0] else "")
+                   + (f"；不可读跳过 {len(roots) - len(scanned_roots)} 根" if len(scanned_roots) < len(roots) else "")
                    + ("（全量模式）" if getattr(self, "force", False) else "（增量）"))
         except Exception as e:  # 线程级兜底
             self.events.put({"type": "error", "message": str(e)})

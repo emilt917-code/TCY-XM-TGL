@@ -257,8 +257,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.route("/settings", methods=["GET", "POST"])
     def settings_page():
         if request.method == "POST":
+            scan_roots = [ln.strip() for ln in
+                          request.form.get("scan_roots", "").splitlines() if ln.strip()]
             settings.update(
-                scan_root=request.form.get("scan_root", ""),
+                scan_roots=scan_roots,
+                # 旧单值字段兼容：表单没有就不动（旧测试/脚本仍可用）
+                **({"scan_root": request.form.get("scan_root", "")}
+                   if "scan_root" in request.form else {}),
                 mtool_path=request.form.get("mtool_path", ""),
                 dlsite_cookie=request.form.get("dlsite_cookie", "").strip(),
                 whitelist_extra=[w.strip() for w in
@@ -266,7 +271,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                  if w.strip()],
             )
             return redirect(url_for("settings_page", saved=1))
+        roots_show = (settings.get("scan_roots")
+                      or ([settings.get("scan_root")] if settings.get("scan_root") else []))
         return render_template("settings.html", s=settings.data,
+                               roots_show=roots_show,
                                saved=request.args.get("saved"),
                                missing_n=db.count_missing(),
                                version=tgl.VERSION, author=tgl.AUTHOR,
@@ -277,7 +285,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def scan_start():
         force = request.form.get("force") == "1"
         confirmed = request.form.get("confirm") == "1"
-        warn = scan_scope_warning(settings.get("scan_root") or "")
+        warnings = [w for w in (scan_scope_warning(r)
+                                for r in ScanRunner._roots_of(settings)) if w]
+        warn = "\n".join(warnings)
         if warn and not confirmed:
             return jsonify({"ok": False, "need_confirm": True, "message": warn})
         started = _scan_runner.start(force=force)
@@ -740,7 +750,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                    "has_credentials": bool(cred_keys), "games": [],
                    "settings": {k: settings.get(k) for k in
-                                ("scan_root", "whitelist_extra", "mtool_path",
+                                ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts") + cred_keys
                                 if settings.get(k)}}
         for g in db.list_games():
@@ -774,7 +784,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         st = payload.get("settings") or {}
         if st:
             settings.update(**{k: v for k, v in st.items()
-                               if k in ("scan_root", "whitelist_extra", "mtool_path",
+                               if k in ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                         "port", "dlsite_cookie", "proxy", "cover_exts")})
         by_path = {g["path"]: g for g in db.list_games()}
         # A3（外部审查）：换盘/路径变后 path 匹配失效——加番号兑底匹配

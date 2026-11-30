@@ -366,7 +366,8 @@ def test_a1_unreadable_root_no_reconcile(tmp_path):
     app.config["SETTINGS"].update(scan_root=str(tmp_path / "gone"))
     runner._run()
     evs = runner.drain()
-    assert any(e["type"] == "error" and "不可读" in e.get("message", "") for e in evs)
+    # 多根语义（2026-11-30 D）：不可读根发 warn（跳过该根继续），不再中断为 error
+    assert any(e["type"] == "warn" and "不可读" in e.get("message", "") for e in evs)
     assert all(x["status"] == "active" for x in db.list_games()), "根不可读不得全库标缺失"
 
 
@@ -616,3 +617,61 @@ def test_a2_date_manual_survives_rescan(tmp_path):
     entry_b = next(e for e in scan(str(games)) if "2023-08-31" in e.folder_name)
     gid2 = db.upsert_from_scan(entry_b)
     assert db.get_game(gid2)["date"] == "2023-08-31"
+
+
+def test_multi_scan_roots(tmp_path):
+    """多扫描目录（D）：双根扫描入库；一根不可读只跳该根不误伤；对账只对已扫根。"""
+    lib1 = tmp_path / "lib1"; (lib1 / "[RJ01576207]a").mkdir(parents=True)
+    (lib1 / "[RJ01576207]a" / "Game.exe").write_bytes(b"MZ")
+    lib2 = tmp_path / "lib2"; (lib2 / "[RJ01576208]b").mkdir(parents=True)
+    (lib2 / "[RJ01576208]b" / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db, runner = app.config["DB"], app.config["SCAN_RUNNER"]
+    app.config["SETTINGS"].update(scan_roots=[str(lib1), str(lib2)])
+    runner.force = True
+    runner._run()
+    names = {x["folder_name"] for x in db.list_games()}
+    assert names == {"[RJ01576207]a", "[RJ01576208]b"}, "双根都要入库"
+    # lib2「消失」（模拟盘没挂）：只扫 lib1 → lib2 的游戏不得被标 missing
+    app.config["SETTINGS"].update(scan_roots=[str(lib1), str(tmp_path / "gone")])
+    runner.force = False
+    runner._run()
+    evs = runner.drain()
+    assert any(e["type"] == "warn" and "gone" in e.get("message", "") for e in evs), \
+        "不可读根应发 warn 事件"
+    status = {x["folder_name"]: x["status"] for x in db.list_games()}
+    assert status["[RJ01576207]a"] == "active"
+    assert status["[RJ01576208]b"] == "active", "未扫到的根下的游戏不得误标 missing"
+    # lib1 里的游戏目录真被删 → 重扫（两根都在）→ 只有 lib1 的标 missing
+    import shutil
+    shutil.rmtree(lib1 / "[RJ01576207]a")
+    app.config["SETTINGS"].update(scan_roots=[str(lib1), str(lib2)])
+    runner.force = True
+    runner._run()
+    status = {x["folder_name"]: x["status"] for x in db.list_games()}
+    assert status["[RJ01576207]a"] == "missing"
+    assert status["[RJ01576208]b"] == "active"
+
+
+def test_multi_roots_settings_roundtrip(tmp_path):
+    """设置页多行根目录保存/回显；旧单值 scan_root 兼容回退。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    st = app.config["SETTINGS"]
+    c = app.test_client()
+    # 多行保存
+    r = c.post("/settings", data={"scan_roots": "D:\\Games\\Library\nG:\\yigou",
+                                  "mtool_path": "", "dlsite_cookie": "",
+                                  "whitelist_extra": ""}, follow_redirects=True)
+    assert r.status_code == 200
+    from tgl.core.scan_runner import ScanRunner
+    assert ScanRunner._roots_of(st) == ["D:\\Games\\Library", "G:\\yigou"]
+    # 回显含两行
+    html = c.get("/settings").data.decode()
+    assert "G:\\yigou" in html
+    # 旧单值回退（无 scan_roots 时）
+    st.update(scan_roots=[], scan_root="E:\\legacy")
+    assert ScanRunner._roots_of(st) == ["E:\\legacy"]

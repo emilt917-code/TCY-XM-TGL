@@ -7,9 +7,9 @@
   <h2 class="sec">⚙️ 基础设置</h2>
   <form method="post" class="settings">
     <div class="field">
-      <span class="field-title">扫描根目录</span>
-      <input type="text" name="scan_root" value="{{ s.scan_root }}" placeholder="D:\Games\Library">
-      <span class="hint">指向「每个子文件夹是一款游戏」的目录。系统目录（Windows/Program Files 等）、隐藏目录自动跳过；设成整个盘根会非常慢且产生垃圾记录。</span>
+      <span class="field-title">扫描根目录（每行一个，支持多个）</span>
+      <textarea name="scan_roots" rows="3" placeholder="D:\Games\Library&#10;G:\Games Program Files\yigou（正版库等特殊目录单独一行）">{{ roots_show | join('\n') }}</textarea>
+      <span class="hint">指向「每个子文件夹是一款游戏」的目录，可填多个。系统目录（Windows/Program Files 等）、隐藏目录自动跳过；某个盘没挂载时只跳过该根并提示，不影响其他根的游戏；设成整个盘根会非常慢且产生垃圾记录。</span>
     </div>
     <div class="field">
       <span class="field-title">MTool 路径</span>

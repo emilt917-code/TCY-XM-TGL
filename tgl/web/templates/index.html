@@ -247,6 +247,10 @@ function listenEvents() {
       document.getElementById('scan-status').textContent = '空闲';
       return;
     }
+    if (ev.type === 'warn') {
+      if (window.tglToast) tglToast('⚠️ ' + (ev.message || ''), false, 10000);
+      return;
+    }
     if (ev.type === 'error') {
       es.close();
       // 错误提示跨刷新保留（reload 后展示红气泡），不再静默吞掉

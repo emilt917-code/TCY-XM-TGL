@@ -5,7 +5,8 @@ import json
 import os
 
 DEFAULTS = {
-    "scan_root": "",
+    "scan_root": "",        # 单根（旧版兼容；scan_roots 优先）
+    "scan_roots": [],       # 多扫描根目录（TCY 2026-11-30：正版库等特殊目录单独收录）
     "whitelist_extra": [],
     "mtool_path": "",
     "port": 8081,
