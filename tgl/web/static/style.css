@@ -386,3 +386,11 @@ textarea { width: 100%; max-width: 640px; }
 button.danger { border-color: #b71c1c; color: #b71c1c; }
 button.danger:hover { background: #b71c1c; color: #fff; }
 .card { position: relative; }
+
+/* 筛选区双列对齐（TCY 2026-11-30：评分左/年份右，与体积行右缘对齐） */
+.frow-split { display: flex; gap: 18px; align-items: stretch; }
+.fcol { display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+.fcol .frow { margin: 0; }
+.fcol-grow { flex: 1; }
+.fcol-grow .frow { width: 100%; }
+.fcol-grow .sliderunit { flex: 1; }
