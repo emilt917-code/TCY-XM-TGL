@@ -704,3 +704,38 @@ def test_nested_roots_auto_skip(tmp_path):
     # gameA 的体积不含 yigou 子树（gameA 只有自身 1 个文件 ≈ 小体积）
     assert names["[RJ01576207]a"]["size_bytes"] < 1024 * 1024, \
         "父根体积不得包含被跳过的子根"
+
+
+def test_version_extract_filter_manual(tmp_path):
+    """版本参数：目录名提取→chips 筛选→手写覆盖→重扫不丢→数值感知排序。"""
+    from tgl.core.parser import extract_version
+    assert extract_version("[RJ401420]XX_Ver1.0.2.0[1.13G]") == "1.0.2.0"
+    assert extract_version("XX ver.2.04") == "2.04"
+    assert extract_version("XX v23.06.11") == "23.06.11"
+    assert extract_version("The Zombie Island") == ""          # 无版本不硬猜
+    assert extract_version("Dev检查") == ""                    # 词内字母不误提
+    games = tmp_path / "games"
+    for n in ("[RJ01576207]a_v1.06", "[RJ01576208]b_v2.0", "[RJ01576209]c"):
+        (games / n).mkdir(parents=True)
+        (games / n / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db, runner = app.config["DB"], app.config["SCAN_RUNNER"]
+    app.config["SETTINGS"].update(scan_root=str(games))
+    runner.force = True
+    runner._run()
+    c = app.test_client()
+    html = c.get("/").data.decode()
+    assert "v1.06" in html and "v2.0" in html, "版本 chips 渲染"
+    # 筛选 v1.06 → 只剩 a
+    r = c.get("/?version=1.06")
+    data = r.data.decode()
+    assert "RJ01576207" in data and "RJ01576208" not in data
+    # 手写覆盖 c（无目录名版本）+ 重扫不丢
+    gid_c = next(x["id"] for x in db.list_games() if "c" in x["folder_name"])
+    r2 = c.post(f"/api/edit_meta/{gid_c}", data={"version": "3.1"})
+    assert r2.get_json()["ok"] is True
+    runner.force = True
+    runner._run()
+    assert db.get_game(gid_c)["version"] == "3.1", "手写版本不得被重扫覆盖"

@@ -61,6 +61,12 @@
           <button id="btn-set-engine" class="mini">保存引擎</button>
         </span>
         {% if g.engine_manual %}<span class="hint">（手写）</span>{% endif %}</td></tr>
+      <tr><th>版本</th>
+        <td><span class="coderow">
+          <input type="text" id="version-input" class="fnum" style="width:120px;" value="{{ g.version_manual or g.version }}" placeholder="如 1.06">
+          <button id="btn-set-version" class="mini">保存版本</button>
+        </span>
+        {% if g.version_manual %}<span class="hint">（手写）</span>{% elif g.version %}<span class="hint">（目录名提取）</span>{% endif %}</td></tr>
       <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
       <tr><th>目录</th><td class="mono">{{ g.path }} <button id="btn-open-dir" class="mini">📂 打开目录</button></td></tr>
       <tr><th>启动候选</th><td class="mono">{{ g.exe_candidates | join(', ') or '—' }}</td></tr>
@@ -296,6 +302,9 @@ document.getElementById('btn-set-circle').onclick = () => tglBusy(
 document.getElementById('btn-set-engine').onclick = () => tglBusy(
   document.getElementById('btn-set-engine'),
   () => editMetaField('engine', document.getElementById('engine-input').value.trim()));
+document.getElementById('btn-set-version').onclick = () => tglBusy(
+  document.getElementById('btn-set-version'),
+  () => editMetaField('version', document.getElementById('version-input').value.trim()));
 document.getElementById('btn-set-tags').onclick = () => tglBusy(
   document.getElementById('btn-set-tags'),
   () => editMetaField('tags', document.getElementById('tags-input').value.trim()));

@@ -71,6 +71,7 @@ class ScanEntry:
     size_bytes: int = 0
     circle: str = ""
     title: str = ""
+    version: str = ""                # 游戏版本号（目录名提取，手写可覆盖）
     engine: str = "未知"
     exe_candidates: list[str] = field(default_factory=list)
     dir_mtime: float = 0.0        # 扫描时点目录 mtime（增量扫描基准）
@@ -166,6 +167,7 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
             size_bytes=dir_size_bytes(full),
             circle=parsed.circle,
             title=parsed.title,
+            version=parsed.version,
             engine=detect_engine(game_root),
             exe_candidates=_exe_candidates(game_root),
         )
@@ -256,6 +258,7 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
             size_bytes=dir_size_bytes(full),
             circle=parsed.circle,
             title=parsed.title,
+            version=parsed.version,
             engine=detect_engine(game_root),
             exe_candidates=_exe_candidates(game_root),
             dir_mtime=dir_mtime,

@@ -34,6 +34,17 @@
       </div>
     </div>
 
+    {% if versions_all %}
+    <div class="fgroup"><div class="flabel">🎮 版本 <span class="flabel-note">来自目录名自动提取，详情页可手写覆盖</span></div>
+      <div class="chips scrollarea">
+        {% for v in versions_all %}
+        {% set n = versions_count[v] %}
+        <label class="chip"><input type="checkbox" name="version" value="{{ v }}" {% if v in versions_sel %}checked{% endif %}><span>v{{ v }} <em>{{ n }}</em></span></label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+
     {% if circles_all %}
     <div class="fgroup"><div class="flabel">🏢 作者/社团 <span class="flabel-note">提取规则：DLsite 元数据优先 → 目录名括号段启发式（含日文假名/纯拉丁的段优先，跳过日期、番号、体裁词、体积、版本号段）。未抓取且命名不规范的游戏可能缺失或误提，抓取后以元数据为准</span></div>
       <div class="chips scrollarea">

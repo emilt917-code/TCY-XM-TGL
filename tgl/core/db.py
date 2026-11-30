@@ -87,6 +87,10 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN engine_manual TEXT DEFAULT ''")  # 手写引擎
         if "tags_manual" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN tags_manual TEXT DEFAULT ''")  # 手写标签 JSON（重扫/抓取均不覆盖）
+        if "version" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN version TEXT DEFAULT ''")
+        if "version_manual" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN version_manual TEXT DEFAULT ''")  # 手写版本（重扫不覆盖）
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close
@@ -141,24 +145,26 @@ class GameDB:
                 "UPDATE games SET folder_name=?, codes=?, primary_code=?, title=?, "
                 "date=?, size_bytes=?, size_mb=?, engine=?, tags=?, "
                 "exe_candidates=?, game_root=?, status='active', updated_at=?, "
-                "dir_mtime=? WHERE id=?",
+                "dir_mtime=?, version=? WHERE id=?",
                 (entry.folder_name, json.dumps(merged_codes), primary,
                  entry.title, entry.date, entry.size_bytes, entry.size_mb,
                  entry.engine, new_tags,
                  json.dumps(entry.exe_candidates), entry.game_root,
-                 now, getattr(entry, "dir_mtime", 0.0), existing["id"]))
+                 now, getattr(entry, "dir_mtime", 0.0),
+                 getattr(entry, "version", ""), existing["id"]))
             self.conn.commit()
             return existing["id"]
         cur = self.conn.execute(
             "INSERT INTO games(path, folder_name, game_root, codes, primary_code, "
             "title, date, size_bytes, size_mb, engine, tags, exe_candidates, "
-            "status, created_at, updated_at, dir_mtime) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "status, created_at, updated_at, dir_mtime, version) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (entry.path, entry.folder_name, entry.game_root,
              json.dumps(entry.codes), entry.primary_code, entry.title,
              entry.date, entry.size_bytes, entry.size_mb, entry.engine,
              json.dumps(entry.genre_tags), json.dumps(entry.exe_candidates),
-             "active", now, now, getattr(entry, "dir_mtime", 0.0)))
+             "active", now, now, getattr(entry, "dir_mtime", 0.0),
+             getattr(entry, "version", "")))
         self.conn.commit()
         return cur.lastrowid
 
@@ -202,8 +208,9 @@ class GameDB:
 
     def set_edit_meta(self, game_id: int, circle_manual: str | None = None,
                       engine_manual: str | None = None,
-                      tags_manual: list[str] | None = None):
-        """手写社团/引擎/标签（TCY 2026-11-30 可编辑性）：None=不改，''=清除恢复自动值。"""
+                      tags_manual: list[str] | None = None,
+                      version_manual: str | None = None):
+        """手写社团/引擎/标签/版本（可编辑性）：None=不改，''=清除恢复自动值。"""
         fields = {}
         if circle_manual is not None:
             fields["circle_manual"] = circle_manual
@@ -211,6 +218,8 @@ class GameDB:
             fields["engine_manual"] = engine_manual
         if tags_manual is not None:
             fields["tags_manual"] = json.dumps(tags_manual, ensure_ascii=False)
+        if version_manual is not None:
+            fields["version_manual"] = version_manual
         if fields:
             self._set(game_id, **fields)
 
@@ -275,6 +284,9 @@ class GameDB:
             d["engine_scan"] = d.get("engine") or ""
             if d.get("engine_manual"):
                 d["engine"] = d["engine_manual"]
+            d["version_scan"] = d.get("version") or ""
+            if d.get("version_manual"):
+                d["version"] = d["version_manual"]
             d["tags_scan"] = list(d["tags"] or [])   # 此处 tags 已解析为 list
             if d.get("tags_manual"):
                 try:

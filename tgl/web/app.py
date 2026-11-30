@@ -120,6 +120,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         engines_sel = [e for e in request.args.getlist("engine") if e]
         circles_sel = [c for c in request.args.getlist("circle") if c]
         tags_sel = [t for t in request.args.getlist("tag") if t]
+        versions_sel = [v for v in request.args.getlist("version") if v]
         rating_min = request.args.get("rating", "", type=str).strip()
         dl_rating_min = request.args.get("dl_rating", "", type=str).strip()
         size_min = request.args.get("size_min", "", type=str).strip()
@@ -148,6 +149,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         engines_all = sorted(Counter(g["engine"] for g in all_games).items(),
                              key=lambda kv: -kv[1])
         circles_all = Counter(_circle_of(g) for g in all_games if _circle_of(g))
+        # 版本候选：数值感知排序（1.0 < 1.02 < 1.1 < 2.0，非字典序）
+        def _vkey(v):
+            try:
+                return tuple(int(x) for x in v.split("."))
+            except ValueError:
+                return (0,)
+        versions_all = sorted({g["version"] for g in all_games if g.get("version")},
+                              key=_vkey)
         tags_all = Counter(t for g in all_games for t in g["tags"])
         years_all = sorted({g["date"][:4] for g in all_games if g.get("date")})
         size_max_gb = int((max((g["size_bytes"] for g in all_games), default=0)
@@ -170,6 +179,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if tags_sel:
             sel = {t.lower() for t in tags_sel}
             games = [g for g in games if sel & {t.lower() for t in g["tags"]}]
+        if versions_sel:
+            games = [g for g in games if g.get("version") in versions_sel]
         if rating_min:
             try:
                 games = [g for g in games if g["rating"] >= int(rating_min)]
@@ -208,7 +219,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             or bool(year_to and years_all and year_to < years_all[-1])
         size_used = bool(size_min or size_max)
         active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
-                                             rating_min, year_used, size_used))
+                                             versions_sel, rating_min, year_used, size_used))
         # 搜索/筛选行为落全局日志（复盘用；纯浏览 GET 不记）
         if q or active_count:
             oplog.log("SEARCH", f"q={q or '无'} 引擎{engines_sel or '[]'} "
@@ -216,7 +227,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                       f"个人评分>={rating_min or 0} DLsite评分>={dl_rating_min or 0} "
                       f"年份[{year_from or ''}~{year_to or ''}] "
                       f"体积[{size_min or ''}~{size_max or ''}] → {len(games)} 结果")
+        versions_count = Counter(g["version"] for g in all_games if g.get("version"))
         return render_template("index.html", games=games, stats=db.stats(),
+                               versions_all=versions_all, versions_sel=versions_sel,
+                               versions_count=versions_count,
                                engines_all=engines_all, circles_all=circles_all.most_common(),
                                tags_all=tags_all.most_common(), years_all=years_all,
                                size_max_gb=size_max_gb, q=q, sort=sort,
@@ -633,8 +647,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
         circle = request.form.get("circle")
         engine = request.form.get("engine")
+        version = request.form.get("version")
         tags_raw = request.form.get("tags")
-        if circle is None and engine is None and tags_raw is None:
+        if circle is None and engine is None and version is None and tags_raw is None:
             return jsonify({"ok": False, "message": "没有要修改的字段"}), 400
         tags_manual = None
         if tags_raw is not None:
@@ -643,10 +658,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         db.set_edit_meta(game_id,
                          circle_manual=None if circle is None else " ".join(circle.split()),
                          engine_manual=None if engine is None else " ".join(engine.split()),
-                         tags_manual=tags_manual)
-        oplog.log("EDIT-META", f"#{game_id} 手写编辑社团/引擎/标签"
+                         tags_manual=tags_manual,
+                         version_manual=None if version is None else " ".join(version.split()))
+        oplog.log("EDIT-META", f"#{game_id} 手写编辑元数据"
                  + f"（社团={circle if circle is not None else '-'}，"
                    f"引擎={engine if engine is not None else '-'}，"
+                   f"版本={version if version is not None else '-'}，"
                    f"标签={tags_raw if tags_raw is not None else '-'}）")
         return jsonify({"ok": True, "message": "✓ 已保存（重扫/重抓不覆盖手写值）"})
 
