@@ -6,7 +6,7 @@ import os
 import sys
 import time
 
-from flask import Flask, Response, jsonify, redirect, render_template, request, url_for
+from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, url_for
 
 import tgl
 from tgl.core import covers
@@ -81,6 +81,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     db = GameDB(db_path)
     settings = Settings(settings_path)
     _scan_runner = ScanRunner(db, settings)
+    @app.context_processor
+    def _bg_ctx():
+        custom = settings.get("bg_custom") or ""
+        if custom and os.path.isfile(custom):
+            return {"bg_url": "/bg-image", "bg_ver": int(os.path.getmtime(custom))}
+        return {"bg_url": "/static/hero_bg.jpg", "bg_ver": 0}
+
     app.jinja_env.filters["timestampdate"] = (
         lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "—")
     from tgl.core.batch_fetch import BatchFetchRunner  # 批量抓取线程（懒初始化）
@@ -160,6 +167,15 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if origin.rstrip("/") not in allowed:
             return jsonify({"ok": False, "message": "来源被拒绝"}), 403
         return None
+
+    @app.route("/bg-image")
+    def bg_image():
+        """背景图：自定义（data 目录 bg.jpg）优先，默认 hero_bg。"""
+        custom = settings.get("bg_custom") or ""
+        if custom and os.path.isfile(custom):
+            return send_file(custom, mimetype="image/jpeg")
+        return send_file(os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                      "static", "hero_bg.jpg"), mimetype="image/jpeg")
 
     # ------------------------------------------------ 页面
     @app.route("/icon/<path:icon_name>")
@@ -411,9 +427,26 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 page_size = max(int(request.form.get("page_size", 0) or 0), 0)
             except ValueError:
                 page_size = 0
+            bg_file = request.files.get("bg_file")
+            bg_clear = request.form.get("bg_clear") == "1"
+            bg_custom_val = ""
+            if bg_file and bg_file.filename:
+                ext = os.path.splitext(bg_file.filename)[1].lower()
+                if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+                    return jsonify({"ok": False, "message": "背景图仅支持 jpg/png/webp"}), 400
+                blob = bg_file.read()
+                if len(blob) > 15 * 1024 * 1024:
+                    return jsonify({"ok": False, "message": "背景图超过 15MB 上限"}), 400
+                bg_path = data_file("bg" + ext)
+                with open(bg_path, "wb") as out:
+                    out.write(blob)
+                bg_custom_val = bg_path
+            if bg_clear == "1":
+                settings.update(bg_custom="")
             settings.update(
                 scan_roots=scan_roots,
                 page_size=page_size,
+                **({"bg_custom": bg_custom_val} if bg_custom_val else {}),
                 # 旧单值字段兼容：表单没有就不动（旧测试/脚本仍可用）
                 **({"scan_root": request.form.get("scan_root", "")}
                    if "scan_root" in request.form else {}),
@@ -424,10 +457,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                  if w.strip()],
             )
             return redirect(url_for("settings_page", saved=1))
+        bg_custom = settings.get("bg_custom") or ""
         roots_show = (settings.get("scan_roots")
                       or ([settings.get("scan_root")] if settings.get("scan_root") else []))
         return render_template("settings.html", s=settings.data,
                                roots_show=roots_show,
+                               bg_custom=bg_custom,
                                saved=request.args.get("saved"),
                                missing_n=db.count_missing(),
                                version=tgl.VERSION, author=tgl.AUTHOR,

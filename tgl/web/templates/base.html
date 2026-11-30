@@ -7,6 +7,13 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='0.9em' font-size='90'%3E%F0%9F%8E%AE%3C/text%3E%3C/svg%3E">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <style>
+    body::before {
+      content: ''; position: fixed; inset: 0; z-index: -1;
+      background: linear-gradient(rgba(26,26,46,0.72), rgba(26,26,46,0.72)),
+                  url('{{ bg_url }}?v={{ bg_ver }}') center / cover no-repeat;
+    }
+  </style>
   <script>
   /* 全局反馈助手（统一反馈专项 2026-11-30）：所有操作 → 即时反馈 + 操作日志 */
   window.tglToast = function (text, ok = true, hold) {

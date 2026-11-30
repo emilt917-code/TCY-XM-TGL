@@ -511,11 +511,7 @@ button.danger:hover { background: #b71c1c; color: #fff; }
 
 /* ── 看板背景图（MG 看板同款毛玻璃底，TCY 2026-12-01）── */
 body { background: #2a2a35; }
-body::before {
-  content: ''; position: fixed; inset: 0; z-index: -1;
-  background: linear-gradient(rgba(26,26,46,0.72), rgba(26,26,46,0.72)),
-              url('/static/dashboard_bg_small.jpg') center / cover no-repeat;
-}
+/* body::before 背景由 base.html 动态注入（自定义/默认切换 + 版本号防缓存） */
 
 
 /* 按钮色条体系（TCY 2026-12-01：灰=普通，蓝=写库主操作，绿=导出/产出，红=破坏类） */

@@ -5,7 +5,7 @@
 
 <div class="glass page-card">
   <h2 class="sec"><span class="ic" data-icon="ph:gear-six"></span> 基础设置</h2>
-  <form method="post" class="settings">
+  <form method="post" class="settings" enctype="multipart/form-data">
     <div class="field">
       <span class="field-title">扫描根目录（每行一个，支持多个）</span>
       <textarea name="scan_roots" rows="3" placeholder="D:\Games\Library&#10;G:\Games Program Files\yigou（正版库等特殊目录单独一行）">{{ roots_show | join('\n') }}</textarea>
@@ -20,6 +20,13 @@
       <span class="field-title">每页显示数量</span>
       <input type="number" name="page_size" value="{{ s.page_size or 0 }}" min="0" step="10" placeholder="0">
       <span class="hint">库存很大时可按页显示（如 60）；0 = 全部展示（默认）</span>
+    </div>
+    <div class="field">
+      <span class="field-title">背景图</span>
+      {% if s.bg_custom %}<span class="hint">当前使用自定义背景：{{ s.bg_custom }}</span>{% endif %}
+      <input type="file" name="bg_file" accept=".jpg,.jpeg,.png,.webp">
+      <span class="hint">替换看板背景（jpg/png/webp，≤15MB）；不选直接保存 = 保持现状；勾选下方「恢复默认背景」则清空自定义图。当前默认：TGL 内置暗色图</span>
+      <label class="fenable"><input type="checkbox" name="bg_clear" value="1">恢复默认背景</label>
     </div>
     <div class="field">
       <span class="field-title">DLsite cookie（通常无需填写）</span>
