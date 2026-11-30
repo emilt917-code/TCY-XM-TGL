@@ -128,7 +128,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         year_to = request.args.get("year_to", "", type=str).strip()
 
         def _circle_of(g) -> str:
-            """作者/社团：DLsite 元数据优先，退回目录名解析（parser 强化为假名/拉丁优先）。"""
+            """作者/社团：手写优先 > DLsite 元数据 > 目录名解析。"""
+            if g.get("circle_manual"):
+                return g["circle_manual"]
             try:
                 meta = json.loads(g.get("dlsite_meta") or "{}")
                 if meta.get("circle"):
@@ -245,10 +247,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except ValueError:
             circle, circle_src = "", ""
             dl_rating = dl_rating_count = None
-        circle_src = "DLsite" if circle else ""
-        if not circle:
-            circle = parser_mod.extract_circle(g["folder_name"])
-            circle_src = "目录名" if circle else ""
+        if g.get("circle_manual"):
+            circle, circle_src = g["circle_manual"], "手写"
+        else:
+            circle_src = "DLsite" if circle else ""
+            if not circle:
+                circle = parser_mod.extract_circle(g["folder_name"])
+                circle_src = "目录名" if circle else ""
         return render_template("game.html", root_cands=root_cands,
                               circle=circle, circle_src=circle_src,
                               dl_rating=dl_rating, dl_rating_count=dl_rating_count, g=g, images=imgs,
@@ -579,8 +584,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             err = getattr(fetcher, "last_error", "") or "未知"
             return jsonify({"ok": False,
                             "message": f"抓取失败（{err}）。留空可稍后重试；频繁 404/重定向多为出口节点被限，换节点再试"})
-        result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
-        db.set_tags(game_id, result["tags_new"])          # B5: 标签落库
+        # A 可编辑性：手写标签层存在时合并进手写层（否则合并进扫描层）
+        if g.get("tags_manual"):
+            result = dlsite_mod.merge_meta(json.loads(g["tags_manual"]), merged)
+            db._set(game_id, tags_manual=json.dumps(result["tags_new"], ensure_ascii=False))
+        else:
+            result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
+            db.set_tags(game_id, result["tags_new"])          # B5: 标签落库
         db.set_dlsite_meta(game_id, merged)
         oplog.log("DLSITE-FETCH-SAVE", "元数据汇总至 dlsite_cache.json（统一文件，不再写游戏目录）")
         oplog.log("DLSITE-FETCH", f"抓取成功 [{codes[0]}] 新标签: {result['tags_added'] or '无'}")
@@ -611,6 +621,34 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         db.set_dlsite_code(game_id, code)
         oplog.log("SET-CODE", f"#{game_id} 补录番号 {code}")
         return jsonify({"ok": True, "message": f"番号 {code} 已补录，开始抓取…"})
+
+    @app.route("/api/edit_meta/<int:game_id>", methods=["POST"])
+    def api_edit_meta(game_id: int):
+        """手写社团/引擎/标签（可编辑三件套）。传空串=清除手写恢复自动值。
+
+        tags 传逗号分隔；只有出现的字段会被更新。
+        """
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        circle = request.form.get("circle")
+        engine = request.form.get("engine")
+        tags_raw = request.form.get("tags")
+        if circle is None and engine is None and tags_raw is None:
+            return jsonify({"ok": False, "message": "没有要修改的字段"}), 400
+        tags_manual = None
+        if tags_raw is not None:
+            tags_manual = [t.strip() for t in tags_raw.replace("，", ",").split(",")
+                           if t.strip()]
+        db.set_edit_meta(game_id,
+                         circle_manual=None if circle is None else " ".join(circle.split()),
+                         engine_manual=None if engine is None else " ".join(engine.split()),
+                         tags_manual=tags_manual)
+        oplog.log("EDIT-META", f"#{game_id} 手写编辑社团/引擎/标签"
+                 + f"（社团={circle if circle is not None else '-'}，"
+                   f"引擎={engine if engine is not None else '-'}，"
+                   f"标签={tags_raw if tags_raw is not None else '-'}）")
+        return jsonify({"ok": True, "message": "✓ 已保存（重扫/重抓不覆盖手写值）"})
 
     @app.route("/api/set_date/<int:game_id>", methods=["POST"])
     def api_set_date(game_id: int):

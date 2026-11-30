@@ -81,6 +81,12 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN dir_mtime REAL DEFAULT 0")   # 增量扫描基准
         if "date_manual" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN date_manual TEXT DEFAULT ''")  # 手写下载日期（重扫不覆盖）
+        if "circle_manual" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN circle_manual TEXT DEFAULT ''")  # 手写社团
+        if "engine_manual" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN engine_manual TEXT DEFAULT ''")  # 手写引擎
+        if "tags_manual" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN tags_manual TEXT DEFAULT ''")  # 手写标签 JSON（重扫/抓取均不覆盖）
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close
@@ -194,6 +200,20 @@ class GameDB:
     def set_title_manual(self, game_id: int, title: str):
         self._set(game_id, title_manual=title)
 
+    def set_edit_meta(self, game_id: int, circle_manual: str | None = None,
+                      engine_manual: str | None = None,
+                      tags_manual: list[str] | None = None):
+        """手写社团/引擎/标签（TCY 2026-11-30 可编辑性）：None=不改，''=清除恢复自动值。"""
+        fields = {}
+        if circle_manual is not None:
+            fields["circle_manual"] = circle_manual
+        if engine_manual is not None:
+            fields["engine_manual"] = engine_manual
+        if tags_manual is not None:
+            fields["tags_manual"] = json.dumps(tags_manual, ensure_ascii=False)
+        if fields:
+            self._set(game_id, **fields)
+
     def set_date_manual(self, game_id: int, date: str):
         """手写下载日期（TCY 2026-11-30：目录名缺失时唯一可靠来源，重扫不覆盖）。"""
         self._set(game_id, date_manual=date)
@@ -251,6 +271,16 @@ class GameDB:
             d["date_scan"] = d.get("date") or ""
             if d.get("date_manual"):
                 d["date"] = d["date_manual"]
+            # 引擎/标签手写覆盖（同款机制）；tags_manual 时 tags 即手写值（抓取合并也写入手写层）
+            d["engine_scan"] = d.get("engine") or ""
+            if d.get("engine_manual"):
+                d["engine"] = d["engine_manual"]
+            d["tags_scan"] = list(d["tags"] or [])   # 此处 tags 已解析为 list
+            if d.get("tags_manual"):
+                try:
+                    d["tags"] = json.loads(d["tags_manual"])
+                except ValueError:
+                    d["tags"] = d["tags_scan"]
             out.append(d)
         return out
 

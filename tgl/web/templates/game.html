@@ -25,7 +25,12 @@
       {% if g.dlsite_meta and dl_rating %}
       <tr><th>DLsite 评分</th><td>★{{ dl_rating }}{% if dl_rating_count %} <span class="src-badge">{{ dl_rating_count }} 人评价</span>{% endif %}</td></tr>
       {% endif %}
-      {% if circle %}<tr><th>作者/社团</th><td>{{ circle }} <span class="src-badge">{{ circle_src }}</span></td></tr>{% endif %}
+      <tr><th>作者/社团</th>
+        <td><span class="coderow">
+          <input type="text" id="circle-input" class="fnum" style="width:180px;" value="{{ g.circle_manual or circle }}" placeholder="社团名">
+          <button id="btn-set-circle" class="mini">保存社团</button>
+        </span>
+        {% if g.circle_manual %}<span class="hint">（手写）</span>{% elif circle %}<span class="src-badge">{{ circle_src }}</span>{% endif %}</td></tr>
       <tr><th>番号</th><td>
         {% if g.codes.dlsite %}
         {{ g.codes.dlsite | join(', ') }} <a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="在 DLsite 打开该作品页">🔗 点我跳转</a>
@@ -50,7 +55,12 @@
           </span>
           {% if g.date_manual %}<span class="hint">（手写）</span>{% endif %}
         </td></tr>
-      <tr><th>引擎</th><td>{{ g.engine }}</td></tr>
+      <tr><th>引擎</th>
+        <td><span class="coderow">
+          <input type="text" id="engine-input" class="fnum" style="width:140px;" value="{{ g.engine_manual or g.engine }}" placeholder="引擎">
+          <button id="btn-set-engine" class="mini">保存引擎</button>
+        </span>
+        {% if g.engine_manual %}<span class="hint">（手写）</span>{% endif %}</td></tr>
       <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
       <tr><th>目录</th><td class="mono">{{ g.path }} <button id="btn-open-dir" class="mini">📂 打开目录</button></td></tr>
       <tr><th>启动候选</th><td class="mono">{{ g.exe_candidates | join(', ') or '—' }}</td></tr>
@@ -67,6 +77,11 @@
       {% endif %}
     </table>
     <div class="tags">{% for t in g.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>
+    <div class="coderow" style="margin-top:6px;">
+      <input type="text" id="tags-input" class="fnum" style="width:280px;" value="{{ g.tags | join(', ') }}" placeholder="标签，逗号分隔" title="手写标签（逗号分隔）；清空保存=恢复自动标签">
+      <button id="btn-set-tags" class="mini">保存标签</button>
+      {% if g.tags_manual %}<span class="hint">（手写）</span>{% endif %}
+    </div>
 
     <h3>⭐ 个人评分</h3>
     <div class="stars" id="stars">
@@ -264,6 +279,26 @@ document.getElementById('btn-launch').onclick = () => tglBusy(
     j.ok ? '🚀 ' + j.message : '❌ ' + j.message;
   if (!j.ok) tglToast('❌ ' + j.message, false);
 });
+// 手写社团/引擎/标签（可编辑三件套）
+function editMetaField(field, value, btn) {
+  const fd = new FormData();
+  fd.append(field, value);
+  return fetch(`/api/edit_meta/${gid}`, {method: 'POST', body: fd})
+    .then(r => r.json()).then(j => {
+      tglToast(j.ok ? '✓ ' + j.message : '✗ ' + (j.message || '保存失败'), j.ok);
+      if (j.ok) setTimeout(() => location.reload(), 1200);
+      return j;
+    });
+}
+document.getElementById('btn-set-circle').onclick = () => tglBusy(
+  document.getElementById('btn-set-circle'),
+  () => editMetaField('circle', document.getElementById('circle-input').value.trim()));
+document.getElementById('btn-set-engine').onclick = () => tglBusy(
+  document.getElementById('btn-set-engine'),
+  () => editMetaField('engine', document.getElementById('engine-input').value.trim()));
+document.getElementById('btn-set-tags').onclick = () => tglBusy(
+  document.getElementById('btn-set-tags'),
+  () => editMetaField('tags', document.getElementById('tags-input').value.trim()));
 // 手写下载日期
 const dateInput = document.getElementById('date-input');
 if (dateInput) document.getElementById('btn-set-date').onclick = () => tglBusy(
