@@ -837,3 +837,34 @@ def test_fetch_auto_downloads_official_cover(tmp_path, monkeypatch):
     c.post(f"/api/fetch/{gid}", data={"force": "1"})
     assert db.get_game(gid)["cover_path"] == up_path, "用户上传封面不得被官方图覆盖"
     assert not saved, "covers/ 内既定封面不再触发下载"
+
+
+def test_detail_page_anchor_elements(tmp_path):
+    """详情页元素锚点锁（2026-11-30 大标题丢失事故）：用户可见元素不得静默消失。
+
+    背景：重写模板时盘点清单只列了交互控件（button/select/input），漏掉展示类
+    元素（h1 大标题），导致标题静默消失很久没人发现。本测试锁定全部关键可见元素。
+    """
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    html = app.test_client().get(f"/game/{gid}").data.decode()
+    # 展示类锚点（曾静默消失的 h1 大标题在首位，内容为解析标题非空）
+    import re as _re
+    m = _re.search(r'<h1 class="detail-title">([^<]+)</h1>', html)
+    assert m and m.group(1).strip(), "详情页大标题不得缺失且非空"
+    # 分区标题锚点
+    for sec in ("⭐ 个人评分", "📋 元数据", "▶ 启动", "🌐 DLsite", "📝 备注"):
+        assert sec in html, f"分区缺失: {sec}"
+    # 关键交互锚点
+    for eid in ("btn-launch", "btn-delete", "btn-fetch", "btn-diagnose",
+                "btn-upload-cover", "save-notes", "exe-select", "launch-mode"):
+        assert f'id="{eid}"' in html, f"交互组件缺失: {eid}"
+    # 行为锚点（调用链不断）
+    for api in ("/api/rating/", "/api/launch/", "/api/edit_meta/", "/api/set_date/"):
+        assert api in html, f"API 调用缺失: {api}"
