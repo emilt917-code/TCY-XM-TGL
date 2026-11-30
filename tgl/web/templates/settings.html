@@ -4,7 +4,7 @@
 <h1>设置</h1>
 
 <div class="glass page-card">
-  <h2 class="sec">⚙️ 基础设置</h2>
+  <h2 class="sec"><span class="ic" data-icon="ph:gear-six"></span> 基础设置</h2>
   <form method="post" class="settings">
     <div class="field">
       <span class="field-title">扫描根目录（每行一个，支持多个）</span>
@@ -40,44 +40,44 @@
 </div>
 
 <div class="glass page-card">
-  <h2 class="sec">🛠 库操作</h2>
+  <h2 class="sec"><span class="ic" data-icon="ph:wrench"></span> 库操作</h2>
 
   <div class="opsgroup">
-    <div class="opsgroup-title">🌐 批量抓取 DLsite 元数据</div>
+    <div class="opsgroup-title"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 批量抓取 DLsite 元数据</div>
     <div class="opsrow">
       <label class="fenable" title="勾选后忽略缓存并覆盖已有元数据（新版格式全量刷新，含 DLsite 评分）">
         <input type="checkbox" id="batch-force">强制重抓
       </label>
-      <button id="btn-clear-cache" title="清空 DLsite 缓存/元数据/游戏目录内 [DLFetch] 工具产物（配合批量全量重抓）">🧹 清空抓取缓存</button>
-      <button id="btn-batch" title="批量抓取所有未抓取游戏的 DLsite 元数据（限速 3 秒/请求 + 抖动）">▶ 开始批量抓取</button>
-      <button id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled>⏹ 停止</button>
+      <button id="btn-clear-cache" title="清空 DLsite 缓存/元数据/游戏目录内 [DLFetch] 工具产物（配合批量全量重抓）"><span class="ic" data-icon="ph:broom"></span> 清空抓取缓存</button>
+      <button id="btn-batch" title="批量抓取所有未抓取游戏的 DLsite 元数据（限速 3 秒/请求 + 抖动）"><span class="ic" data-icon="ph:play-fill"></span> 开始批量抓取</button>
+      <button id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
       <span id="ops-status" class="mono">空闲</span>
     </div>
     <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
-    <p class="hint warn-hint">⚠️ 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。</p>
+    <p class="hint warn-hint"><span class="ic" data-icon="ph:warning"></span> 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。</p>
     <pre id="ops-logs" class="diag" style="max-height:260px">（暂无日志）</pre>
   </div>
 
   <div class="opsgroup">
-    <div class="opsgroup-title">📌 操作结果（保留显示，不随轮询刷新）</div>
+    <div class="opsgroup-title"><span class="ic" data-icon="ph:push-pin"></span> 操作结果（保留显示，不随轮询刷新）</div>
     <div id="action-msg" class="mono">—</div>
   </div>
 
   <div class="opsgroup">
-    <div class="opsgroup-title">📤 / 📥 个人数据迁移（评分 / 备注 / 标签 / 标题 / 启动配置 / 元数据 / 全局设置）</div>
+    <div class="opsgroup-title"><span class="ic" data-icon="ph:upload-simple"></span> / <span class="ic" data-icon="ph:download-simple"></span> 个人数据迁移（评分 / 备注 / 标签 / 标题 / 启动配置 / 元数据 / 全局设置）</div>
     <div class="opsrow">
       <span class="opsgroup-label">缺失记录：</span>
-      <button id="btn-cleanup-missing" title="批量删除全部『目录已删除』的库内记录（磁盘文件不动，孤立封面一并清理）">🧹 清理缺失记录（{{ missing_n }}）</button>
+      <button id="btn-cleanup-missing" title="批量删除全部『目录已删除』的库内记录（磁盘文件不动，孤立封面一并清理）"><span class="ic" data-icon="ph:broom"></span> 清理缺失记录（{{ missing_n }}）</button>
     </div>
     <div class="opsrow">
       <span class="opsgroup-label">评分 CSV：</span>
-      <button id="btn-export" title="导出全部评分 CSV 到工具目录（TGL.exe 旁）">📤 导出</button>
-      <button id="btn-import" title="按番号匹配回填评分（读取工具目录的导出文件，用于迁移/恢复）">📥 导入</button>
+      <button id="btn-export" title="导出全部评分 CSV 到工具目录（TGL.exe 旁）"><span class="ic" data-icon="ph:upload-simple"></span> 导出</button>
+      <button id="btn-import" title="按番号匹配回填评分（读取工具目录的导出文件，用于迁移/恢复）"><span class="ic" data-icon="ph:download-simple"></span> 导入</button>
     </div>
     <div class="opsrow">
       <span class="opsgroup-label">全量 JSON：</span>
-      <button id="btn-full-export" title="导出全部个人数据 JSON 到工具目录，用于整库迁移；凭据默认不含">🗃 全量导出</button>
-      <button id="btn-full-import" title="按路径匹配回填全部个人数据（读取工具目录的全量导出文件）">🗃 全量导入</button>
+      <button id="btn-full-export" title="导出全部个人数据 JSON 到工具目录，用于整库迁移；凭据默认不含"><span class="ic" data-icon="ph:archive"></span> 全量导出</button>
+      <button id="btn-full-import" title="按路径匹配回填全部个人数据（读取工具目录的全量导出文件）"><span class="ic" data-icon="ph:archive"></span> 全量导入</button>
       <label class="fenable" title="勾选后导出文件才包含 DLsite cookie 等敏感凭据（默认不含）">
         <input type="checkbox" id="include-cred">含凭据
       </label>
@@ -91,7 +91,7 @@ let opsTimer = null;
 function setOps(text) { document.getElementById('ops-status').textContent = text; }
 function setAction(text) {
   document.getElementById('action-msg').textContent = text;
-  if (text && text !== '—' && window.tglToast) tglToast(text, !text.includes('❌'), 10000);
+  if (text && text !== '—' && window.tglToast) tglToast(text, !text.includes('<span class="ic" data-icon="ph:x"></span>'), 10000);
 }
 function renderLogs(logs) {
   const box = document.getElementById('ops-logs');
@@ -113,13 +113,13 @@ document.getElementById('btn-batch')?.addEventListener('click', async () => {
   const force = document.getElementById('batch-force')?.checked ? 'force=1' : '';
   const j = await (await fetch('/api/batch_fetch/start', {method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: force})).json();
-  setOps(j.ok ? '已启动…' : '❌ ' + (j.message || ''));
+  setOps(j.ok ? '已启动…' : '<span class="ic" data-icon="ph:x"></span> ' + (j.message || ''));
   pollOps();
 });
 document.getElementById('btn-clear-cache')?.addEventListener('click', async () => {
   if (!confirm('将清空 DLsite 缓存/元数据，并删除游戏目录内 [DLFetch] 工具产物（封面图文件），继续？')) return;
   const j = await (await fetch('/api/clear_fetch_cache', {method: 'POST'})).json();
-  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  setAction((j.ok ? '✓ ' : '<span class="ic" data-icon="ph:x"></span> ') + (j.message || ''));
 });
 document.getElementById('btn-batch-stop')?.addEventListener('click', async () => {
   await fetch('/api/batch_fetch/stop', {method: 'POST'});
@@ -127,30 +127,30 @@ document.getElementById('btn-batch-stop')?.addEventListener('click', async () =>
 });
 document.getElementById('btn-export')?.addEventListener('click', async () => {
   const j = await (await fetch('/api/export_ratings', {method: 'POST'})).json();
-  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  setAction((j.ok ? '✓ ' : '<span class="ic" data-icon="ph:x"></span> ') + (j.message || ''));
   pollOps();
 });
 document.getElementById('btn-import')?.addEventListener('click', async () => {
   const j = await (await fetch('/api/import_ratings', {method: 'POST'})).json();
-  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  setAction((j.ok ? '✓ ' : '<span class="ic" data-icon="ph:x"></span> ') + (j.message || ''));
 });
 document.getElementById('btn-full-export')?.addEventListener('click', async () => {
   const cred = document.getElementById('include-cred')?.checked ? 'include_credentials=1' : '';
   const j = await (await fetch('/api/export_full', {method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: cred})).json();
-  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || '') +
+  setAction((j.ok ? '✓ ' : '<span class="ic" data-icon="ph:x"></span> ') + (j.message || '') +
          (cred ? '（已含凭据，导出文件请勿外传）' : '（不含凭据）'));
 });
 document.getElementById('btn-cleanup-missing')?.addEventListener('click', async () => {
   if (!confirm('将批量删除全部「目录已删除」的库内记录（磁盘文件不动），继续？')) return;
   const j = await (await fetch('/api/cleanup_missing', {method: 'POST'})).json();
-  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  setAction((j.ok ? '✓ ' : '<span class="ic" data-icon="ph:x"></span> ') + (j.message || ''));
   if (j.ok) setTimeout(() => location.reload(), 1500);
 });
 document.getElementById('btn-full-import')?.addEventListener('click', async () => {
   if (!confirm('将按路径匹配回填个人数据（评分/备注/标签等），继续？')) return;
   const j = await (await fetch('/api/import_full', {method: 'POST'})).json();
-  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  setAction((j.ok ? '✓ ' : '<span class="ic" data-icon="ph:x"></span> ') + (j.message || ''));
 });
 opsTimer = setInterval(pollOps, 1500);
 pollOps();

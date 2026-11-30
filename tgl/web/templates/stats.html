@@ -2,7 +2,7 @@
 {% block title %}统计{% endblock %}
 {% block content %}
 <div class="glass page-card">
-  <h2 class="sec">📊 库总览</h2>
+  <h2 class="sec"><span class="ic" data-icon="ph:chart-bar"></span> 库总览</h2>
   <div class="stat-grid">
     <div class="stat-item"><div class="stat-num">{{ stats.total }}</div><div class="stat-label">游戏总数</div></div>
     <div class="stat-item"><div class="stat-num">{{ (stats.total_bytes / 1073741824) | round(1) }}</div><div class="stat-label">总体积 GB</div></div>
@@ -13,16 +13,16 @@
   </div>
 </div>
 
-{%- set eng_icon = {'RPGMaker MZ': '🎲', 'RPGMaker MV': '🎲', 'RPGMaker MV/MZ': '🎲', 'RPGMaker VX Ace': '🎲', 'RPGMaker VX/XP': '🎲', 'RPGMaker 2000/2003': '🎲', 'RPGMaker': '🎲', 'Unity': '🎯', 'Wolf RPG': '🐺', 'KiriKiri': '📦', 'Godot': '🤖', 'Unreal': '🏗️', 'SRPG Studio': '⚔️', '网页/HTML': '🌐'} %}
+{%- set eng_icon = {'RPGMaker MZ': '🎲', 'RPGMaker MV': '🎲', 'RPGMaker MV/MZ': '🎲', 'RPGMaker VX Ace': '🎲', 'RPGMaker VX/XP': '🎲', 'RPGMaker 2000/2003': '🎲', 'RPGMaker': '🎲', 'Unity': '<span class="ic" data-icon="ph:crosshair"></span>', 'Wolf RPG': '🐺', 'KiriKiri': '📦', 'Godot': '🤖', 'Unreal': '🏗️', 'SRPG Studio': '⚔️', '网页/HTML': '<span class="ic" data-icon="ph:globe-hemisphere-west"></span>'} %}
 <div class="glass page-card">
   <h2 class="sec">📈 分布明细</h2>
 
   <details class="statsec" open>
-    <summary>🧩 引擎分布 <span class="sum-badge">{{ stats.engines | length }} 种 · 最多 {{ top_engines[0][0] if top_engines else '—' }} {{ top_engines[0][1] if top_engines else 0 }} 款</span></summary>
+    <summary><span class="ic" data-icon="ph:puzzle-piece"></span> 引擎分布 <span class="sum-badge">{{ stats.engines | length }} 种 · 最多 {{ top_engines[0][0] if top_engines else '—' }} {{ top_engines[0][1] if top_engines else 0 }} 款</span></summary>
     <div class="statsec-body">
       <div class="barlist">
         {% for eng, n in top_engines %}
-        <div class="barrow"><span class="barlabel">{{ eng_icon.get(eng, '🎮') }} {{ eng }}</span>
+        <div class="barrow"><span class="barlabel">{{ eng_icon.get(eng, '<span class="ic" data-icon="ph:game-controller"></span>') }} {{ eng }}</span>
           <div class="bartrack"><div class="barfill" style="width: {{ (n / (top_engines[0][1] or 1) * 100) | round(1) }}%"></div></div>
           <span class="barnum">{{ n }}</span></div>
         {% endfor %}
@@ -32,7 +32,7 @@
   </details>
 
   <details class="statsec">
-    <summary>🏷️ 类型标签 TOP10 <span class="sum-badge">共 {{ tag_count }} 种标签 · 最高频 {{ top_tags[0][0] if top_tags else '—' }} {{ top_tags[0][1] if top_tags else 0 }} 次</span></summary>
+    <summary><span class="ic" data-icon="ph:tag"></span> 类型标签 TOP10 <span class="sum-badge">共 {{ tag_count }} 种标签 · 最高频 {{ top_tags[0][0] if top_tags else '—' }} {{ top_tags[0][1] if top_tags else 0 }} 次</span></summary>
     <div class="statsec-body">
       <canvas id="tagChart" width="360" height="240"></canvas>
       <div class="barlist">
@@ -46,7 +46,7 @@
   </details>
 
   <details class="statsec">
-    <summary>⭐ 个人评分分布 <span class="sum-badge">已评 {{ stats.rated }} / {{ stats.total }}</span></summary>
+    <summary><span class="ic" data-icon="ph:star-fill"></span> 个人评分分布 <span class="sum-badge">已评 {{ stats.rated }} / {{ stats.total }}</span></summary>
     <div class="statsec-body">
       <div class="barlist">
         {% for star in [5, 4, 3, 2, 1] %}
@@ -65,7 +65,7 @@
   </details>
 
   <details class="statsec">
-    <summary>📅 年度入库趋势 <span class="sum-badge">{{ years | length }} 个年份 · 跨度 {{ years[0][0] if years else '—' }} ~ {{ years[-1][0] if years else '—' }}</span></summary>
+    <summary><span class="ic" data-icon="ph:calendar-blank"></span> 年度入库趋势 <span class="sum-badge">{{ years | length }} 个年份 · 跨度 {{ years[0][0] if years else '—' }} ~ {{ years[-1][0] if years else '—' }}</span></summary>
     <div class="statsec-body">
       <div class="barlist">
         {% for y, n in years %}

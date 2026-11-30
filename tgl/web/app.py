@@ -48,17 +48,17 @@ def _ver_key(v):
 PLAY_POLL_INTERVAL = 10   # 游戏进程时长轮询间隔（秒）
 
 _SORT_FIELDS = {
-    "date": ("📅 日期", lambda g: g.get("date") or "", "desc"),
-    "last_played": ("🕹️ 最近运行", lambda g: g.get("last_played") or 0, "desc"),
-    "play_count": ("🔁 运行次数", lambda g: g.get("play_count") or 0, "desc"),
-    "rating": ("⭐ 个人评分", lambda g: g.get("rating") or 0, "desc"),
-    "dl_rating": ("🌐 DLsite评分", lambda g: float((json.loads(
+    "date": ("日期", "calendar-blank", lambda g: g.get("date") or "", "desc"),
+    "last_played": ("最近运行", "joystick", lambda g: g.get("last_played") or 0, "desc"),
+    "play_count": ("运行次数", "arrows-clockwise", lambda g: g.get("play_count") or 0, "desc"),
+    "rating": ("个人评分", "star-fill", lambda g: g.get("rating") or 0, "desc"),
+    "dl_rating": ("DLsite 评分", "globe-hemisphere-west", lambda g: float((json.loads(
         g.get("dlsite_meta") or "{}").get("dl_rating") or 0)), "desc"),
-    "circle": ("🏢 社团", lambda g: _circle_of(g).lower(), "asc"),
-    "folder_name": ("📁 名称", lambda g: (g.get("folder_name") or "").lower(), "asc"),
-    "version": ("🎮 版本", lambda g: _ver_key(g.get("version_manual")
+    "circle": ("社团", "buildings", lambda g: _circle_of(g).lower(), "asc"),
+    "folder_name": ("名称", "file", lambda g: (g.get("folder_name") or "").lower(), "asc"),
+    "version": ("版本", "game-controller", lambda g: _ver_key(g.get("version_manual")
                                               or g.get("version") or "0"), "desc"),
-    "size_bytes": ("💾 体积", lambda g: g.get("size_bytes") or 0, "desc"),
+    "size_bytes": ("体积", "hard-drives", lambda g: g.get("size_bytes") or 0, "desc"),
 }
 
 # 全量导出/导入的个人数据字段（#7 原则：单一来源字典，新增字段只改这里）
@@ -162,6 +162,40 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return None
 
     # ------------------------------------------------ 页面
+    @app.route("/icon/<path:icon_name>")
+    def serve_icon(icon_name):
+        """Iconify SVG 图标（MG 看板同款体系，TCY 2026-12-01 禁 emoji 规矩）。
+
+        /icon/ph:play-fill → static/icons/ph.json 取 body 拼 1em svg，
+        currentColor 继承文字色；内存缓存图标集。
+        """
+        parts = icon_name.split(":", 1)
+        if len(parts) != 2:
+            return Response("", status=404)
+        prefix, name = parts
+        json_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                 "static", "icons", f"{prefix}.json")
+        if not os.path.isfile(json_path):
+            return Response("", status=404)
+        from flask import Response
+        if not hasattr(app, "_iconify_cache"):
+            app._iconify_cache = {}
+        cache = app._iconify_cache
+        if prefix not in cache:
+            with open(json_path, encoding="utf-8") as fh:
+                cache[prefix] = json.load(fh)
+        data = cache[prefix]
+        icon = (data.get("icons", {}).get(name)
+                or data.get("aliases", {}).get(name))
+        if not icon:
+            return Response("", status=404)
+        width = data.get("width", 24)
+        height = data.get("height", 24)
+        svg = (f'<svg xmlns="http://www.w3.org/2000/svg" '
+               f'viewBox="0 0 {width} {height}" width="1em" height="1em">'
+               f'{icon.get("body", "")}</svg>')
+        return Response(svg, mimetype="image/svg+xml")
+
     @app.route("/")
     def index():
         """封面墙：搜索 + 多组并行筛选（引擎/作者/标签/评分/体积/年份）。"""
@@ -169,7 +203,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
         q = request.args.get("q", "").strip()
         sort_field = request.args.get("sort", "date")
-        sort_dir = request.args.get("dir", _SORT_FIELDS.get(sort_field, ("", None, "desc"))[2])
+        sort_dir = request.args.get("dir", _SORT_FIELDS.get(sort_field, ("", "", None, "desc"))[3])
         if sort_field not in _SORT_FIELDS:
             sort_field, sort_dir = "date", "desc"
         page = max(request.args.get("page", 1, type=int) or 1, 1)
@@ -264,7 +298,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                              versions_sel, rating_min, year_used, size_used))
 
         # ── 排序（#2：字段字典 + 点击切向）──
-        label, key_fn, _defdir = _SORT_FIELDS[sort_field]
+        _lbl, _ic, key_fn, _defdir = _SORT_FIELDS[sort_field]
         try:
             games = sorted(games, key=key_fn, reverse=(sort_dir == "desc"))
         except TypeError:
@@ -299,10 +333,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 params["dir"] = [_SORT_FIELDS[field][2]]
             return "/?" + _urlencode(params, doseq=True)
         sort_chips = []
-        for f, (lbl, _kf, dd) in _SORT_FIELDS.items():
+        for f, (lbl, icn, _kf, dd) in _SORT_FIELDS.items():
             active = (f == sort_field)
             arrow = ("▲" if sort_dir == "asc" else "▼") if active else ""
-            sort_chips.append({"field": f, "label": lbl, "active": active,
+            sort_chips.append({"field": f, "label": lbl, "icon": icn, "active": active,
                                "arrow": arrow, "href": _chip_href(f)})
 
         return render_template("index.html", games=games, stats=db.stats(),

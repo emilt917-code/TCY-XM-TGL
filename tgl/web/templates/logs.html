@@ -4,7 +4,7 @@
 <div class="glass page-card">
   <h2 class="sec">📜 操作日志</h2>
   <p class="muted">
-    <a class="logswitch {{ 'cur' if src == 'ops' else '' }}" href="{{ url_for('logs_page') }}?src=ops">🌐 全局日志（tgl-ops.log）</a>
+    <a class="logswitch {{ 'cur' if src == 'ops' else '' }}" href="{{ url_for('logs_page') }}?src=ops"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 全局日志（tgl-ops.log）</a>
     ·
     <a class="logswitch {{ 'cur' if src == 'batch' else '' }}" href="{{ url_for('logs_page') }}?src=batch">🗂 批量抓取日志（tgl-batch.log）</a>
     — 绿色=成功，粉红=失败，蓝色=扫描/诊断，紫色=抓取/封面，灰色=其他

@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}TGL{% endblock %} — TCY's Game Library</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='0.9em' font-size='90'%3E%F0%9F%8E%AE%3C/text%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   <script>
   /* 全局反馈助手（统一反馈专项 2026-11-30）：所有操作 → 即时反馈 + 操作日志 */
@@ -31,7 +32,7 @@
 <body>
   <header class="nav">
     <div class="nav-header">
-      <a class="brand" href="{{ url_for('index') }}" title="TGL 首页">🎮 TGL <span class="brand-full">TCY's Game Library</span> <span class="version">v{{ version }}</span></a>
+      <a class="brand" href="{{ url_for('index') }}" title="TGL 首页"><span class="ic" data-icon="ph:game-controller"></span> TGL <span class="brand-full">TCY's Game Library</span> <span class="version">v{{ version }}</span></a>
     </div>
     <nav class="nav-links">
       <a href="{{ url_for('index') }}" title="所有游戏的封面墙首页">封面墙</a>
@@ -40,13 +41,43 @@
       <a href="{{ url_for('version_page') }}" title="工具简介与版本更新记录">版本</a>
       <a href="{{ url_for('settings_page') }}" title="扫描根目录/MTool/白名单设置">设置</a>
       <span class="ver">{{ author }}</span>
-      <button class="quit" onclick="tglToast('⏻ 服务关闭中，页面即将刷新…',true,3000);fetch('/api/shutdown',{method:'POST'}).finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务">⏻</button>
+      <button class="quit" onclick="tglToast('<span class="ic" data-icon="ph:power"></span> 服务关闭中，页面即将刷新…',true,3000);fetch('/api/shutdown',{method:'POST'}).finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务"><span class="ic" data-icon="ph:power"></span></button>
     </nav>
   </header>
   {% if scanning %}<div class="notice">⏳ 扫描进行中（见下方进度）</div>{% endif %}
   <main class="container">
     {% block content %}{% endblock %}
   </main>
+  <script>
+  /* ── Iconify SVG 图标懒加载（MG 看板同款，TCY 2026-12-01 禁 emoji 规矩）── */
+  var _icCache = {};
+  function loadIcon(el) {
+    var name = el.getAttribute('data-icon');
+    if (!name || el.classList.contains('ic-loaded')) return;
+    if (_icCache[name]) { el.innerHTML = _icCache[name]; el.classList.add('ic-loaded'); return; }
+    fetch('/icon/' + name).then(function(r){ return r.text(); }).then(function(svg){
+      if (svg && svg.startsWith('<svg')) {
+        _icCache[name] = svg;
+        el.innerHTML = svg;
+        el.classList.add('ic-loaded');
+      }
+    }).catch(function(){});
+  }
+  function loadAllIcons() {
+    document.querySelectorAll('.ic[data-icon]').forEach(loadIcon);
+  }
+  loadAllIcons();
+  var _icObserver = new MutationObserver(function(mutations){
+    mutations.forEach(function(m){
+      m.addedNodes.forEach(function(node){
+        if (node.nodeType !== 1) return;
+        if (node.classList && node.classList.contains('ic') && node.hasAttribute('data-icon')) loadIcon(node);
+        if (node.querySelectorAll) node.querySelectorAll('.ic[data-icon]').forEach(loadIcon);
+      });
+    });
+  });
+  _icObserver.observe(document.body, {childList: true, subtree: true});
+  </script>
   <footer class="foot">TGL v{{ version }} — TCY's Game Library · 作者 {{ author }} · 本地数据库，不出网</footer>
 </body>
 </html>

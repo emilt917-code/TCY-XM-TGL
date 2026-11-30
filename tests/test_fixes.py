@@ -861,7 +861,7 @@ def test_detail_page_anchor_elements(tmp_path):
     m = _re.search(r'<h1 class="detail-title">([^<]+)</h1>', html)
     assert m and m.group(1).strip(), "详情页大标题不得缺失且非空"
     # 分区标题锚点
-    for sec in ("⭐ 个人评分", "📋 元数据", "▶ 启动", "🌐 DLsite", "📝 备注"):
+    for sec in ("个人评分", "元数据", "启动", "DLsite", "备注"):
         assert sec in html, f"分区缺失: {sec}"
     # 关键交互锚点
     for eid in ("btn-launch", "btn-delete", "btn-fetch", "btn-diagnose",

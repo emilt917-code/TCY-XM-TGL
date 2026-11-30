@@ -502,3 +502,17 @@ button.danger:hover { background: #b71c1c; color: #fff; }
 }
 .pager-btn:hover { background: var(--hover); }
 .pager-info { font-size: 12.5px; color: var(--muted); }
+
+/* ── Iconify 图标（MG 看板同款）── */
+.ic { display: inline-flex; vertical-align: middle; width: 1em; height: 1em; color: inherit; }
+.ic svg { width: 100%; height: 100%; }
+.ic-lg { width: 1.5em; height: 1.5em; }
+.ic-xl { width: 2em; height: 2em; }
+
+/* ── 看板背景图（MG 看板同款毛玻璃底，TCY 2026-12-01）── */
+body { background: #2a2a35; }
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1;
+  background: linear-gradient(rgba(26,26,46,0.72), rgba(26,26,46,0.72)),
+              url('/static/dashboard_bg_small.jpg') center / cover no-repeat;
+}

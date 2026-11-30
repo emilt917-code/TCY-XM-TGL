@@ -4,16 +4,16 @@
 <div class="detail-wrap">
   <!-- ── 左列：封面区（拖拽上传/九宫格/自动选取）── -->
   <div class="cover-col">
-    <div id="cover-drop" title="拖图片到此处，或点击下方「📤 上传封面」">
+    <div id="cover-drop" title="拖图片到此处，或点击下方「<span class="ic" data-icon="ph:upload-simple"></span> 上传封面」">
       <img class="cover-big" src="{{ url_for('cover', game_id=g.id) }}" alt="">
     </div>
     <input type="file" id="cover-file" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif" hidden>
     <div class="cover-actions">
-      <button id="btn-upload-cover">📤 上传封面</button>
-      <button id="auto-cover">🎯 自动选取</button>
+      <button id="btn-upload-cover"><span class="ic" data-icon="ph:upload-simple"></span> 上传封面</button>
+      <button id="auto-cover"><span class="ic" data-icon="ph:crosshair"></span> 自动选取</button>
     </div>
     <details class="imgbasket">
-      <summary>🖼 本目录图片（{{ images | length }} 张，点击设为封面）</summary>
+      <summary><span class="ic" data-icon="ph:image"></span> 本目录图片（{{ images | length }} 张，点击设为封面）</summary>
       <div class="imggrid">
     {% for img in images %}
       <img class="pick {% if img == g.cover_path %}cur{% endif %}"
@@ -29,14 +29,14 @@
     <h1 class="detail-title">{{ g.title_manual or g.title or g.folder_name }}</h1>
 
     <div class="dsection">
-      <h3>⭐ 个人评分</h3>
+      <h3><span class="ic" data-icon="ph:star-fill"></span> 个人评分</h3>
       <div class="stars" id="stars">
         {% for i in range(5) %}<span class="star" data-v="{{ i + 1 }}">{{ '★' if i < g.rating else '☆' }}</span>{% endfor %}
       </div>
     </div>
 
     <div class="dsection">
-      <h3>📋 元数据</h3>
+      <h3><span class="ic" data-icon="ph:table"></span> 元数据</h3>
       <table class="info dtable">
         <tbody>
         {% if dl_rating %}
@@ -44,7 +44,7 @@
         {% endif %}
         <tr><th>作者/社团</th><td>
           <span class="val">{{ g.circle_manual or circle or '—' }}{% if g.circle_manual %} <span class="hint">（手写）</span>{% elif circle %} <span class="src-badge">{{ circle_src }}</span>{% endif %}</span>
-          <button class="mini edit-btn" data-edit="circle" title="编辑社团">✏️</button>
+          <button class="mini edit-btn" data-edit="circle" title="编辑社团"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-circle" hidden>
             <input type="text" id="circle-input" class="fnum" value="{{ g.circle_manual or circle }}" placeholder="社团名（清空=恢复自动值）">
             <button class="mini" id="btn-set-circle">保存</button>
@@ -53,7 +53,7 @@
         </td></tr>
         <tr><th>番号</th><td>
           <span class="val mono">{% if g.codes.dlsite %}{{ g.codes.dlsite | join(', ') }} <a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="在 DLsite 打开该作品页">🔗</a>{% else %}—{% endif %}</span>
-          <button class="mini edit-btn" data-edit="code" title="{{ '改写主番号（旧番号移除）' if g.codes.dlsite else '补录番号' }}">✏️</button>
+          <button class="mini edit-btn" data-edit="code" title="{{ '改写主番号（旧番号移除）' if g.codes.dlsite else '补录番号' }}"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-code" hidden>
             <input type="text" id="code-input" class="fnum" placeholder="RJ01576207" title="输入 DLsite 番号（RJ/RE/VJ + 数字）">
             <button class="mini" id="btn-set-code" title="{{ '改写主番号并强制重抓' if g.codes.dlsite else '补录番号并立即抓取信息' }}">{{ '改番号并重抓' if g.codes.dlsite else '补录并抓取' }}</button>
@@ -62,7 +62,7 @@
         </td></tr>
         <tr><th>下载日期</th><td>
           <span class="val">{{ g.date_manual or g.date or '—' }}{% if g.date_manual %} <span class="hint">（手写）</span>{% endif %}</span>
-          <button class="mini edit-btn" data-edit="date" title="手写日期（重扫不覆盖）">✏️</button>
+          <button class="mini edit-btn" data-edit="date" title="手写日期（重扫不覆盖）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-date" hidden>
             <input type="text" id="date-input" class="fnum" value="{{ g.date_manual or g.date or '' }}" placeholder="YYYY-MM-DD" title="手写下载日期（重扫不覆盖）；清空保存=恢复目录名日期">
             <button class="mini" id="btn-set-date">保存</button>
@@ -71,7 +71,7 @@
         </td></tr>
         <tr><th>引擎</th><td>
           <span class="val">{{ g.engine }}{% if g.engine_manual %} <span class="hint">（手写）</span>{% endif %}</span>
-          <button class="mini edit-btn" data-edit="engine" title="编辑引擎">✏️</button>
+          <button class="mini edit-btn" data-edit="engine" title="编辑引擎"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-engine" hidden>
             <input type="text" id="engine-input" class="fnum" value="{{ g.engine_manual or g.engine }}" placeholder="引擎（清空=恢复自动值）">
             <button class="mini" id="btn-set-engine">保存</button>
@@ -80,7 +80,7 @@
         </td></tr>
         <tr><th>版本</th><td>
           <span class="val">{{ g.version or '—' }}{% if g.version_manual %} <span class="hint">（手写）</span>{% elif g.version %} <span class="hint">（目录名提取）</span>{% endif %}</span>
-          <button class="mini edit-btn" data-edit="version" title="编辑版本">✏️</button>
+          <button class="mini edit-btn" data-edit="version" title="编辑版本"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-version" hidden>
             <input type="text" id="version-input" class="fnum" value="{{ g.version_manual or g.version }}" placeholder="如 1.06（清空=恢复自动值）">
             <button class="mini" id="btn-set-version">保存</button>
@@ -93,7 +93,7 @@
         {% endif %}
         <tr><th>标签</th><td>
           <span class="val tagval">{% if g.tags %}{% for t in g.tags %}<span class="tag">{{ t }}</span>{% endfor %}{% else %}—{% endif %}{% if g.tags_manual %} <span class="hint">（手写）</span>{% endif %}</span>
-          <button class="mini edit-btn" data-edit="tags" title="编辑标签（逗号分隔；清空=恢复自动值）">✏️</button>
+          <button class="mini edit-btn" data-edit="tags" title="编辑标签（逗号分隔；清空=恢复自动值）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-tags" hidden>
             <input type="text" id="tags-input" class="fnum" style="width:280px;" value="{{ g.tags | join(', ') }}" placeholder="标签，逗号分隔">
             <button class="mini" id="btn-set-tags">保存</button>
@@ -115,14 +115,14 @@
             <span class="sibling-date">{{ x.date or '—' }}</span>
             <span class="sibling-size">{{ (x.size_bytes / 1073741824) | round(2) }} GB</span>
             {% if x.status == 'missing' %}<span class="src-badge">已缺失</span>{% endif %}
-            {% if x.notes %}<span class="sibling-notes" title="{{ x.notes }}">📝 {{ x.notes[:30] }}</span>{% endif %}
+            {% if x.notes %}<span class="sibling-notes" title="{{ x.notes }}"><span class="ic" data-icon="ph:note-pencil"></span> {{ x.notes[:30] }}</span>{% endif %}
             <span class="sibling-open">查看 →</span>
           </a>
           {% endfor %}
         </div>
       </details>
       {% endif %}
-      <h3>▶ 启动</h3>
+      <h3><span class="ic" data-icon="ph:play-fill"></span> 启动</h3>
       <div class="launchbox">
         <select id="launch-mode" title="direct=直接运行；mtool=经 MTool；mtool_manual=只拉起 MTool 手动选">
           <option value="direct" {% if g.launch_mode == 'direct' %}selected{% endif %}>direct 直接启动</option>
@@ -135,9 +135,9 @@
           {% endfor %}
           {% if not g.exe_candidates %}<option value="">（无候选）</option>{% endif %}
         </select>
-        <button id="btn-launch">▶ 启动游戏</button>
-        <button id="btn-open-dir" class="mini">📂 打开目录</button>
-        <button id="btn-diagnose" class="mini">🔎 诊断</button>
+        <button id="btn-launch"><span class="ic" data-icon="ph:play-fill"></span> 启动游戏</button>
+        <button id="btn-open-dir" class="mini"><span class="ic" data-icon="ph:folder-open"></span> 打开目录</button>
+        <button id="btn-diagnose" class="mini"><span class="ic" data-icon="ph:magnifying-glass"></span> 诊断</button>
       </div>
       <div class="longvals">
         <details class="longval">
@@ -146,7 +146,7 @@
         </details>
         {% if g.exe_candidates %}
         <details class="longval">
-          <summary title="{{ g.exe_candidates | join(', ') }}">🧩 启动候选（{{ g.exe_candidates | length }} 个，点击展开）</summary>
+          <summary title="{{ g.exe_candidates | join(', ') }}"><span class="ic" data-icon="ph:puzzle-piece"></span> 启动候选（{{ g.exe_candidates | length }} 个，点击展开）</summary>
           <div class="mono longval-full">{{ g.exe_candidates | join('  ·  ') }}</div>
         </details>
         {% endif %}
@@ -168,13 +168,13 @@
     </div>
 
     <div class="dsection">
-      <h3>🌐 DLsite</h3>
+      <h3><span class="ic" data-icon="ph:globe-hemisphere-west"></span> DLsite</h3>
       <div class="toolrow">
-        <button id="btn-fetch">🌐 抓取信息</button>
+        <button id="btn-fetch"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 抓取信息</button>
         <label class="fenable" title="勾选后忽略本地缓存强制重抓（元数据功能升级后用，如补 DLsite 评分）">
           <input type="checkbox" id="force-fetch">强制重抓
         </label>
-        <button id="btn-fetch-cover">🖼 官方封面下载</button>
+        <button id="btn-fetch-cover"><span class="ic" data-icon="ph:image"></span> 官方封面下载</button>
       </div>
       <span id="fetch-msg" class="mono"></span>
       {% if g.dlsite_meta %}
@@ -186,13 +186,13 @@
     </div>
 
     <div class="dsection">
-      <h3>📝 备注</h3>
+      <h3><span class="ic" data-icon="ph:note-pencil"></span> 备注</h3>
       <textarea id="notes" rows="4">{{ g.notes }}</textarea>
       <div class="form-actions"><button id="save-notes">保存备注</button></div>
     </div>
 
     <div class="dsection dsection-danger">
-      <button id="btn-delete" class="danger">🗑 删除记录</button>
+      <button id="btn-delete" class="danger"><span class="ic" data-icon="ph:trash-simple"></span> 删除记录</button>
       <span class="hint">只删库内记录，磁盘文件不动</span>
     </div>
   </div>
@@ -201,7 +201,7 @@
 <script>
 const gid = {{ g.id }};
 
-/* ── 编辑组件通用：✏️ 展开 / 取消收起 ── */
+/* ── 编辑组件通用：<span class="ic" data-icon="ph:pencil-simple"></span> 展开 / 取消收起 ── */
 document.querySelectorAll('.edit-btn').forEach(b => b.onclick = () => {
   const box = document.getElementById('edit-' + b.dataset.edit);
   const td = b.closest('td');
@@ -364,7 +364,7 @@ document.getElementById('btn-set-code').onclick = () => tglBusy(
       else tglToast('⚠ 番号已保存，但抓取失败：' + (j2.message || '未知'), false, 12000);
       setTimeout(() => location.reload(), 2500);
     } else {
-      tglToast('❌ ' + j.message, false);
+      tglToast('<span class="ic" data-icon="ph:x"></span> ' + j.message, false);
     }
   });
 
@@ -409,8 +409,8 @@ document.getElementById('btn-launch').onclick = () => tglBusy(
       headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body});
     const j = await r.json();
     document.getElementById('launch-msg').textContent =
-      j.ok ? '🚀 ' + j.message : '❌ ' + j.message;
-    if (!j.ok) tglToast('❌ ' + j.message, false);
+      j.ok ? '<span class="ic" data-icon="ph:rocket-launch"></span> ' + j.message : '<span class="ic" data-icon="ph:x"></span> ' + j.message;
+    if (!j.ok) tglToast('<span class="ic" data-icon="ph:x"></span> ' + j.message, false);
   });
 document.getElementById('btn-diagnose').onclick = () => tglBusy(
   document.getElementById('btn-diagnose'), async () => {
@@ -459,8 +459,8 @@ document.getElementById('btn-fetch').onclick = () => tglBusy(
       tglToast('✓ 抓到: ' + (j.meta.title || '') + (force ? '（已强制重抓）' : '') + '，刷新中…');
       setTimeout(() => location.reload(), 2500);
     } else {
-      msg.textContent = '❌ ' + j.message;
-      tglToast('❌ ' + j.message, false);
+      msg.textContent = '<span class="ic" data-icon="ph:x"></span> ' + j.message;
+      tglToast('<span class="ic" data-icon="ph:x"></span> ' + j.message, false);
     }
   });
 
