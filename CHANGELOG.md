@@ -2,6 +2,13 @@
 
 格式：`stable-vX.Y.Z.W — 日期`，四段版本制。tag 只在 TCY 号令下打。
 
+## stable-v0.1.3.1 — 2026-11-30
+
+- 修复：启动边界校验（issue #1）——exe 参数/exe_override/候选拼接统一限制在游戏目录内，浏览器任意网页借 localhost POST 触发任意程序的口子封死
+- 修复：扫描中途取消不再把未扫到的游戏误标 missing（issue #2，取消≠目录消失）
+- 修复：封面/图片端点跨盘符不再 500（issue #3），统一路径守卫 pathguard（跨盘/短名/大小写全兼容）
+- 测试：S2 改为 mock Popen 平台无关验证 + 新增 5 项议题回归测试，78 项全绿；三议题均为 Windows-only 触发，macOS 测试绿掩盖线上问题（教训入库）
+
 ## stable-v0.1.3.0 — 2026-11-30
 
 - 新功能：存储统一——抓取信息汇总 dlsite_cache.json、封面统一 covers/，游戏目录零工具产物
