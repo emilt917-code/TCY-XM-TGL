@@ -740,3 +740,32 @@ def test_version_extract_filter_manual(tmp_path):
     runner.force = True
     runner._run()
     assert db.get_game(gid_c)["version"] == "3.1", "手写版本不得被重扫覆盖"
+
+
+def test_versions_aggregation(tmp_path):
+    """C 聚合视图：同主番号聚合、数值感知排序（新→旧）、异番号排除、缺失徽标。"""
+    games = tmp_path / "games"
+    for n in ("[RJ01576207]a_v1.06", "[RJ01576207]a_v1.10",
+              "[RJ01576207]a_v2.0", "[RJ01576299]other"):
+        (games / n).mkdir(parents=True)
+        (games / n / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db, runner = app.config["DB"], app.config["SCAN_RUNNER"]
+    app.config["SETTINGS"].update(scan_root=str(games))
+    runner.force = True
+    runner._run()
+    ids = {x["folder_name"]: x["id"] for x in db.list_games()}
+    c = app.test_client()
+    # v1.10 详情页：两个兄弟版本按数值感知排序 2.0 -> 1.06
+    html = c.get(f"/game/{ids['[RJ01576207]a_v1.10']}").data.decode()
+    seg = html.split("同作品其他版本")[1].split("</details>")[0]
+    assert "同作品其他版本" in html and "2.0" in seg and "1.06" in seg, "同番号版本聚合"
+    assert seg.find("2.0") < seg.find("1.06"), "版本排序应数值感知（2.0 在 1.06 前）"
+    assert "RJ01576299" not in seg, "异番号游戏不得混入"
+    # 缺失版本：仍显示并带已缺失徽标
+    db.mark_missing_by_path(str(games / "[RJ01576207]a_v1.06"))
+    html2 = c.get(f"/game/{ids['[RJ01576207]a_v1.10']}").data.decode()
+    seg2 = html2.split("同作品其他版本")[1].split("</details>")[0]
+    assert "已缺失" in seg2 and seg2.find("2.0") < seg2.find("1.06")

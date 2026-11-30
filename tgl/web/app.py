@@ -253,6 +253,25 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         imgs = covers.list_all_cover_candidates(g["path"], g.get("game_root") or "")
         root_cands = [os.path.relpath(r, g["path"]) if r != g["path"] else "（外层目录）"
                       for r in find_root_candidates(g["path"])]
+        # C 聚合视图（TCY 2026-11-30 多版本比对）：同主番号的其他记录
+        def _vkey(v):
+            try:
+                return tuple(int(x) for x in str(v).split("."))
+            except ValueError:
+                return (0,)
+        siblings = []
+        pc = (g.get("primary_code") or "").strip().upper()
+        if pc:
+            for x in db.list_games():
+                if x["id"] == g["id"]:
+                    continue
+                xcodes = {c.strip().upper() for c in
+                          (x.get("codes") or {}).get("dlsite", [])}
+                xpc = (x.get("primary_code") or "").strip().upper()
+                if pc in xcodes or (xpc and xpc == pc):
+                    siblings.append(x)
+        siblings.sort(key=lambda x: _vkey(x.get("version_manual") or x.get("version") or "0"),
+                      reverse=True)
         try:
             _meta = json.loads(g.get("dlsite_meta") or "{}")
             circle = _meta.get("circle") or ""
@@ -270,6 +289,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 circle_src = "目录名" if circle else ""
         return render_template("game.html", root_cands=root_cands,
                               circle=circle, circle_src=circle_src,
+                              siblings=siblings,
                               dl_rating=dl_rating, dl_rating_count=dl_rating_count, g=g, images=imgs,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 

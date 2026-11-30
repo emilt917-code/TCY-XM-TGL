@@ -458,3 +458,20 @@ button.danger:hover { background: #b71c1c; color: #fff; }
 }
 .pick:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.25); }
 .pick.cur { border-color: #4fc3f7; box-shadow: 0 0 0 2px rgba(79,195,247,0.3); }
+
+/* 同作品多版本聚合（C，TCY 2026-11-30） */
+.versions-basket { margin-bottom: 12px; }
+.sibling-list { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+.sibling-row {
+  display: flex; align-items: center; gap: 12px; padding: 8px 12px;
+  background: var(--card-bg); border: 1px solid var(--border); border-radius: 8px;
+  color: var(--text); font-size: 13px; transition: border-color .2s;
+}
+.sibling-row:hover { border-color: #4fc3f7; }
+.sibling-ver { font-weight: 600; color: #4fc3f7; min-width: 70px; }
+.sibling-date { color: var(--muted); min-width: 90px; }
+.sibling-size { color: var(--muted); min-width: 70px; }
+.sibling-notes { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.sibling-open { margin-left: auto; color: var(--accent); white-space: nowrap; }
+.sibling-missing { opacity: .5; }
+.sibling-missing .sibling-ver { text-decoration: line-through; }
