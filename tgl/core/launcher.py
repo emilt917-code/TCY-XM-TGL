@@ -15,6 +15,13 @@ class LaunchError(Exception):
 _ACTIVE_PROCS: dict = {}
 
 
+def is_running(game_id: int) -> bool:
+    """该游戏当前是否在本实例内运行中（时长统计进行中）。"""
+    gid = int(game_id)
+    proc = _ACTIVE_PROCS.get(gid)
+    return proc is not None and proc.poll() is None
+
+
 def pop_tracked(game_id: int):
     """取出并移除已跟踪的进程句柄（供时长轮询线程）。"""
     return _ACTIVE_PROCS.pop(int(game_id), None)

@@ -367,6 +367,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 return tuple(int(x) for x in str(v).split("."))
             except ValueError:
                 return (0,)
+        running_now = launcher_mod.is_running(g["id"])
         siblings = []
         pc = (g.get("primary_code") or "").strip().upper()
         if pc:
@@ -397,7 +398,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 circle_src = "目录名" if circle else ""
         return render_template("game.html", root_cands=root_cands,
                               circle=circle, circle_src=circle_src,
-                              siblings=siblings,
+                              siblings=siblings, running_now=running_now,
                               dl_rating=dl_rating, dl_rating_count=dl_rating_count, g=g, images=imgs,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 

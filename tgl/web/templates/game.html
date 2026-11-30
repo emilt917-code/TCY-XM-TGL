@@ -89,7 +89,7 @@
         </td></tr>
         <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
         {% if g.play_count %}
-        <tr><th>运行</th><td>{{ g.play_count }} 次{% if g.play_seconds %} · 累计 {{ (g.play_seconds / 3600) | round(1) }} 小时{% endif %} · 最近 {{ (g.last_played | timestampdate) if g.last_played else '—' }}</td></tr>
+        <tr><th>游玩</th><td>{{ g.play_count }} 次 · {% if running_now %}进行中…{% elif g.play_seconds %}累计 {{ (g.play_seconds / 3600) | round(1) }} 小时{% else %}时长未记录{% endif %} · 最近 {{ (g.last_played | timestampdate) if g.last_played else '—' }}</td></tr>
         {% endif %}
         <tr><th>标签</th><td>
           <span class="val tagval">{% if g.tags %}{% for t in g.tags %}<span class="tag">{{ t }}</span>{% endfor %}{% else %}—{% endif %}{% if g.tags_manual %} <span class="hint">（手写）</span>{% endif %}</span>

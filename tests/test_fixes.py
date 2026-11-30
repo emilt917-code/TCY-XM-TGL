@@ -931,3 +931,27 @@ def test_pager_after_track_and_sort_dropdown(tmp_path):
     assert "sort_defaults" not in html  # tojson 只留数据
     r = c.get("/?sortfield=rating&sortdir=asc")
     assert r.status_code == 200
+
+
+def test_running_flag_display(tmp_path):
+    """运行中状态：进程存活显示「进行中…」，退出后显示累计时长。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    import tgl.core.launcher as _launch
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    c = app.test_client()
+    class FakeProc:
+        def poll(self): return None
+    _launch._ACTIVE_PROCS[gid] = FakeProc()
+    db.record_play(gid)
+    html = c.get(f"/game/{gid}").data.decode()
+    assert "进行中…" in html
+    _launch._ACTIVE_PROCS.pop(gid)
+    db.add_play_seconds(gid, 7200)
+    html2 = c.get(f"/game/{gid}").data.decode()
+    assert "累计 2.0 小时" in html2
