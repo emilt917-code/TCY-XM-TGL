@@ -475,3 +475,9 @@ button.danger:hover { background: #b71c1c; color: #fff; }
 .sibling-open { margin-left: auto; color: var(--accent); white-space: nowrap; }
 .sibling-missing { opacity: .5; }
 .sibling-missing .sibling-ver { text-decoration: line-through; }
+
+/* 详情页大标题（TCY 2026-11-30：重设计后恢复，丢了很久才发现） */
+.detail-title {
+  margin-top: 0; font-size: 22px; color: #4fc3f7; padding-left: 10px;
+  border-left: 3px solid #4fc3f7; line-height: 1.4; word-break: break-all;
+}
