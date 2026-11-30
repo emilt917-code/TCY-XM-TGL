@@ -2,7 +2,7 @@
 {% block title %}统计{% endblock %}
 {% block content %}
 <div class="glass page-card">
-  <h2 class="sec"><span class="ic" data-icon="ph:chart-bar"></span> 库总览</h2>
+  <h2 class="sec">库总览</h2>
   <div class="stat-grid">
     <div class="stat-item"><div class="stat-num">{{ stats.total }}</div><div class="stat-label">游戏总数</div></div>
     <div class="stat-item"><div class="stat-num">{{ (stats.total_bytes / 1073741824) | round(1) }}</div><div class="stat-label">总体积 GB</div></div>

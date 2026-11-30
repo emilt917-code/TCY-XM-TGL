@@ -202,8 +202,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         from collections import Counter
 
         q = request.args.get("q", "").strip()
-        sort_raw = request.args.get("sort", "date:desc")
-        sort_field, _, sort_dir = sort_raw.partition(":")
+        sort_raw = request.args.get("sortfield") or request.args.get("sort") or "date:desc"
+        if ":" in sort_raw:
+            sort_field, _, sort_dir = sort_raw.partition(":")
+        else:
+            sort_field = sort_raw
+            sort_dir = request.args.get("sortdir", "desc")
         if sort_field not in _SORT_FIELDS or sort_dir not in ("asc", "desc"):
             sort_field, sort_dir = "date", "desc"
         page = max(request.args.get("page", 1, type=int) or 1, 1)
@@ -322,18 +326,17 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                       f"体积[{size_min or ''}~{size_max or ''}] → {len(games)} 结果")
         versions_count = Counter(g["version"] for g in all_games if g.get("version"))
 
-        # 排序下拉选项：字段×方向，当前项选中（刷新后维持，TCY 2026-12-01）
-        sort_options = []
-        for f, (lbl, icn, _kf, dd) in _SORT_FIELDS.items():
-            for d, arrow in (("asc", "▲"), ("desc", "▼")):
-                val = f"{f}:{d}"
-                sort_options.append({"val": val, "label": f"{lbl} {arrow}",
-                                     "sel": val == f"{sort_field}:{sort_dir}"})
+        # 排序下拉：仅字段（方向由旁边按钮翻转；同项重选浏览器不触发 change 的技术限制）
+        sort_options = [{"val": f, "label": lbl, "sel": f == sort_field}
+                        for f, (lbl, icn, _kf, dd) in _SORT_FIELDS.items()]
+        sort_icon = "caret-up" if sort_dir == "asc" else "caret-down"
+        sort_defaults = {f: dd for f, (lbl, icn, _kf, dd) in _SORT_FIELDS.items()}
 
         return render_template("index.html", games=games, stats=db.stats(),
                                pager_qs=pager_qs,
                                sort_options=sort_options, sort_field=sort_field,
-                               sort_dir=sort_dir, page_info=page_info,
+                               sort_dir=sort_dir, sort_icon=sort_icon,
+                               sort_defaults=sort_defaults, page_info=page_info,
                                versions_all=versions_all, versions_sel=versions_sel,
                                versions_count=versions_count,
                                engines_all=engines_all, circles_all=circles_all.most_common(),

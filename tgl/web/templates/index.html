@@ -10,11 +10,12 @@
 
 <form class="toolbar" method="get" id="filterForm" autocomplete="off">
   <input type="text" name="q" id="q" value="{{ q }}" placeholder="搜索 番号/标题/作者/备注…（空格分词，多词 AND）">
-    <select name="sort" title="排序方式（选择即应用）">
+    <select id="sort-field" title="排序字段（选择即应用）">
     {% for so in sort_options %}
     <option value="{{ so.val }}" {% if so.sel %}selected{% endif %}>{{ so.label }}</option>
     {% endfor %}
   </select>
+  <button type="button" id="sort-dir" class="mini" title="切换升序/降序"><span class="ic" data-icon="ph:{{ sort_icon }}"></span></button>
   <button type="submit" title="应用搜索与筛选">搜索</button>
   {% if active_count %}<button type="button" class="btn-clear" id="clearAll" title="清除全部筛选条件"><span class="ic" data-icon="ph:x"></span> 清除筛选</button>{% endif %}
 </form>
@@ -107,6 +108,10 @@
     <label class="fenable" title="忽略增量检测，全库深度重扫（体积/引擎/exe 全部重算）"><input type="checkbox" id="scan-force">全量重扫</label>
     <button id="scan-stop" {% if not scanning %}disabled{% endif %}>停止</button>
     <span id="scan-status">{% if scanning %}扫描进行中…{% else %}空闲{% endif %}</span>
+      </div>
+  <div class="scanbar-track">
+    <div id="scan-fill" class="fill {% if scanning %}animating{% endif %}"></div>
+  </div>
     {% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}
     <div class="pager">
       <a class="pager-btn" href="{{ url_for('index', page=page_info.page - 1, **pager_qs) }}" style="{% if page_info.page <= 1 %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-left"></span> 上一页</a>
@@ -114,10 +119,7 @@
       <a class="pager-btn" href="{{ url_for('index', page=page_info.page + 1, **pager_qs) }}" style="{% if page_info.page >= page_info.total_pages %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-right"></span> 下一页</a>
     </div>
     {% endif %}
-  </div>
-  <div class="scanbar-track">
-    <div id="scan-fill" class="fill {% if scanning %}animating{% endif %}"></div>
-  </div>
+
 </div>
 
 <div class="grid">
@@ -173,6 +175,35 @@ function bindSlider(sliderId, numId) {
     document.getElementById('chipsForm').submit();
   });
 }
+
+/* ── 排序：下拉选字段 + 方向按钮翻转（同项重选浏览器不触发 change，用 localStorage 记忆翻转）── */
+(function () {
+  const sel = document.getElementById('sort-field');
+  const dirBtn = document.getElementById('sort-dir');
+  if (!sel) return;
+  const defaults = {{ sort_defaults | tojson }};
+  function submitSort(field, dir) {
+    localStorage.setItem('tgl_sort', field + ':' + dir);
+    const fd = document.getElementById('filterForm');
+    let hid = fd.querySelector('input[name=sortdir]');
+    if (!hid) { hid = document.createElement('input'); hid.type = 'hidden'; hid.name = 'sortdir'; fd.appendChild(hid); }
+    hid.value = dir;
+    let hf = fd.querySelector('input[name=sortfield]');
+    if (!hf) { hf = document.createElement('input'); hf.type = 'hidden'; hf.name = 'sortfield'; fd.appendChild(hf); }
+    hf.value = field;
+    fd.submit();
+  }
+  sel.addEventListener('change', () => {
+    const f = sel.value;
+    const prev = (localStorage.getItem('tgl_sort') || 'date:desc').split(':');
+    const dir = (prev[0] === f) ? (prev[1] === 'asc' ? 'desc' : 'asc') : (defaults[f] || 'desc');
+    submitSort(f, dir);
+  });
+  dirBtn.addEventListener('click', () => {
+    const prev = (localStorage.getItem('tgl_sort') || sel.value + ':desc').split(':');
+    submitSort(sel.value, prev[1] === 'asc' ? 'desc' : 'asc');
+  });
+})();
 bindSlider('sizeMinR', 'sizeMinN');
 bindSlider('sizeMaxR', 'sizeMaxN');
 const yF = document.querySelectorAll('input[name=year_from]')[0];

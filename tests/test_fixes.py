@@ -908,3 +908,26 @@ def test_play_stats(tmp_path, monkeypatch):
             break
         _t.sleep(0.2)
     assert db.get_game(gid)["play_seconds"] > 0, "进程退出后时长应回填"
+
+
+def test_pager_after_track_and_sort_dropdown(tmp_path):
+    """分页条在进度条下方（TCY 2026-12-01）+ 排序单字段下拉+方向按钮渲染。"""
+    games = tmp_path / "games"
+    for n in ("[RJ01576207]a", "[RJ01576208]b", "[RJ01576209]c"):
+        (games / n).mkdir(parents=True)
+        (games / n / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["SETTINGS"].update(scan_root=str(games), page_size=2)
+    runner = app.config["SCAN_RUNNER"]; runner.force = True; runner._run()
+    c = app.test_client()
+    html = c.get("/").data.decode()
+    assert html.find("scanbar-track") < html.find('class="pager"'), \
+        "分页条应在进度条下方"
+    assert "下一页" in html and "第 1 / 2 页" in html
+    # 排序下拉：单字段 + 方向按钮 + sort_defaults
+    assert 'id="sort-field"' in html and 'id="sort-dir"' in html
+    assert "sort_defaults" not in html  # tojson 只留数据
+    r = c.get("/?sortfield=rating&sortdir=asc")
+    assert r.status_code == 200
