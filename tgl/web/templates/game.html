@@ -3,7 +3,11 @@
 {% block content %}
 <div class="detail">
   <div class="cover-col">
-    <img class="cover-big" src="{{ url_for('cover', game_id=g.id) }}" alt="">
+    <div id="cover-drop" title="拖图片到此处，或点击下方「📤 上传封面」">
+      <img class="cover-big" src="{{ url_for('cover', game_id=g.id) }}" alt="">
+    </div>
+    <input type="file" id="cover-file" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif" hidden>
+    <button id="btn-upload-cover" style="margin-top:6px;">📤 上传封面（拖图或点此选文件）</button>
     <h3>本目录图片（点击设为封面）</h3>
     <div class="imgpick">
       {% for img in images %}
@@ -106,6 +110,32 @@
 
 <script>
 const gid = {{ g.id }};
+// 拖图上传封面（TCY 2026-11-30）
+const dropZone = document.getElementById('cover-drop');
+const fileInput = document.getElementById('cover-file');
+document.getElementById('btn-upload-cover').onclick = () => fileInput.click();
+fileInput.onchange = () => { if (fileInput.files[0]) uploadCoverFile(fileInput.files[0]); fileInput.value = ''; };
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.style.opacity = '0.6'; });
+dropZone.addEventListener('dragleave', () => { dropZone.style.opacity = '1'; });
+dropZone.addEventListener('drop', e => {
+  e.preventDefault(); dropZone.style.opacity = '1';
+  const f = e.dataTransfer.files[0];
+  if (f) uploadCoverFile(f);
+});
+function uploadCoverFile(file) {
+  const fd = new FormData();
+  fd.append('file', file);
+  tglToast('封面上传中…', true, 3000);
+  fetch(`/api/upload_cover/${gid}`, {method: 'POST', body: fd})
+    .then(r => r.json()).then(j => {
+      if (j.ok) {
+        document.querySelector('.cover-big').src = '{{ url_for("cover", game_id=g.id) }}?t=' + Date.now();
+        tglToast('✓ 封面已上传并设置');
+      } else {
+        tglToast('✗ ' + (j.message || '上传失败'), false);
+      }
+    }).catch(() => tglToast('✗ 上传失败', false));
+}
 document.querySelectorAll('.pick').forEach(img => {
   img.onclick = async () => {
     const r = await fetch(`/api/cover/${gid}`, {method: 'POST',

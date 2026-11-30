@@ -543,3 +543,40 @@ def test_single_instance_probe(tmp_path):
     assert _port_in_use(p2) is True
     assert _looks_like_tgl(p2) is False
     s2.shutdown(); s2.server_close()
+
+
+def test_upload_cover(tmp_path):
+    """拖图上传封面：落 covers/、设为封面、格式/大小校验。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    c = app.test_client()
+    # 合法 png 上传
+    from io import BytesIO
+    data = {"file": (BytesIO(b"\x89PNG\r\n\x1a\n" + b"x" * 100), "我的封面.png")}
+    r = c.post(f"/api/upload_cover/{gid}", data=data,
+               content_type="multipart/form-data")
+    j = r.get_json()
+    assert j["ok"] is True
+    from tgl.core.paths import data_file
+    cover = j["cover"]
+    assert os.path.dirname(os.path.realpath(cover)) == \
+        os.path.realpath(data_file("covers")), "必须落 covers/ 工具目录"
+    assert os.path.basename(cover) != "我的封面.png", "用户文件名不得落盘"
+    assert os.path.isfile(cover) and db.get_game(gid)["cover_path"] == cover
+    # 非法扩展名 400
+    bad = lambda: {"file": (BytesIO(b"MZ"), "virus.exe")}
+    assert c.post(f"/api/upload_cover/{gid}", data=bad(),
+                  content_type="multipart/form-data").status_code == 400
+    # 空文件 400
+    empty = lambda: {"file": (BytesIO(b""), "a.png")}
+    assert c.post(f"/api/upload_cover/{gid}", data=empty(),
+                  content_type="multipart/form-data").status_code == 400
+    # 不存在 404
+    assert c.post("/api/upload_cover/999", data=bad(),
+                  content_type="multipart/form-data").status_code == 404

@@ -288,6 +288,41 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         _scan_runner.stop()
         return jsonify({"ok": True})
 
+    @app.route("/api/upload_cover/<int:game_id>", methods=["POST"])
+    def api_upload_cover(game_id: int):
+        """用户拖图上传封面（TCY 2026-11-30）：图片落工具目录 covers/，游戏目录零产物。
+
+        安全：扩展名白名单 + 大小上限 10MB + 服务端生成文件名（用户文件名不落盘）。
+        """
+        import re as _re
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        f = request.files.get("file")
+        if not f or not f.filename:
+            return jsonify({"ok": False, "message": "未收到图片文件"}), 400
+        ext = os.path.splitext(f.filename)[1].lower()
+        if ext not in covers.IMAGE_EXTS:
+            return jsonify({"ok": False,
+                            "message": f"仅支持图片格式：{'/'.join(covers.IMAGE_EXTS)}"}), 400
+        blob = f.read()
+        if len(blob) > 10 * 1024 * 1024:
+            return jsonify({"ok": False, "message": "图片超过 10MB 上限"}), 400
+        if not blob[:8]:
+            return jsonify({"ok": False, "message": "空文件"}), 400
+        code = (g.get("primary_code") or
+                (g.get("codes") or {}).get("dlsite", [""])[0] or "cover")
+        safe_code = _re.sub(r"[^A-Za-z0-9_-]", "_", code)
+        cover_dir = data_file("covers")   # 统一存工具目录
+        os.makedirs(cover_dir, exist_ok=True)
+        save_path = os.path.join(cover_dir, f"{safe_code}_up{int(time.time())}{ext}")
+        with open(save_path, "wb") as out:
+            out.write(blob)
+        db.set_cover(game_id, save_path)
+        oplog.log("COVER-UP", f"#{game_id} 上传封面 {len(blob)}B → {save_path}")
+        return jsonify({"ok": True, "cover": save_path,
+                        "message": "✓ 封面已上传并设置"})
+
     def _cleanup_cover_file(cover_path: str, keep_game_id: int | None = None):
         """删除记录后清理工具目录 covers/ 下的孤立封面文件。
 
