@@ -241,7 +241,14 @@ function listenEvents() {
       document.getElementById('scan-status').textContent = '空闲';
       return;
     }
-    if (ev.type === 'done' || ev.type === 'error' || ev.type === 'cancelled') {
+    if (ev.type === 'error') {
+      es.close();
+      // 错误提示跨刷新保留（reload 后展示红气泡），不再静默吞掉
+      try { sessionStorage.setItem('tgl_scan_error', ev.message || '扫描出错'); } catch (e) {}
+      location.reload();
+      return;
+    }
+    if (ev.type === 'done' || ev.type === 'cancelled') {
       es.close();
       if (ev.type === 'done' && window.tglToast) {
         tglToast(`✓ 扫描完成：深度处理 ${ev.done}，跳过未变化 ${ev.skipped ?? 0}`);
@@ -253,5 +260,10 @@ function listenEvents() {
   };
 }
 {% if scanning %}listenEvents();{% endif %}
+// 跨刷新恢复扫描错误提示（A1 验证反馈：error 被静默 reload 吞掉）
+try {
+  const em = sessionStorage.getItem('tgl_scan_error');
+  if (em) { sessionStorage.removeItem('tgl_scan_error'); tglToast('❌ ' + em, false, 12000); }
+} catch (e) {}
 </script>
 {% endblock %}
