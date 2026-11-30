@@ -6,6 +6,27 @@
   <title>{% block title %}TGL{% endblock %} — TCY's Game Library</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='0.9em' font-size='90'%3E%F0%9F%8E%AE%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <script>
+  /* 全局反馈助手（统一反馈专项 2026-11-30）：所有操作 → 即时反馈 + 操作日志 */
+  window.tglToast = function (text, ok = true, hold) {
+    let t = document.getElementById('tgl-toast');
+    if (!t) {
+      t = document.createElement('div');
+      t.id = 'tgl-toast';
+      document.body.appendChild(t);
+    }
+    t.textContent = text;
+    t.className = (ok ? 'ok' : 'err') + ' show';
+    clearTimeout(t._timer);
+    // 默认成功 8s / 失败 12s，留足看明白的时间
+    t._timer = setTimeout(() => t.classList.remove('show'), hold || (ok ? 8000 : 12000));
+  };
+  window.tglBusy = async function (btn, fn) {
+    if (!btn || btn.disabled) return;
+    btn.disabled = true;
+    try { await fn(); } finally { btn.disabled = false; }
+  };
+  </script>
 </head>
 <body>
   <header class="nav">
@@ -19,7 +40,7 @@
       <a href="{{ url_for('version_page') }}" title="工具简介与版本更新记录">版本</a>
       <a href="{{ url_for('settings_page') }}" title="扫描根目录/MTool/白名单设置">设置</a>
       <span class="ver">{{ author }}</span>
-      <button class="quit" onclick="fetch('/api/shutdown',{method:'POST'}).then(()=>document.title='已退出').finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务">⏻</button>
+      <button class="quit" onclick="tglToast('⏻ 服务关闭中，页面即将刷新…',true,3000);fetch('/api/shutdown',{method:'POST'}).finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务">⏻</button>
     </nav>
   </header>
   {% if scanning %}<div class="notice">⏳ 扫描进行中（见下方进度）</div>{% endif %}

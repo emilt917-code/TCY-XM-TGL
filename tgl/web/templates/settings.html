@@ -16,6 +16,7 @@
     <textarea name="whitelist_extra" rows="5">{{ s.whitelist_extra | join('\n') }}</textarea>
   </label>
   <button type="submit">保存</button>
+  <span id="save-msg" class="mono" style="margin-left:12px;">{% if saved %}✓ 设置已保存{% endif %}</span>
 </form>
 <p class="mono">数据文件：数据库与设置存储于程序数据目录（便携，与 exe 同目录）</p>
 
@@ -39,6 +40,11 @@
   </div>
 
   <div class="opsgroup">
+    <div class="opsgroup-title">📌 操作结果（保留显示，不随轮询刷新）</div>
+    <div id="action-msg" class="mono">—</div>
+  </div>
+
+  <div class="opsgroup">
     <div class="opsgroup-title">📤 / 📥 个人数据迁移（评分 / 备注 / 标签 / 标题 / 启动配置 / 元数据 / 全局设置）</div>
     <div class="opsrow">
       <span class="opsgroup-label">评分 CSV：</span>
@@ -57,9 +63,13 @@
 </div>
 
 <script>
-// 批量抓取：轮询进度与日志
+// 批量抓取：轮询进度与日志；一次性操作结果写入 #action-msg（不被轮询覆盖，保留显示）
 let opsTimer = null;
 function setOps(text) { document.getElementById('ops-status').textContent = text; }
+function setAction(text) {
+  document.getElementById('action-msg').textContent = text;
+  if (text && text !== '—' && window.tglToast) tglToast(text, !text.includes('❌'), 10000);
+}
 function renderLogs(logs) {
   const box = document.getElementById('ops-logs');
   if (box && logs && logs.length) {
@@ -86,7 +96,7 @@ document.getElementById('btn-batch')?.addEventListener('click', async () => {
 document.getElementById('btn-clear-cache')?.addEventListener('click', async () => {
   if (!confirm('将清空 DLsite 缓存/元数据，并删除游戏目录内 [DLFetch] 工具产物（封面图文件），继续？')) return;
   const j = await (await fetch('/api/clear_fetch_cache', {method: 'POST'})).json();
-  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
 });
 document.getElementById('btn-batch-stop')?.addEventListener('click', async () => {
   await fetch('/api/batch_fetch/stop', {method: 'POST'});
@@ -94,26 +104,27 @@ document.getElementById('btn-batch-stop')?.addEventListener('click', async () =>
 });
 document.getElementById('btn-export')?.addEventListener('click', async () => {
   const j = await (await fetch('/api/export_ratings', {method: 'POST'})).json();
-  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
   pollOps();
 });
 document.getElementById('btn-import')?.addEventListener('click', async () => {
   const j = await (await fetch('/api/import_ratings', {method: 'POST'})).json();
-  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
 });
 document.getElementById('btn-full-export')?.addEventListener('click', async () => {
   const cred = document.getElementById('include-cred')?.checked ? 'include_credentials=1' : '';
   const j = await (await fetch('/api/export_full', {method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: cred})).json();
-  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || '') +
+  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || '') +
          (cred ? '（已含凭据，导出文件请勿外传）' : '（不含凭据）'));
 });
 document.getElementById('btn-full-import')?.addEventListener('click', async () => {
   if (!confirm('将按路径匹配回填个人数据（评分/备注/标签等），继续？')) return;
   const j = await (await fetch('/api/import_full', {method: 'POST'})).json();
-  setOps((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
+  setAction((j.ok ? '✓ ' : '❌ ') + (j.message || ''));
 });
 opsTimer = setInterval(pollOps, 1500);
 pollOps();
+{% if saved %}if (window.tglToast) tglToast('✓ 设置已保存');{% endif %}
 </script>
 {% endblock %}

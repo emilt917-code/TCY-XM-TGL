@@ -69,7 +69,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.before_request
     def _oplog_request():
         request.environ["_oplog_t0"] = time.time()
-        if request.method == "POST" and request.path.startswith(("/api/", "/scan")):
+        if request.method == "POST" and request.path.startswith(("/api/", "/scan", "/settings")):
             tag = _oplog_tag(request.path)
             form_keys = {k for k in request.form if k not in
                          ("dlsite_cookie", "proxy")}
@@ -264,8 +264,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                  request.form.get("whitelist_extra", "").splitlines()
                                  if w.strip()],
             )
-            return redirect(url_for("settings_page"))
+            return redirect(url_for("settings_page", saved=1))
         return render_template("settings.html", s=settings.data,
+                               saved=request.args.get("saved"),
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running)
 

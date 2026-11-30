@@ -193,10 +193,16 @@ document.getElementById('q')?.addEventListener('input', function() {
 
 document.getElementById('scan-start').onclick = async () => {
   await fetch('/scan/start', {method: 'POST'});
+  document.getElementById('scan-start').disabled = true;
+  document.getElementById('scan-stop').disabled = false;
   document.getElementById('scan-status').textContent = '扫描中…';
   listenEvents();
 };
 document.getElementById('scan-stop').onclick = async () => {
+  // 统一反馈：立即禁用双按钮+状态文案，cancelled 事件回来后自动刷新
+  document.getElementById('scan-stop').disabled = true;
+  document.getElementById('scan-start').disabled = true;
+  document.getElementById('scan-status').textContent = '停止中…（生效后自动刷新）';
   await fetch('/scan/stop', {method: 'POST'});
 };
 function listenEvents() {
