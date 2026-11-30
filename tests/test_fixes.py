@@ -522,8 +522,8 @@ def test_single_instance_probe(tmp_path):
         def log_message(self, *a): pass
 
     # 空闲端口：不在用、也不像 TGL
-    free_s = _socket.socket(); free_s.bind(("127.0.0.1", 0)); free_s.listen(1)
-    free_port = free_s.getsockname()[1]
+    free_s = _socket.socket(); free_s.bind(("127.0.0.1", 0))
+    free_port = free_s.getsockname()[1]; free_s.close()   # 占个号再关掉=空闲端口
     assert _port_in_use(free_port) is False
     assert _looks_like_tgl(free_port) is False
     free_s.close()
