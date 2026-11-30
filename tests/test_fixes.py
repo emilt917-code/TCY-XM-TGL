@@ -580,3 +580,39 @@ def test_upload_cover(tmp_path):
     # 不存在 404
     assert c.post("/api/upload_cover/999", data=bad(),
                   content_type="multipart/form-data").status_code == 404
+
+
+def test_a2_date_manual_survives_rescan(tmp_path):
+    """手写下载日期：重扫不覆盖；清空恢复目录名日期；排序与筛选用手写优先。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    assert db.get_game(gid)["date"] == ""          # 目录名无日期
+    c = app.test_client()
+    # 手写日期
+    r = c.post(f"/api/set_date/{gid}", data={"date": "2024-05-01"})
+    assert r.get_json()["ok"] is True
+    assert db.get_game(gid)["date"] == "2024-05-01"
+    assert db.get_game(gid)["date_scan"] == ""
+    # 非法格式 400
+    assert c.post(f"/api/set_date/{gid}", data={"date": "2024/05/01"}).status_code == 400
+    # 重扫（全量强制）→ 手写日期不丢（A2 同款原则）
+    runner = app.config["SCAN_RUNNER"]
+    app.config["SETTINGS"].update(scan_root=str(games))
+    runner.force = True
+    runner._run()
+    assert db.get_game(gid)["date"] == "2024-05-01", "手写日期不得被重扫覆盖"
+    # 清空 → 恢复目录名日期
+    assert c.post(f"/api/set_date/{gid}", data={"date": ""}).get_json()["ok"] is True
+    assert db.get_game(gid)["date"] == ""
+    # 目录名带日期的游戏：扫描入库即有日期
+    g2 = games / "[2023-08-31][RPG]b"; g2.mkdir()
+    (g2 / "Game.exe").write_bytes(b"MZ")
+    entry_b = next(e for e in scan(str(games)) if "2023-08-31" in e.folder_name)
+    gid2 = db.upsert_from_scan(entry_b)
+    assert db.get_game(gid2)["date"] == "2023-08-31"

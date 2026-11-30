@@ -79,6 +79,8 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN root_override TEXT DEFAULT ''")
         if "dir_mtime" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN dir_mtime REAL DEFAULT 0")   # 增量扫描基准
+        if "date_manual" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN date_manual TEXT DEFAULT ''")  # 手写下载日期（重扫不覆盖）
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close
@@ -192,6 +194,10 @@ class GameDB:
     def set_title_manual(self, game_id: int, title: str):
         self._set(game_id, title_manual=title)
 
+    def set_date_manual(self, game_id: int, date: str):
+        """手写下载日期（TCY 2026-11-30：目录名缺失时唯一可靠来源，重扫不覆盖）。"""
+        self._set(game_id, date_manual=date)
+
     def set_dlsite_code(self, game_id: int, code: str):
         """手动补录 DLsite 番号（无番号游戏补全信息入口）。"""
         g = self.get_game(game_id)
@@ -241,12 +247,17 @@ class GameDB:
             d["codes"] = json.loads(d["codes"])
             d["tags"] = json.loads(d["tags"])
             d["exe_candidates"] = json.loads(d["exe_candidates"])
+            # 有效下载日期：手写优先（date_scan 保留扫描原值）；A2 同款原则——人工数据不被扫描覆盖
+            d["date_scan"] = d.get("date") or ""
+            if d.get("date_manual"):
+                d["date"] = d["date_manual"]
             out.append(d)
         return out
 
     _ORDER_MAP = {
-        "date DESC": "date DESC", "date ASC": "date ASC",
-        "rating DESC": "rating DESC, date DESC",
+        "date DESC": "COALESCE(NULLIF(date_manual,''), date) DESC",
+        "date ASC": "COALESCE(NULLIF(date_manual,''), date) ASC",
+        "rating DESC": "rating DESC, COALESCE(NULLIF(date_manual,''), date) DESC",
         "rating ASC": "rating ASC",
         "size_bytes DESC": "size_bytes DESC",
         "size_bytes ASC": "size_bytes ASC",

@@ -42,7 +42,14 @@
         {% endif %}
       </td></tr>
       </td></tr>
-      <tr><th>下载日期</th><td>{{ g.date or '—' }}</td></tr>
+      <tr><th>下载日期</th>
+        <td>
+          <span class="coderow">
+            <input type="text" id="date-input" class="fnum" style="width:110px;" value="{{ g.date_manual or g.date or '' }}" placeholder="YYYY-MM-DD" title="手写下载日期（重扫不覆盖）；清空保存=恢复目录名日期">
+            <button id="btn-set-date" class="mini">保存日期</button>
+          </span>
+          {% if g.date_manual %}<span class="hint">（手写）</span>{% endif %}
+        </td></tr>
       <tr><th>引擎</th><td>{{ g.engine }}</td></tr>
       <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
       <tr><th>目录</th><td class="mono">{{ g.path }} <button id="btn-open-dir" class="mini">📂 打开目录</button></td></tr>
@@ -257,6 +264,21 @@ document.getElementById('btn-launch').onclick = () => tglBusy(
     j.ok ? '🚀 ' + j.message : '❌ ' + j.message;
   if (!j.ok) tglToast('❌ ' + j.message, false);
 });
+// 手写下载日期
+const dateInput = document.getElementById('date-input');
+if (dateInput) document.getElementById('btn-set-date').onclick = () => tglBusy(
+  document.getElementById('btn-set-date'), async () => {
+    const r = await fetch(`/api/set_date/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'date=' + encodeURIComponent(dateInput.value.trim())});
+    const j = await r.json();
+    if (j.ok) {
+      tglToast('✓ ' + j.message);
+      setTimeout(() => location.reload(), 1200);
+    } else {
+      tglToast('✗ ' + (j.message || '日期保存失败'), false);
+    }
+  });
 const repInput = document.getElementById('code-replace-input');
 if (repInput) document.getElementById('btn-replace-code').onclick = () => tglBusy(
   document.getElementById('btn-replace-code'), async () => {

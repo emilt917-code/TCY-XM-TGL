@@ -602,6 +602,23 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         oplog.log("SET-CODE", f"#{game_id} 补录番号 {code}")
         return jsonify({"ok": True, "message": f"番号 {code} 已补录，开始抓取…"})
 
+    @app.route("/api/set_date/<int:game_id>", methods=["POST"])
+    def api_set_date(game_id: int):
+        """手写下载日期（TCY 2026-11-30）：目录名缺失时的可靠来源；重扫不覆盖。
+        传空串=清除手写值，恢复目录名日期。"""
+        import re as _re
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        date = (request.form.get("date") or "").strip()
+        if date and not _re.fullmatch(r"20\d{2}-\d{2}-\d{2}", date):
+            return jsonify({"ok": False, "message": "日期格式应为 YYYY-MM-DD"}), 400
+        db.set_date_manual(game_id, date)
+        oplog.log("DATE-SET", f"#{game_id} 手写下载日期 {date or '（清除，恢复目录名日期）'}")
+        eff = date or g.get("date") or ""
+        return jsonify({"ok": True,
+                        "message": f"✓ 下载日期已设为 {eff}" + ("（手写）" if date else "（恢复目录名日期）")})
+
     @app.route("/api/replace_code/<int:game_id>", methods=["POST"])
     def api_replace_code(game_id: int):
         """改写主番号（TCY 2026-11-30）：旧主番号移除、新番号置首；
