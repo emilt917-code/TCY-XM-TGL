@@ -2,24 +2,37 @@
 {% block title %}设置{% endblock %}
 {% block content %}
 <h1>设置</h1>
-<form method="post" class="settings">
-  <label>扫描根目录
-    <input type="text" name="scan_root" value="{{ s.scan_root }}" placeholder="D:\Games\Library">
-  </label>
-  <p class="muted" style="margin:-6px 0 10px;">规则：指向「每个子文件夹是一款游戏」的目录（如 D:\Games\Library）。系统目录（Windows/Program Files 等）、隐藏目录自动跳过；设成整个盘根会非常慢且产生垃圾记录。</p>
-  <label>MTool 路径（R3 生效）
-    <input type="text" name="mtool_path" value="{{ s.mtool_path }}" placeholder="MTool.exe 路径">
-  </label>
-  <label>DLsite cookie（抓取 R18 页面的年龄确认凭据；浏览器登录 DLsite 后从 Cookie 里复制，敏感勿外传）
-    <textarea name="dlsite_cookie" rows="2" placeholder="adultchecked=1; 其他键=值（多行也行）">{{ s.dlsite_cookie }}</textarea>
-  </label>
-  <label>白名单补充（每行一个目录名，扫描时跳过）
-    <textarea name="whitelist_extra" rows="5">{{ s.whitelist_extra | join('\n') }}</textarea>
-  </label>
-  <button type="submit">保存</button>
-  <span id="save-msg" class="mono" style="margin-left:12px;">{% if saved %}✓ 设置已保存{% endif %}</span>
-</form>
-<p class="mono">数据文件：数据库与设置存储于程序数据目录（便携，与 exe 同目录）</p>
+
+<div class="glass page-card">
+  <h2 class="sec">⚙️ 基础设置</h2>
+  <form method="post" class="settings">
+    <div class="field">
+      <span class="field-title">扫描根目录</span>
+      <input type="text" name="scan_root" value="{{ s.scan_root }}" placeholder="D:\Games\Library">
+      <span class="hint">指向「每个子文件夹是一款游戏」的目录。系统目录（Windows/Program Files 等）、隐藏目录自动跳过；设成整个盘根会非常慢且产生垃圾记录。</span>
+    </div>
+    <div class="field">
+      <span class="field-title">MTool 路径</span>
+      <input type="text" name="mtool_path" value="{{ s.mtool_path }}" placeholder="MTool.exe 路径">
+      <span class="hint">mtool 启动模式生效；填 MTool.exe 完整路径</span>
+    </div>
+    <div class="field">
+      <span class="field-title">DLsite cookie</span>
+      <textarea name="dlsite_cookie" rows="2" placeholder="adultchecked=1; 其他键=值（多行也行）">{{ s.dlsite_cookie }}</textarea>
+      <span class="hint">抓取 R18 页面的年龄确认凭据；浏览器登录 DLsite 后从 Cookie 里复制，敏感勿外传</span>
+    </div>
+    <div class="field">
+      <span class="field-title">白名单补充</span>
+      <textarea name="whitelist_extra" rows="5">{{ s.whitelist_extra | join('\n') }}</textarea>
+      <span class="hint">每行一个目录名，扫描时跳过</span>
+    </div>
+    <div class="form-actions">
+      <button type="submit">保存设置</button>
+      <span id="save-msg" class="mono save-msg">{% if saved %}✓ 设置已保存{% endif %}</span>
+    </div>
+    <p class="hint foot-note">数据文件：数据库与设置存储于程序数据目录（便携，与 exe 同目录）</p>
+  </form>
+</div>
 
 <div class="glass page-card">
   <h2 class="sec">🛠 库操作</h2>
@@ -36,7 +49,7 @@
       <span id="ops-status" class="mono">空闲</span>
     </div>
     <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
-    <p class="muted" style="margin:6px 0 2px;">⚠️ 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。</p>
+    <p class="hint warn-hint">⚠️ 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。</p>
     <pre id="ops-logs" class="diag" style="max-height:260px">（暂无日志）</pre>
   </div>
 
@@ -47,7 +60,7 @@
 
   <div class="opsgroup">
     <div class="opsgroup-title">📤 / 📥 个人数据迁移（评分 / 备注 / 标签 / 标题 / 启动配置 / 元数据 / 全局设置）</div>
-    <div class="opsrow" style="margin-bottom:8px;">
+    <div class="opsrow">
       <span class="opsgroup-label">缺失记录：</span>
       <button id="btn-cleanup-missing" title="批量删除全部『目录已删除』的库内记录（磁盘文件不动，孤立封面一并清理）">🧹 清理缺失记录（{{ missing_n }}）</button>
     </div>
