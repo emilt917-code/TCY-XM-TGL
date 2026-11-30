@@ -364,7 +364,7 @@ document.getElementById('btn-set-code').onclick = () => tglBusy(
       else tglToast('⚠ 番号已保存，但抓取失败：' + (j2.message || '未知'), false, 12000);
       setTimeout(() => location.reload(), 2500);
     } else {
-      tglToast('<span class="ic" data-icon="ph:x"></span> ' + j.message, false);
+      tglToast('✗ ' + j.message, false);
     }
   });
 
@@ -410,7 +410,7 @@ document.getElementById('btn-launch').onclick = () => tglBusy(
     const j = await r.json();
     document.getElementById('launch-msg').textContent =
       j.ok ? '<span class="ic" data-icon="ph:rocket-launch"></span> ' + j.message : '<span class="ic" data-icon="ph:x"></span> ' + j.message;
-    if (!j.ok) tglToast('<span class="ic" data-icon="ph:x"></span> ' + j.message, false);
+    if (!j.ok) tglToast('✗ ' + j.message, false);
   });
 document.getElementById('btn-diagnose').onclick = () => tglBusy(
   document.getElementById('btn-diagnose'), async () => {
@@ -460,7 +460,7 @@ document.getElementById('btn-fetch').onclick = () => tglBusy(
       setTimeout(() => location.reload(), 2500);
     } else {
       msg.textContent = '<span class="ic" data-icon="ph:x"></span> ' + j.message;
-      tglToast('<span class="ic" data-icon="ph:x"></span> ' + j.message, false);
+      tglToast('✗ ' + j.message, false);
     }
   });
 

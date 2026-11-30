@@ -265,7 +265,7 @@ function listenEvents() {
       return;
     }
     if (ev.type === 'warn') {
-      if (window.tglToast) tglToast('<span class="ic" data-icon="ph:warning"></span> ' + (ev.message || ''), false, 10000);
+      if (window.tglToast) tglToast('⚠ ' + (ev.message || ''), false, 10000);
       return;
     }
     if (ev.type === 'error') {
@@ -290,7 +290,7 @@ function listenEvents() {
 // 跨刷新恢复扫描错误提示（A1 验证反馈：error 被静默 reload 吞掉）
 try {
   const em = sessionStorage.getItem('tgl_scan_error');
-  if (em) { sessionStorage.removeItem('tgl_scan_error'); tglToast('<span class="ic" data-icon="ph:x"></span> ' + em, false, 12000); }
+  if (em) { sessionStorage.removeItem('tgl_scan_error'); tglToast('✗ ' + em, false, 12000); }
 } catch (e) {}
 </script>
 {% endblock %}

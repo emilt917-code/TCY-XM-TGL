@@ -41,7 +41,7 @@
       <a href="{{ url_for('version_page') }}" title="工具简介与版本更新记录">版本</a>
       <a href="{{ url_for('settings_page') }}" title="扫描根目录/MTool/白名单设置">设置</a>
       <span class="ver">{{ author }}</span>
-      <button class="quit" onclick="tglToast('<span class="ic" data-icon="ph:power"></span> 服务关闭中，页面即将刷新…',true,3000);fetch('/api/shutdown',{method:'POST'}).finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务"><span class="ic" data-icon="ph:power"></span></button>
+      <button class="quit" onclick="tglToast('服务关闭中，页面即将刷新…',true,3000);fetch('/api/shutdown',{method:'POST'}).finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务"><span class="ic" data-icon="ph:power"></span></button>
     </nav>
   </header>
   {% if scanning %}<div class="notice">⏳ 扫描进行中（见下方进度）</div>{% endif %}
