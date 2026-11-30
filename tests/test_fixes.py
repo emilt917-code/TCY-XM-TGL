@@ -481,9 +481,10 @@ def test_replace_code(tmp_path):
     gid = db.upsert_from_scan(scan(str(games))[0])
     db.set_dlsite_code(gid, "RJ0000001")   # 手工追加一个旧番号
     c = app.test_client()
-    # 渲染：有番号的游戏也有改番号入口
+    # 渲染：有番号的游戏番号编辑面板走 replace_code 端点（E 重设计后为 ✏️ 展开面板）
     html = c.get(f"/game/{gid}").data.decode()
-    assert 'id="btn-replace-code"' in html and 'id="force-fetch"' in html
+    assert "replace_code" in html and 'id="force-fetch"' in html
+    assert 'id="btn-set-code"' in html
     # 替换主番号 RJ01576207 → RJ01576208
     r = c.post(f"/api/replace_code/{gid}", data={"code": "RJ01576208"})
     assert r.get_json()["ok"] is True

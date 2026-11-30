@@ -394,3 +394,41 @@ button.danger:hover { background: #b71c1c; color: #fff; }
 .fcol-grow { flex: 1; }
 .fcol-grow .frow { width: 100%; }
 .fcol-grow .sliderunit { flex: 1; }
+
+/* ── 详情页重设计（2026-11-30 E：只读值+✏️展开编辑，长值折叠）── */
+.detail-wrap { display: flex; gap: 20px; align-items: flex-start; }
+.cover-col { flex: 0 0 300px; position: sticky; top: 70px; }
+.cover-col h3 { font-size: 13px; color: var(--muted); margin: 14px 0 8px; }
+.cover-actions { display: flex; gap: 8px; margin-top: 8px; }
+.cover-actions button { font-size: 13px; padding: 6px 12px; flex: 1; }
+.info-col { flex: 1; min-width: 0; }
+.dsection {
+  background: var(--card-bg2); border: 1px solid var(--border); border-radius: 10px;
+  padding: 12px 16px; margin-bottom: 12px;
+}
+.dsection h3 {
+  font-size: 13.5px; font-weight: 600; color: #4fc3f7; letter-spacing: 0.02em;
+  margin-bottom: 10px; padding-left: 8px; border-left: 3px solid #4fc3f7; line-height: 1.3;
+}
+.dsection-danger { display: flex; align-items: center; gap: 12px; border-color: rgba(239,83,80,0.35); }
+.dtable th, .dtable td { padding: 7px 14px 7px 0; vertical-align: middle; }
+.dtable th { white-space: nowrap; }
+.val { display: inline-block; max-width: 460px; word-break: break-all; vertical-align: middle; }
+.tagval .tag { margin: 2px 4px 2px 0; display: inline-block; }
+.edit-btn { font-size: 12px; padding: 1px 7px; margin-left: 6px; }
+.editbox { display: inline-flex; gap: 6px; align-items: center; margin-left: 4px; vertical-align: middle; flex-wrap: wrap; }
+.editbox[hidden] { display: none; }
+.editbox .fnum { width: auto; }
+.longvals { display: flex; flex-direction: column; gap: 4px; margin-top: 8px; }
+.longval { border: 1px solid var(--border); border-radius: 8px; background: rgba(0,0,0,0.15); }
+.longval summary {
+  padding: 6px 10px; cursor: pointer; font-size: 12px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; list-style: none;
+}
+.longval summary::-webkit-details-marker { display: none; }
+.longval summary::before { content: '▸ '; color: #666; }
+.longval[open] summary::before { content: '▾ '; }
+.longval-full { padding: 6px 10px; font-size: 12px; word-break: break-all; border-top: 1px solid var(--border); }
+.dsection .frow { margin: 8px 0 0; }
+.dsection .toolrow { margin: 0 0 6px; }
+@media (max-width: 860px) { .detail-wrap { flex-direction: column; } .cover-col { position: static; width: 100%; } }

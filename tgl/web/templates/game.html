@@ -1,144 +1,228 @@
 {% extends "base.html" %}
 {% block title %}{{ g.title_manual or g.title or g.folder_name }}{% endblock %}
 {% block content %}
-<div class="detail">
+<div class="detail-wrap">
+  <!-- ── 左列：封面区（拖拽上传/九宫格/自动选取）── -->
   <div class="cover-col">
     <div id="cover-drop" title="拖图片到此处，或点击下方「📤 上传封面」">
       <img class="cover-big" src="{{ url_for('cover', game_id=g.id) }}" alt="">
     </div>
     <input type="file" id="cover-file" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif" hidden>
-    <button id="btn-upload-cover" style="margin-top:6px;">📤 上传封面（拖图或点此选文件）</button>
+    <div class="cover-actions">
+      <button id="btn-upload-cover">📤 上传封面</button>
+      <button id="auto-cover">🎯 自动选取</button>
+    </div>
     <h3>本目录图片（点击设为封面）</h3>
-    <div class="imgpick">
-      {% for img in images %}
+    <div class="imggrid">
+    {% for img in images %}
       <img class="pick {% if img == g.cover_path %}cur{% endif %}"
-           src="{{ url_for('image', game_id=g.id, filename=img|replace(g.path + '\\', '')|replace(g.path + '/', '')) }}"
-           data-path="{{ img }}" alt="">
-      {% endfor %}
-      {% if not images %}<p>目录里没有图片</p>{% endif %}
+           src="/image/{{ g.id }}/{{ img | replace(g.path ~ '/', '') }}"
+           data-path="{{ img }}" alt="" loading="lazy">
+    {% endfor %}
     </div>
-    <button id="auto-cover">🎯 自动选取封面</button>
   </div>
+
+  <!-- ── 右列：信息/启动/抓取/备注 ── -->
   <div class="info-col">
-    <h1>{{ g.title_manual or g.title or g.folder_name }}</h1>
-    <table class="info">
-      {% if g.dlsite_meta and dl_rating %}
-      <tr><th>DLsite 评分</th><td>★{{ dl_rating }}{% if dl_rating_count %} <span class="src-badge">{{ dl_rating_count }} 人评价</span>{% endif %}</td></tr>
-      {% endif %}
-      <tr><th>作者/社团</th>
-        <td><span class="coderow">
-          <input type="text" id="circle-input" class="fnum" style="width:180px;" value="{{ g.circle_manual or circle }}" placeholder="社团名">
-          <button id="btn-set-circle" class="mini">保存社团</button>
-        </span>
-        {% if g.circle_manual %}<span class="hint">（手写）</span>{% elif circle %}<span class="src-badge">{{ circle_src }}</span>{% endif %}</td></tr>
-      <tr><th>番号</th><td>
-        {% if g.codes.dlsite %}
-        {{ g.codes.dlsite | join(', ') }} <a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="在 DLsite 打开该作品页">🔗 点我跳转</a>
-        <span class="coderow" style="margin-left:8px;">
-          <input type="text" id="code-replace-input" class="fnum" placeholder="{{ g.codes.dlsite[0] }}" title="输入新番号替换当前主番号（RJ/RE/VJ + 数字），保存后强制重抓">
-          <button id="btn-replace-code" title="改写主番号并强制重抓（旧番号移除、绕过本地缓存）">✏️ 改番号</button>
-        </span>
-        {% else %}
-        —
-        <span class="coderow">
-          <input type="text" id="code-input" class="fnum" placeholder="RJ01576207" title="输入 DLsite 番号（RJ/RE/VJ + 数字）">
-          <button id="btn-set-code" title="补录番号并立即抓取信息">补录并抓取</button>
-        </span>
+
+    <div class="dsection">
+      <h3>⭐ 个人评分</h3>
+      <div class="stars" id="stars">
+        {% for i in range(5) %}<span class="star" data-v="{{ i + 1 }}">{{ '★' if i < g.rating else '☆' }}</span>{% endfor %}
+      </div>
+    </div>
+
+    <div class="dsection">
+      <h3>📋 元数据</h3>
+      <table class="info dtable">
+        <tbody>
+        {% if dl_rating %}
+        <tr><th>DLsite 评分</th><td>★{{ dl_rating }}{% if dl_rating_count %} <span class="src-badge">{{ dl_rating_count }} 人评价</span>{% endif %}</td></tr>
         {% endif %}
-      </td></tr>
-      </td></tr>
-      <tr><th>下载日期</th>
-        <td>
-          <span class="coderow">
-            <input type="text" id="date-input" class="fnum" style="width:110px;" value="{{ g.date_manual or g.date or '' }}" placeholder="YYYY-MM-DD" title="手写下载日期（重扫不覆盖）；清空保存=恢复目录名日期">
-            <button id="btn-set-date" class="mini">保存日期</button>
+        <tr><th>作者/社团</th><td>
+          <span class="val">{{ g.circle_manual or circle or '—' }}{% if g.circle_manual %} <span class="hint">（手写）</span>{% elif circle %} <span class="src-badge">{{ circle_src }}</span>{% endif %}</span>
+          <button class="mini edit-btn" data-edit="circle" title="编辑社团">✏️</button>
+          <span class="editbox" id="edit-circle" hidden>
+            <input type="text" id="circle-input" class="fnum" value="{{ g.circle_manual or circle }}" placeholder="社团名（清空=恢复自动值）">
+            <button class="mini" id="btn-set-circle">保存</button>
+            <button class="mini" data-cancel>取消</button>
           </span>
-          {% if g.date_manual %}<span class="hint">（手写）</span>{% endif %}
         </td></tr>
-      <tr><th>引擎</th>
-        <td><span class="coderow">
-          <input type="text" id="engine-input" class="fnum" style="width:140px;" value="{{ g.engine_manual or g.engine }}" placeholder="引擎">
-          <button id="btn-set-engine" class="mini">保存引擎</button>
-        </span>
-        {% if g.engine_manual %}<span class="hint">（手写）</span>{% endif %}</td></tr>
-      <tr><th>版本</th>
-        <td><span class="coderow">
-          <input type="text" id="version-input" class="fnum" style="width:120px;" value="{{ g.version_manual or g.version }}" placeholder="如 1.06">
-          <button id="btn-set-version" class="mini">保存版本</button>
-        </span>
-        {% if g.version_manual %}<span class="hint">（手写）</span>{% elif g.version %}<span class="hint">（目录名提取）</span>{% endif %}</td></tr>
-      <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
-      <tr><th>目录</th><td class="mono">{{ g.path }} <button id="btn-open-dir" class="mini">📂 打开目录</button></td></tr>
-      <tr><th>启动候选</th><td class="mono">{{ g.exe_candidates | join(', ') or '—' }}</td></tr>
-      {% if root_cands | length > 1 %}
-      <tr><th>游戏根目录</th><td>
-        <select id="root-select" title="目录内存在多个版本时手动指定真游戏目录">
-          <option value="" {% if not g.root_override %}selected{% endif %}>自动识别{% if g.game_root %}（{{ g.game_root }}）{% endif %}</option>
-          {% for rc in root_cands %}
-          <option value="{{ rc }}" {% if g.root_override == rc %}selected{% endif %}>{{ rc }}</option>
-          {% endfor %}
+        <tr><th>番号</th><td>
+          <span class="val mono">{% if g.codes.dlsite %}{{ g.codes.dlsite | join(', ') }} <a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="在 DLsite 打开该作品页">🔗</a>{% else %}—{% endif %}</span>
+          <button class="mini edit-btn" data-edit="code" title="{{ '改写主番号（旧番号移除）' if g.codes.dlsite else '补录番号' }}">✏️</button>
+          <span class="editbox" id="edit-code" hidden>
+            <input type="text" id="code-input" class="fnum" placeholder="RJ01576207" title="输入 DLsite 番号（RJ/RE/VJ + 数字）">
+            <button class="mini" id="btn-set-code" title="{{ '改写主番号并强制重抓' if g.codes.dlsite else '补录番号并立即抓取信息' }}">{{ '改番号并重抓' if g.codes.dlsite else '补录并抓取' }}</button>
+            <button class="mini" data-cancel>取消</button>
+          </span>
+        </td></tr>
+        <tr><th>下载日期</th><td>
+          <span class="val">{{ g.date_manual or g.date or '—' }}{% if g.date_manual %} <span class="hint">（手写）</span>{% endif %}</span>
+          <button class="mini edit-btn" data-edit="date" title="手写日期（重扫不覆盖）">✏️</button>
+          <span class="editbox" id="edit-date" hidden>
+            <input type="text" id="date-input" class="fnum" value="{{ g.date_manual or g.date or '' }}" placeholder="YYYY-MM-DD" title="手写下载日期（重扫不覆盖）；清空保存=恢复目录名日期">
+            <button class="mini" id="btn-set-date">保存</button>
+            <button class="mini" data-cancel>取消</button>
+          </span>
+        </td></tr>
+        <tr><th>引擎</th><td>
+          <span class="val">{{ g.engine }}{% if g.engine_manual %} <span class="hint">（手写）</span>{% endif %}</span>
+          <button class="mini edit-btn" data-edit="engine" title="编辑引擎">✏️</button>
+          <span class="editbox" id="edit-engine" hidden>
+            <input type="text" id="engine-input" class="fnum" value="{{ g.engine_manual or g.engine }}" placeholder="引擎（清空=恢复自动值）">
+            <button class="mini" id="btn-set-engine">保存</button>
+            <button class="mini" data-cancel>取消</button>
+          </span>
+        </td></tr>
+        <tr><th>版本</th><td>
+          <span class="val">{{ g.version or '—' }}{% if g.version_manual %} <span class="hint">（手写）</span>{% elif g.version %} <span class="hint">（目录名提取）</span>{% endif %}</span>
+          <button class="mini edit-btn" data-edit="version" title="编辑版本">✏️</button>
+          <span class="editbox" id="edit-version" hidden>
+            <input type="text" id="version-input" class="fnum" value="{{ g.version_manual or g.version }}" placeholder="如 1.06（清空=恢复自动值）">
+            <button class="mini" id="btn-set-version">保存</button>
+            <button class="mini" data-cancel>取消</button>
+          </span>
+        </td></tr>
+        <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
+        <tr><th>标签</th><td>
+          <span class="val tagval">{% if g.tags %}{% for t in g.tags %}<span class="tag">{{ t }}</span>{% endfor %}{% else %}—{% endif %}{% if g.tags_manual %} <span class="hint">（手写）</span>{% endif %}</span>
+          <button class="mini edit-btn" data-edit="tags" title="编辑标签（逗号分隔；清空=恢复自动值）">✏️</button>
+          <span class="editbox" id="edit-tags" hidden>
+            <input type="text" id="tags-input" class="fnum" style="width:280px;" value="{{ g.tags | join(', ') }}" placeholder="标签，逗号分隔">
+            <button class="mini" id="btn-set-tags">保存</button>
+            <button class="mini" data-cancel>取消</button>
+          </span>
+        </td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="dsection">
+      <h3>▶ 启动</h3>
+      <div class="launchbox">
+        <select id="launch-mode" title="direct=直接运行；mtool=经 MTool；mtool_manual=只拉起 MTool 手动选">
+          <option value="direct" {% if g.launch_mode == 'direct' %}selected{% endif %}>direct 直接启动</option>
+          <option value="mtool" {% if g.launch_mode == 'mtool' %}selected{% endif %}>mtool 转区</option>
+          <option value="mtool_manual" {% if g.launch_mode == 'mtool_manual' %}selected{% endif %}>mtool 手动选游戏</option>
         </select>
-        <span id="root-msg" class="mono"></span>
-      </td></tr>
+        <select id="exe-select" title="选择启动候选 exe">
+          {% for exe in g.exe_candidates %}
+          <option value="{{ exe }}" {% if g.exe_override == exe %}selected{% endif %}>{{ exe }}</option>
+          {% endfor %}
+          {% if not g.exe_candidates %}<option value="">（无候选）</option>{% endif %}
+        </select>
+        <button id="btn-launch">▶ 启动游戏</button>
+        <button id="btn-open-dir" class="mini">📂 打开目录</button>
+        <button id="btn-diagnose" class="mini">🔎 诊断</button>
+      </div>
+      <div class="longvals">
+        <details class="longval">
+          <summary title="{{ g.path }}">📁 目录：<span class="clamp mono">{{ g.path }}</span></summary>
+          <div class="mono longval-full">{{ g.path }}</div>
+        </details>
+        {% if g.exe_candidates %}
+        <details class="longval">
+          <summary title="{{ g.exe_candidates | join(', ') }}">🧩 启动候选（{{ g.exe_candidates | length }} 个，点击展开）</summary>
+          <div class="mono longval-full">{{ g.exe_candidates | join('  ·  ') }}</div>
+        </details>
+        {% endif %}
+        {% if root_cands | length > 1 %}
+        <div class="frow">
+          <span class="flabel">游戏根目录</span>
+          <select id="root-select" title="目录内存在多个版本时手动指定真游戏目录">
+            <option value="" {% if not g.root_override %}selected{% endif %}>自动识别{% if g.game_root %}（{{ g.game_root }}）{% endif %}</option>
+            {% for rc in root_cands %}
+            <option value="{{ rc }}" {% if g.root_override == rc %}selected{% endif %}>{{ rc }}</option>
+            {% endfor %}
+          </select>
+          <span id="root-msg" class="mono"></span>
+        </div>
+        {% endif %}
+      </div>
+      <p id="launch-msg" class="mono"></p>
+      <pre id="tool-msg" class="diag" hidden></pre>
+    </div>
+
+    <div class="dsection">
+      <h3>🌐 DLsite</h3>
+      <div class="toolrow">
+        <button id="btn-fetch">🌐 抓取信息</button>
+        <label class="fenable" title="勾选后忽略本地缓存强制重抓（元数据功能升级后用，如补 DLsite 评分）">
+          <input type="checkbox" id="force-fetch">强制重抓
+        </label>
+        <button id="btn-fetch-cover">🖼 官方封面下载</button>
+      </div>
+      <span id="fetch-msg" class="mono"></span>
+      {% if g.dlsite_meta %}
+      <details class="metadetails">
+        <summary>原始元数据 JSON（点开查看）</summary>
+        <div id="dlsite-meta" class="mono">{{ g.dlsite_meta }}</div>
+      </details>
       {% endif %}
-    </table>
-    <div class="tags">{% for t in g.tags %}<span class="tag">{{ t }}</span>{% endfor %}</div>
-    <div class="coderow" style="margin-top:6px;">
-      <input type="text" id="tags-input" class="fnum" style="width:280px;" value="{{ g.tags | join(', ') }}" placeholder="标签，逗号分隔" title="手写标签（逗号分隔）；清空保存=恢复自动标签">
-      <button id="btn-set-tags" class="mini">保存标签</button>
-      {% if g.tags_manual %}<span class="hint">（手写）</span>{% endif %}
     </div>
 
-    <h3>⭐ 个人评分</h3>
-    <div class="stars" id="stars">
-      {% for i in range(5) %}<span class="star" data-v="{{ i + 1 }}">{{ '★' if i < g.rating else '☆' }}</span>{% endfor %}
+    <div class="dsection">
+      <h3>📝 备注</h3>
+      <textarea id="notes" rows="4">{{ g.notes }}</textarea>
+      <div class="form-actions"><button id="save-notes">保存备注</button></div>
     </div>
 
-    <h3>DLsite 元数据</h3>
-    <button id="btn-fetch">🌐 抓取 DLsite 信息</button>
-    <label class="fenable" title="勾选后忽略本地缓存强制重抓（元数据功能升级后用，如补 DLsite 评分）">
-      <input type="checkbox" id="force-fetch">强制重抓
-    </label>
-    <span id="fetch-msg" class="mono"></span>
-    {% if g.dlsite_meta %}
-    <details class="metadetails">
-      <summary>原始元数据 JSON（点开查看）</summary>
-      <div id="dlsite-meta" class="mono">{{ g.dlsite_meta }}</div>
-    </details>
-    {% endif %}
-
-    <h3>备注</h3>
-    <textarea id="notes" rows="4">{{ g.notes }}</textarea>
-    <button id="save-notes">保存备注</button>
-
-    <h3>启动</h3>
-    <div class="launchbox">
-      <select id="launch-mode">
-        <option value="direct" {% if g.launch_mode == 'direct' %}selected{% endif %}>direct 直接运行</option>
-        <option value="mtool" {% if g.launch_mode == 'mtool' %}selected{% endif %}>mtool 经 MTool 启动</option>
-        <option value="mtool_manual" {% if g.launch_mode == 'mtool_manual' %}selected{% endif %}>mtool 手动模式（MTool 主页选游戏）</option>
-      </select>
-      <select id="exe-select">
-        {% for exe in g.exe_candidates %}
-        <option value="{{ exe }}" {% if g.exe_override == exe %}selected{% endif %}>{{ exe }}</option>
-        {% endfor %}
-        {% if not g.exe_candidates %}<option value="">（无候选）</option>{% endif %}
-      </select>
-      <button id="btn-launch">▶ 启动游戏</button>
-    </div>
-    <div class="toolrow">
-      <button id="btn-fetch-cover">🖼 DLsite 官方封面下载</button>
-      <button id="btn-diagnose">🔎 启动诊断</button>
+    <div class="dsection dsection-danger">
       <button id="btn-delete" class="danger">🗑 删除记录</button>
+      <span class="hint">只删库内记录，磁盘文件不动</span>
     </div>
-    <pre id="tool-msg" class="diag" hidden></pre>
-    <p id="launch-msg" class="mono"></p>
   </div>
 </div>
 
 <script>
 const gid = {{ g.id }};
-// 拖图上传封面（TCY 2026-11-30）
+
+/* ── 编辑组件通用：✏️ 展开 / 取消收起 ── */
+document.querySelectorAll('.edit-btn').forEach(b => b.onclick = () => {
+  const box = document.getElementById('edit-' + b.dataset.edit);
+  const td = b.closest('td');
+  box.hidden = !box.hidden;
+  td.querySelector('.val').style.display = box.hidden ? '' : 'none';
+  b.style.display = box.hidden ? '' : 'none';
+  if (!box.hidden) { const i = box.querySelector('input'); if (i) i.focus(); }
+});
+document.querySelectorAll('.editbox [data-cancel]').forEach(b => b.onclick = () => {
+  const box = b.closest('.editbox');
+  box.hidden = true;
+  box.closest('td').querySelector('.val').style.display = '';
+  const btn = box.closest('td').querySelector('.edit-btn');
+  if (btn) btn.style.display = '';
+});
+function closeEdit(name) {
+  const box = document.getElementById('edit-' + name);
+  if (box) { box.hidden = true;
+    const td = box.closest('td');
+    const v = td && td.querySelector('.val'); if (v) v.style.display = '';
+    const btn = td && td.querySelector('.edit-btn'); if (btn) btn.style.display = ''; }
+}
+
+/* ── 封面：点选/拖拽/上传/自动 ── */
+document.querySelectorAll('.pick').forEach(img => {
+  img.onclick = async () => {
+    const r = await fetch(`/api/cover/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'image=' + encodeURIComponent(img.dataset.path)});
+    if ((await r.json()).ok) {
+      document.querySelector('.cover-big').src = '{{ url_for("cover", game_id=g.id) }}?' + Date.now();
+      document.querySelectorAll('.pick').forEach(p => p.classList.remove('cur'));
+      img.classList.add('cur');
+      tglToast('✓ 封面已更新');
+    } else {
+      tglToast('✗ 封面设置失败', false);
+    }
+  };
+});
+document.getElementById('auto-cover').onclick = async () => {
+  await fetch(`/api/cover/${gid}`, {method: 'POST'});
+  tglToast('✓ 已自动选取封面');
+  location.reload();
+};
 const dropZone = document.getElementById('cover-drop');
 const fileInput = document.getElementById('cover-file');
 document.getElementById('btn-upload-cover').onclick = () => fileInput.click();
@@ -164,50 +248,115 @@ function uploadCoverFile(file) {
       }
     }).catch(() => tglToast('✗ 上传失败', false));
 }
-document.querySelectorAll('.pick').forEach(img => {
-  img.onclick = async () => {
-    const r = await fetch(`/api/cover/${gid}`, {method: 'POST',
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body: 'image=' + encodeURIComponent(img.dataset.path)});
-    if ((await r.json()).ok) {
-      document.querySelector('.cover-big').src = '{{ url_for("cover", game_id=g.id) }}?' + Date.now();
-      document.querySelectorAll('.pick').forEach(p => p.classList.remove('cur'));
-      img.classList.add('cur');
-      tglToast('✓ 封面已更新');
-    } else {
-      tglToast('✗ 封面设置失败', false);
-    }
-  };
-});
-document.getElementById('auto-cover').onclick = async () => {
-  await fetch(`/api/cover/${gid}`, {method: 'POST'});
-  tglToast('✓ 已自动选取封面');
-  location.reload();
-};
-document.querySelectorAll('.star').forEach(s => {
-  s.onclick = async () => {
+
+/* ── 个人评分 ── */
+document.querySelectorAll('.star').forEach(star => {
+  star.onclick = async () => {
     const r = await fetch(`/api/rating/${gid}`, {method: 'POST',
       headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body: 'rating=' + s.dataset.v});
+      body: 'rating=' + star.dataset.v});
     const j = await r.json();
     if (j.ok) {
       document.querySelectorAll('.star').forEach((el, i) =>
-        el.textContent = i < +s.dataset.v ? '★' : '☆');
-      tglToast('✓ 个人评分已保存：' + s.dataset.v + ' 星');
+        el.textContent = i < +star.dataset.v ? '★' : '☆');
+      tglToast('✓ 个人评分已保存：' + star.dataset.v + ' 星');
     } else {
       tglToast('✗ ' + (j.message || '评分保存失败'), false);
     }
   };
 });
-const rootSel = document.getElementById('root-select');
-if (rootSel) rootSel.onchange = async () => {
-  const r = await fetch(`/api/root_override/${gid}`, {method: 'POST',
-    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-    body: 'root=' + encodeURIComponent(rootSel.value)});
-  const j = await r.json();
-  document.getElementById('root-msg').textContent = (j.ok ? '✓ ' : '✗ ') + (j.message || '');
-  if (j.ok) tglToast('✓ 生效根目录已保存：' + rootSel.value);
-};
+
+/* ── 元数据编辑保存 ── */
+document.getElementById('btn-set-circle').onclick = () => tglBusy(
+  document.getElementById('btn-set-circle'), async () => {
+    const r = await fetch(`/api/edit_meta/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'circle=' + encodeURIComponent(document.getElementById('circle-input').value.trim())});
+    const j = await r.json();
+    tglToast(j.ok ? '✓ ' + j.message : '✗ ' + (j.message || '保存失败'), j.ok);
+    if (j.ok) setTimeout(() => location.reload(), 1200);
+  });
+document.getElementById('btn-set-engine').onclick = () => tglBusy(
+  document.getElementById('btn-set-engine'), async () => {
+    const r = await fetch(`/api/edit_meta/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'engine=' + encodeURIComponent(document.getElementById('engine-input').value.trim())});
+    const j = await r.json();
+    tglToast(j.ok ? '✓ ' + j.message : '✗ ' + (j.message || '保存失败'), j.ok);
+    if (j.ok) setTimeout(() => location.reload(), 1200);
+  });
+document.getElementById('btn-set-version').onclick = () => tglBusy(
+  document.getElementById('btn-set-version'), async () => {
+    const r = await fetch(`/api/edit_meta/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'version=' + encodeURIComponent(document.getElementById('version-input').value.trim())});
+    const j = await r.json();
+    tglToast(j.ok ? '✓ ' + j.message : '✗ ' + (j.message || '保存失败'), j.ok);
+    if (j.ok) setTimeout(() => location.reload(), 1200);
+  });
+document.getElementById('btn-set-tags').onclick = () => tglBusy(
+  document.getElementById('btn-set-tags'), async () => {
+    const r = await fetch(`/api/edit_meta/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'tags=' + encodeURIComponent(document.getElementById('tags-input').value.trim())});
+    const j = await r.json();
+    tglToast(j.ok ? '✓ ' + j.message : '✗ ' + (j.message || '保存失败'), j.ok);
+    if (j.ok) setTimeout(() => location.reload(), 1200);
+  });
+document.getElementById('btn-set-date').onclick = () => tglBusy(
+  document.getElementById('btn-set-date'), async () => {
+    const r = await fetch(`/api/set_date/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'date=' + encodeURIComponent(document.getElementById('date-input').value.trim())});
+    const j = await r.json();
+    if (j.ok) {
+      tglToast('✓ ' + j.message);
+      setTimeout(() => location.reload(), 1200);
+    } else {
+      tglToast('✗ ' + (j.message || '日期保存失败'), false);
+    }
+  });
+
+/* ── 番号：改番号（有）/补录（无） ── */
+const codeInput = document.getElementById('code-input');
+document.getElementById('btn-set-code').onclick = () => tglBusy(
+  document.getElementById('btn-set-code'), async () => {
+    const code = codeInput.value.trim().toUpperCase();
+    if (!code) return;
+    {% if g.codes.dlsite %}
+    const r = await fetch(`/api/replace_code/${gid}`,
+      {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+       body: 'code=' + encodeURIComponent(code)});
+    {% else %}
+    const r = await fetch(`/api/set_code/${gid}`,
+      {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+       body: 'code=' + encodeURIComponent(code)});
+    {% endif %}
+    const j = await r.json();
+    if (j.ok) {
+      tglToast('✓ 番号已保存：' + code + '，抓取信息中…');
+      const r2 = await fetch(`/api/fetch/${gid}`, {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'force=1'});
+      const j2 = await r2.json();
+      if (j2.ok) tglToast('✓ 重抓成功: ' + (j2.meta.title || ''));
+      else tglToast('⚠ 番号已保存，但抓取失败：' + (j2.message || '未知'), false, 12000);
+      setTimeout(() => location.reload(), 2500);
+    } else {
+      tglToast('❌ ' + j.message, false);
+    }
+  });
+
+/* ── 启动区 ── */
+if (document.getElementById('root-select')) {
+  const rootSel = document.getElementById('root-select');
+  rootSel.onchange = async () => {
+    const r = await fetch(`/api/root_override/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'root=' + encodeURIComponent(rootSel.value)});
+    const j = await r.json();
+    document.getElementById('root-msg').textContent = (j.ok ? '✓ ' : '✗ ') + (j.message || '');
+    if (j.ok) tglToast('✓ 生效根目录已保存：' + rootSel.value);
+  };
+}
 document.getElementById('launch-mode').onchange = async () => {
   const r = await fetch(`/api/launch_mode/${gid}`, {method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded'},
@@ -228,40 +377,79 @@ document.getElementById('btn-open-dir').onclick = () => tglBusy(
   document.getElementById('btn-open-dir'), async () => {
     const r = await fetch(`/api/open_folder/${gid}`, {method: 'POST'});
     const j = await r.json();
-    document.getElementById('launch-msg').textContent =
-      j.ok ? '✓ 已打开资源管理器' : '✗ ' + (j.message || '失败');
-    if (!j.ok) tglToast('✗ ' + (j.message || '打开失败'), false);
+    tglToast(j.ok ? '✓ 已打开资源管理器' : '✗ ' + (j.message || '打开失败'), j.ok);
   });
+document.getElementById('btn-launch').onclick = () => tglBusy(
+  document.getElementById('btn-launch'), async () => {
+    const body = 'exe=' + encodeURIComponent(document.getElementById('exe-select').value);
+    const r = await fetch(`/api/launch/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body});
+    const j = await r.json();
+    document.getElementById('launch-msg').textContent =
+      j.ok ? '🚀 ' + j.message : '❌ ' + j.message;
+    if (!j.ok) tglToast('❌ ' + j.message, false);
+  });
+document.getElementById('btn-diagnose').onclick = () => tglBusy(
+  document.getElementById('btn-diagnose'), async () => {
+    const out = document.getElementById('tool-msg');
+    out.hidden = false;
+    out.textContent = '诊断中…';
+    const r = await fetch(`/api/diagnose/${gid}`);
+    const j = await r.json();
+    if (!j.ok) { out.textContent = '✗ ' + (j.message || '诊断失败'); return; }
+    const lines = [`exe ${j.exe_count} 个（全深度扫描）：`];
+    j.all_exes.slice(0, 12).forEach((p, i) => lines.push(`  ${i + 1}. ${p}`));
+    if (j.exe_count > 12) lines.push(`  …共 ${j.exe_count} 个`);
+    lines.push('', `顶层文件 ${j.top_files.length} 个：`);
+    lines.push('  ' + j.top_files.slice(0, 14).join('  '));
+    out.textContent = lines.join('\n');
+  });
+
+/* ── DLsite 区 ── */
 document.getElementById('btn-fetch-cover').onclick = () => tglBusy(
   document.getElementById('btn-fetch-cover'), async () => {
-  const msg = document.getElementById('launch-msg');
-  msg.textContent = '下载官方封面…';
-  const r = await fetch(`/api/cover_from_dlsite/${gid}`, {method: 'POST'});
-  const j = await r.json();
-  if (j.ok) {
-    document.querySelector('.cover-big').src = `{{ url_for('cover', game_id=g.id) }}?t=${Date.now()}`;
-    msg.textContent = '✓ 封面已存入工具目录 covers/';
-    tglToast('✓ 官方封面已下载并存入工具目录');
-  } else {
-    msg.textContent = '✗ ' + (j.message || '失败');
-    tglToast('✗ ' + (j.message || '封面下载失败'), false);
-  }
-});
-document.getElementById('btn-diagnose').onclick = async () => {
-  const out = document.getElementById('tool-msg');
-  out.hidden = false;
-  out.textContent = '诊断中…';
-  const r = await fetch(`/api/diagnose/${gid}`);
-  const j = await r.json();
-  if (!j.ok) { out.textContent = '✗ ' + (j.message || '诊断失败'); return; }
-  const lines = [`exe ${j.exe_count} 个（全深度扫描）：`];
-  j.all_exes.slice(0, 12).forEach((p, i) => lines.push(`  ${i + 1}. ${p}`));
-  if (j.exe_count > 12) lines.push(`  …共 ${j.exe_count} 个`);
-  lines.push('', `顶层文件 ${j.top_files.length} 个：`);
-  lines.push('  ' + j.top_files.slice(0, 14).join('  '));
-  out.textContent = lines.join('\n');
-};
+    const msg = document.getElementById('fetch-msg');
+    msg.textContent = '下载官方封面…';
+    const r = await fetch(`/api/cover_from_dlsite/${gid}`, {method: 'POST'});
+    const j = await r.json();
+    if (j.ok) {
+      document.querySelector('.cover-big').src = `{{ url_for('cover', game_id=g.id) }}?t=${Date.now()}`;
+      msg.textContent = '✓ 封面已存入工具目录 covers/';
+      tglToast('✓ 官方封面已下载并存入工具目录');
+    } else {
+      msg.textContent = '✗ ' + (j.message || '失败');
+      tglToast('✗ ' + (j.message || '封面下载失败'), false);
+    }
+  });
+document.getElementById('btn-fetch').onclick = () => tglBusy(
+  document.getElementById('btn-fetch'), async () => {
+    const msg = document.getElementById('fetch-msg');
+    const force = document.getElementById('force-fetch')?.checked ? 'force=1' : '';
+    msg.textContent = force ? '强制重抓中（限速 3 秒/请求）…' : '抓取中（限速 3 秒/请求）…';
+    const r = await fetch(`/api/fetch/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: force});
+    const j = await r.json();
+    if (j.ok) {
+      msg.textContent = '✓ 抓到: ' + (j.meta.title || '') + ' / ' + (j.meta.circle || '') + '，刷新页面…';
+      if (j.tags_added.length) msg.textContent += ' | 新标签: ' + j.tags_added.join(', ');
+      document.getElementById('dlsite-meta').textContent = JSON.stringify(j.meta);
+      tglToast('✓ 抓到: ' + (j.meta.title || '') + (force ? '（已强制重抓）' : '') + '，刷新中…');
+      setTimeout(() => location.reload(), 2500);
+    } else {
+      msg.textContent = '❌ ' + j.message;
+      tglToast('❌ ' + j.message, false);
+    }
+  });
 
+/* ── 备注/删除 ── */
+document.getElementById('save-notes').onclick = () => tglBusy(
+  document.getElementById('save-notes'), async () => {
+    const r = await fetch(`/api/notes/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'notes=' + encodeURIComponent(document.getElementById('notes').value)});
+    const j = await r.json();
+    tglToast(j.ok ? '✓ 备注已保存' : '✗ ' + (j.message || '备注保存失败'), j.ok);
+  });
 document.getElementById('btn-delete').onclick = () => tglBusy(
   document.getElementById('btn-delete'), async () => {
     if (!confirm('确认删除该条库内记录？\n只删记录，磁盘游戏文件不动。\n注意：若游戏目录仍在，下次扫描会重新录入；目录已删除的（缺失记录）不会被重新录入。')) return;
@@ -274,128 +462,5 @@ document.getElementById('btn-delete').onclick = () => tglBusy(
       tglToast('✗ ' + (j.message || '删除失败'), false);
     }
   });
-
-document.getElementById('btn-launch').onclick = () => tglBusy(
-  document.getElementById('btn-launch'), async () => {
-  const body = 'exe=' + encodeURIComponent(document.getElementById('exe-select').value);
-  const r = await fetch(`/api/launch/${gid}`, {method: 'POST',
-    headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body});
-  const j = await r.json();
-  document.getElementById('launch-msg').textContent =
-    j.ok ? '🚀 ' + j.message : '❌ ' + j.message;
-  if (!j.ok) tglToast('❌ ' + j.message, false);
-});
-// 手写社团/引擎/标签（可编辑三件套）
-function editMetaField(field, value, btn) {
-  const fd = new FormData();
-  fd.append(field, value);
-  return fetch(`/api/edit_meta/${gid}`, {method: 'POST', body: fd})
-    .then(r => r.json()).then(j => {
-      tglToast(j.ok ? '✓ ' + j.message : '✗ ' + (j.message || '保存失败'), j.ok);
-      if (j.ok) setTimeout(() => location.reload(), 1200);
-      return j;
-    });
-}
-document.getElementById('btn-set-circle').onclick = () => tglBusy(
-  document.getElementById('btn-set-circle'),
-  () => editMetaField('circle', document.getElementById('circle-input').value.trim()));
-document.getElementById('btn-set-engine').onclick = () => tglBusy(
-  document.getElementById('btn-set-engine'),
-  () => editMetaField('engine', document.getElementById('engine-input').value.trim()));
-document.getElementById('btn-set-version').onclick = () => tglBusy(
-  document.getElementById('btn-set-version'),
-  () => editMetaField('version', document.getElementById('version-input').value.trim()));
-document.getElementById('btn-set-tags').onclick = () => tglBusy(
-  document.getElementById('btn-set-tags'),
-  () => editMetaField('tags', document.getElementById('tags-input').value.trim()));
-// 手写下载日期
-const dateInput = document.getElementById('date-input');
-if (dateInput) document.getElementById('btn-set-date').onclick = () => tglBusy(
-  document.getElementById('btn-set-date'), async () => {
-    const r = await fetch(`/api/set_date/${gid}`, {method: 'POST',
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body: 'date=' + encodeURIComponent(dateInput.value.trim())});
-    const j = await r.json();
-    if (j.ok) {
-      tglToast('✓ ' + j.message);
-      setTimeout(() => location.reload(), 1200);
-    } else {
-      tglToast('✗ ' + (j.message || '日期保存失败'), false);
-    }
-  });
-const repInput = document.getElementById('code-replace-input');
-if (repInput) document.getElementById('btn-replace-code').onclick = () => tglBusy(
-  document.getElementById('btn-replace-code'), async () => {
-    const code = repInput.value.trim().toUpperCase();
-    if (!code) { tglToast('✗ 请输入新番号', false); return; }
-    if (code === '{{ g.codes.dlsite[0] }}') { tglToast('⚠ 新番号与当前相同，无需修改', false); return; }
-    const r = await fetch(`/api/replace_code/${gid}`, {method: 'POST',
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-      body: 'code=' + encodeURIComponent(code)});
-    const j = await r.json();
-    if (!j.ok) { tglToast('✗ ' + (j.message || '改番号失败'), false); return; }
-    tglToast('✓ ' + j.message + '，强制重抓中…');
-    const r2 = await fetch(`/api/fetch/${gid}`, {method: 'POST',
-      headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'force=1'});
-    const j2 = await r2.json();
-    if (j2.ok) {
-      tglToast('✓ 重抓成功: ' + (j2.meta.title || ''));
-    } else {
-      tglToast('⚠ 番号已改，但重抓失败：' + (j2.message || '未知') + '（可稍后手动抓取）', false, 12000);
-    }
-    setTimeout(() => location.reload(), 2500);
-  });
-const codeInput = document.getElementById('code-input');
-if (codeInput) document.getElementById('btn-set-code').onclick = () => tglBusy(
-  document.getElementById('btn-set-code'), async () => {
-  const code = codeInput.value.trim().toUpperCase();
-  if (!code) return;
-  const r = await fetch(`/api/set_code/${gid}`, {method: 'POST',
-    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-    body: 'code=' + encodeURIComponent(code)});
-  const j = await r.json();
-  if (j.ok) {
-    document.getElementById('fetch-msg').textContent = j.message;
-    tglToast('✓ 番号已补录：' + code + '，抓取信息中…');
-    const r2 = await fetch(`/api/fetch/${gid}`, {method: 'POST'});
-    const j2 = await r2.json();
-    if (j2.ok) {
-      tglToast('✓ 抓到: ' + (j2.meta.title || '') + '，刷新中…');
-    } else {
-      tglToast('⚠ 番号已补录，但抓取失败：' + (j2.message || '未知'), false, 12000);
-    }
-    setTimeout(() => location.reload(), 2500);
-  } else {
-    document.getElementById('fetch-msg').textContent = '❌ ' + j.message;
-    tglToast('❌ ' + j.message, false);
-  }
-});
-document.getElementById('btn-fetch').onclick = () => tglBusy(
-  document.getElementById('btn-fetch'), async () => {
-  const msg = document.getElementById('fetch-msg');
-  const force = document.getElementById('force-fetch')?.checked ? 'force=1' : '';
-  msg.textContent = force ? '强制重抓中（限速 3 秒/请求）…' : '抓取中（限速 3 秒/请求）…';
-  const r = await fetch(`/api/fetch/${gid}`, {method: 'POST',
-    headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: force});
-  const j = await r.json();
-  if (j.ok) {
-    msg.textContent = '✓ 抓到: ' + (j.meta.title || '') + ' / ' + (j.meta.circle || '') + '，刷新页面…';
-    if (j.tags_added.length) msg.textContent += ' | 新标签: ' + j.tags_added.join(', ');
-    document.getElementById('dlsite-meta').textContent = JSON.stringify(j.meta);
-    tglToast('✓ 抓到: ' + (j.meta.title || '') + (force ? '（已强制重抓）' : '') + '，刷新中…');
-    setTimeout(() => location.reload(), 2500);   // 提示留足可读时间再刷新
-  } else {
-    msg.textContent = '❌ ' + j.message;
-    tglToast('❌ ' + j.message, false);
-  }
-});
-document.getElementById('save-notes').onclick = () => tglBusy(
-  document.getElementById('save-notes'), async () => {
-  const r = await fetch(`/api/notes/${gid}`, {method: 'POST',
-    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-    body: 'notes=' + encodeURIComponent(document.getElementById('notes').value)});
-  const j = await r.json();
-  tglToast(j.ok ? '✓ 备注已保存' : '✗ ' + (j.message || '备注保存失败'), j.ok);
-});
 </script>
 {% endblock %}
