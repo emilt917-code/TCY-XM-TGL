@@ -23,6 +23,54 @@ from tgl.core.settings import Settings
 _scan_runner: ScanRunner | None = None
 
 
+def _circle_of(g) -> str:
+    """作者/社团有效值：手写 > DLsite 元数据 > 目录名解析（模块级：首页/导出共用）。"""
+    if g.get("circle_manual"):
+        return g["circle_manual"]
+    try:
+        meta = json.loads(g.get("dlsite_meta") or "{}")
+        if meta.get("circle"):
+            return " ".join(str(meta["circle"]).split())
+    except ValueError:
+        pass
+    return " ".join(parser_mod.extract_circle(g["folder_name"]).split())
+
+
+# 排序字段表（#7 原则：单一来源；新增可排序维度只改这里）
+# key -> (标签, 排序键函数, 默认方向)——点击一次正序、再点倒序（TCY 2026-12-01）
+def _ver_key(v):
+    try:
+        return tuple(int(x) for x in str(v).split("."))
+    except ValueError:
+        return (0,)
+
+
+_SORT_FIELDS = {
+    "date": ("📅 日期", lambda g: g.get("date") or "", "desc"),
+    "last_played": ("🕹️ 最近运行", lambda g: g.get("last_played") or 0, "desc"),
+    "play_count": ("🔁 运行次数", lambda g: g.get("play_count") or 0, "desc"),
+    "rating": ("⭐ 个人评分", lambda g: g.get("rating") or 0, "desc"),
+    "dl_rating": ("🌐 DLsite评分", lambda g: float((json.loads(
+        g.get("dlsite_meta") or "{}").get("dl_rating") or 0)), "desc"),
+    "circle": ("🏢 社团", lambda g: _circle_of(g).lower(), "asc"),
+    "folder_name": ("📁 名称", lambda g: (g.get("folder_name") or "").lower(), "asc"),
+    "version": ("🎮 版本", lambda g: _ver_key(g.get("version_manual")
+                                              or g.get("version") or "0"), "desc"),
+    "size_bytes": ("💾 体积", lambda g: g.get("size_bytes") or 0, "desc"),
+}
+
+# 全量导出/导入的个人数据字段（#7 原则：单一来源字典，新增字段只改这里）
+# (导出键, 回写字段)：回写=手写覆盖层的用 *_manual（抵抗重扫），其余直写
+_FULL_GAME_FIELDS = [
+    ("rating", "rating"), ("notes", "notes"), ("tags", "tags_manual"),
+    ("title_manual", "title_manual"), ("cover_path", "cover_path"),
+    ("launch_mode", "launch_mode"), ("exe_override", "exe_override"),
+    ("root_override", "root_override"), ("dlsite_meta", "dlsite_meta"),
+    ("version", "version_manual"), ("date", "date_manual"),
+    ("engine", "engine_manual"), ("circle", "circle_manual"),
+]
+
+
 def create_app(db_path: str | None = None, settings_path: str | None = None) -> Flask:
     global _scan_runner
     app = Flask(__name__)
@@ -116,7 +164,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         from collections import Counter
 
         q = request.args.get("q", "").strip()
-        sort = request.args.get("sort", "date DESC")
+        sort_field = request.args.get("sort", "date")
+        sort_dir = request.args.get("dir", _SORT_FIELDS.get(sort_field, ("", None, "desc"))[2])
+        if sort_field not in _SORT_FIELDS:
+            sort_field, sort_dir = "date", "desc"
+        page = max(request.args.get("page", 1, type=int) or 1, 1)
+        page_size = int(settings.get("page_size") or 0)
         engines_sel = [e for e in request.args.getlist("engine") if e]
         circles_sel = [c for c in request.args.getlist("circle") if c]
         tags_sel = [t for t in request.args.getlist("tag") if t]
@@ -128,22 +181,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         year_from = request.args.get("year_from", "", type=str).strip()
         year_to = request.args.get("year_to", "", type=str).strip()
 
-        def _circle_of(g) -> str:
-            """作者/社团：手写优先 > DLsite 元数据 > 目录名解析。"""
-            if g.get("circle_manual"):
-                return g["circle_manual"]
-            try:
-                meta = json.loads(g.get("dlsite_meta") or "{}")
-                if meta.get("circle"):
-                    return " ".join(str(meta["circle"]).split())
-            except ValueError:
-                pass
-            return " ".join(parser_mod.extract_circle(g["folder_name"]).split())
-
-        try:
-            all_games = db.list_games(order=sort)
-        except ValueError:
-            return "非法排序参数", 400
+        all_games = db.list_games(order="id")
 
         # ── 筛选器候选项（基于全量库）──
         engines_all = sorted(Counter(g["engine"] for g in all_games).items(),
@@ -220,6 +258,22 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         size_used = bool(size_min or size_max)
         active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
                                              versions_sel, rating_min, year_used, size_used))
+
+        # ── 排序（#2：字段字典 + 点击切向）──
+        label, key_fn, _defdir = _SORT_FIELDS[sort_field]
+        try:
+            games = sorted(games, key=key_fn, reverse=(sort_dir == "desc"))
+        except TypeError:
+            games = sorted(games, key=lambda g: 0)
+
+        # ── 分页（#3：page_size 设置，0=全部展示）──
+        total = len(games)
+        total_pages = (total + page_size - 1) // page_size if page_size > 0 else 1
+        page = min(page, max(total_pages, 1))
+        if page_size > 0:
+            games = games[(page - 1) * page_size: page * page_size]
+        page_info = {"page": page, "total_pages": total_pages, "total": total,
+                     "page_size": page_size}
         # 搜索/筛选行为落全局日志（复盘用；纯浏览 GET 不记）
         if q or active_count:
             oplog.log("SEARCH", f"q={q or '无'} 引擎{engines_sel or '[]'} "
@@ -228,12 +282,33 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                       f"年份[{year_from or ''}~{year_to or ''}] "
                       f"体积[{size_min or ''}~{size_max or ''}] → {len(games)} 结果")
         versions_count = Counter(g["version"] for g in all_games if g.get("version"))
+
+        # 排序 chips：href 保留现有全部查询参数，仅替换 sort/dir
+        from urllib.parse import urlencode as _urlencode
+        def _chip_href(field):
+            params = {k: request.args.getlist(k)
+                      for k in request.args if k not in ("sort", "dir", "page")}
+            params["sort"] = [field]
+            if sort_field == field:
+                params["dir"] = ["asc" if sort_dir == "desc" else "desc"]
+            else:
+                params["dir"] = [_SORT_FIELDS[field][2]]
+            return "/?" + _urlencode(params, doseq=True)
+        sort_chips = []
+        for f, (lbl, _kf, dd) in _SORT_FIELDS.items():
+            active = (f == sort_field)
+            arrow = ("▲" if sort_dir == "asc" else "▼") if active else ""
+            sort_chips.append({"field": f, "label": lbl, "active": active,
+                               "arrow": arrow, "href": _chip_href(f)})
+
         return render_template("index.html", games=games, stats=db.stats(),
+                               sort_chips=sort_chips, sort_field=sort_field,
+                               sort_dir=sort_dir, page_info=page_info,
                                versions_all=versions_all, versions_sel=versions_sel,
                                versions_count=versions_count,
                                engines_all=engines_all, circles_all=circles_all.most_common(),
                                tags_all=tags_all.most_common(), years_all=years_all,
-                               size_max_gb=size_max_gb, q=q, sort=sort,
+                               size_max_gb=size_max_gb, q=q,
                                engines_sel=engines_sel, circles_sel=circles_sel,
                                tags_sel=tags_sel, rating_min=rating_min,
                                size_min=size_min, size_max=size_max,
@@ -853,17 +928,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                  "port", "cover_exts") + cred_keys
                                 if settings.get(k)}}
         for g in db.list_games():
-            payload["games"].append({
-                "path": g["path"], "folder_name": g["folder_name"],
-                "codes": g["codes"], "rating": g["rating"],
-                "notes": g.get("notes") or "", "tags": g["tags"],
-                "title_manual": g.get("title_manual") or "",
-                "cover_path": g.get("cover_path") or "",
-                "launch_mode": g.get("launch_mode") or "direct",
-                "exe_override": g.get("exe_override") or "",
-                "root_override": g.get("root_override") or "",
-                "dlsite_meta": json.loads(g.get("dlsite_meta") or "{}")
-                if g.get("dlsite_meta") else {}})
+            rec = {"path": g["path"], "folder_name": g["folder_name"],
+                   "codes": g["codes"]}
+            for key, _w in _FULL_GAME_FIELDS:
+                rec[key] = g.get(key) or ""
+            rec["dlsite_meta"] = (json.loads(g.get("dlsite_meta") or "{}")
+                                  if g.get("dlsite_meta") else {})
+            payload["games"].append(rec)
         with open(path, "w", encoding="utf-8") as f:
             _json.dump(payload, f, ensure_ascii=False, indent=1)
         oplog.log("FULL-EXPORT", f"导出 {len(payload['games'])} 款 → {path}")
@@ -912,24 +983,19 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 missing.append(rec.get("folder_name") or rec.get("path"))
                 continue
             fields = {}
-            if rec.get("rating"):
-                fields["rating"] = min(int(rec["rating"]), 5)
-            if rec.get("notes"):
-                fields["notes"] = rec["notes"]
-            if rec.get("tags"):
-                fields["tags"] = _json.dumps(sorted(set(rec["tags"])), ensure_ascii=False)
-            if rec.get("title_manual"):
-                fields["title_manual"] = rec["title_manual"]
-            if rec.get("cover_path"):
-                fields["cover_path"] = rec["cover_path"]
-            if rec.get("launch_mode"):
-                fields["launch_mode"] = rec["launch_mode"]
-            if rec.get("exe_override"):
-                fields["exe_override"] = rec["exe_override"]
-            if rec.get("root_override"):
-                fields["root_override"] = rec["root_override"]
-            if rec.get("dlsite_meta"):
-                fields["dlsite_meta"] = _json.dumps(rec["dlsite_meta"], ensure_ascii=False)
+            for key, write_to in _FULL_GAME_FIELDS:
+                val = rec.get(key)
+                if not val:
+                    continue
+                if key == "rating":
+                    fields[write_to] = min(int(val), 5)
+                elif key == "tags":
+                    fields[write_to] = _json.dumps(
+                        sorted(set(val)), ensure_ascii=False)
+                elif key == "dlsite_meta":
+                    fields[write_to] = _json.dumps(val, ensure_ascii=False)
+                else:
+                    fields[write_to] = val
             if fields:
                 db._set(g["id"], **fields)
                 updated += 1

@@ -61,12 +61,14 @@ def test_b4_missing_marked(tmp_path):
     assert any("RJ2" in x["folder_name"] for x in active)
 
 
-def test_b8_invalid_sort_400(tmp_path):
+def test_b8_invalid_sort_safe_fallback(tmp_path):
     from tgl.web.app import create_app
     app = create_app(db_path=str(tmp_path / "db.sqlite"),
                      settings_path=str(tmp_path / "st.json"))
+    # 排序重构后：未知/注入参数安全回退默认排序（不进 SQL 层，注入天然无效）
     r = app.test_client().get("/?sort=DROP%20TABLE")
-    assert r.status_code == 400
+    assert r.status_code == 200
+    assert "DROP TABLE" not in r.data.decode()[:2000]
 
 
 def test_b9_write_to_missing_id_404(tmp_path):
@@ -729,7 +731,7 @@ def test_version_extract_filter_manual(tmp_path):
     c = app.test_client()
     html = c.get("/").data.decode()
     assert "v1.06" in html and "v2.0" in html, "版本 chips 渲染"
-    # 筛选 v1.06 → 只剩 a
+    # 筛选 v1.06 → 只剩 a（新排序参数下 filters 仍生效）
     r = c.get("/?version=1.06")
     data = r.data.decode()
     assert "RJ01576207" in data and "RJ01576208" not in data

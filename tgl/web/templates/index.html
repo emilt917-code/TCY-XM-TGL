@@ -10,12 +10,11 @@
 
 <form class="toolbar" method="get" id="filterForm" autocomplete="off">
   <input type="text" name="q" id="q" value="{{ q }}" placeholder="搜索 番号/标题/作者/备注…（空格分词，多词 AND）">
-  <select name="sort" title="排序方式">
-    <option value="date DESC" {% if sort == 'date DESC' %}selected{% endif %}>按日期 新→旧</option>
-    <option value="rating DESC" {% if sort == 'rating DESC' %}selected{% endif %}>按评分 高→低</option>
-    <option value="size_bytes DESC" {% if sort == 'size_bytes DESC' %}selected{% endif %}>按体积 大→小</option>
-    <option value="folder_name" {% if sort == 'folder_name' %}selected{% endif %}>按名称</option>
-  </select>
+  <span class="sortchips">
+    {% for sc in sort_chips %}
+    <a class="sortchip {{ 'cur' if sc.active }}" href="{{ sc.href }}" title="点击切换排序方向">{{ sc.label }} <span class="arrow">{{ sc.arrow }}</span></a>
+    {% endfor %}
+  </span>
   <button type="submit" title="应用搜索与筛选">搜索</button>
   {% if active_count %}<button type="button" class="btn-clear" id="clearAll" title="清除全部筛选条件">✕ 清除筛选</button>{% endif %}
 </form>
@@ -24,6 +23,8 @@
   <summary>🎛 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ games | length }}/{{ stats.total }}{% else %}未启用 · 全部 {{ stats.total }} 款{% endif %}</span></summary>
   <form method="get" id="chipsForm" autocomplete="off">
     <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="sort" value="{{ sort_field }}">
+    <input type="hidden" name="dir" value="{{ sort_dir }}">
     <input type="hidden" name="sort" value="{{ sort }}">
 
     <div class="fgroup"><div class="flabel">🧩 引擎</div>
@@ -64,34 +65,28 @@
     </div>
 
     <div class="fgroup frange">
-      <div class="frow frow-split">
-        <div class="fcol">
-          <div class="frow">
-            <span class="flabel">⭐ 个人评分</span>
-            <select name="rating" title="最低评分" class="fctl">
-              <option value="">不限</option>
-              {% for r in [1, 2, 3, 4, 5] %}<option value="{{ r }}" {% if rating_min == r|string %}selected{% endif %}>{{ r }}★ 以上</option>{% endfor %}
-            </select>
-          </div>
-          <div class="frow">
-            <span class="flabel">🌐 DLsite 评分</span>
-            <select name="dl_rating" title="DLsite 社区评分下限（需先抓取元数据）" class="fctl">
-              <option value="">不限</option>
-              {% for r in ['4.5', '4', '3.5', '3'] %}<option value="{{ r }}" {% if dl_rating_min == r %}selected{% endif %}>{{ r }} 以上</option>{% endfor %}
-            </select>
-          </div>
-        </div>
-        <div class="fcol fcol-grow">
-          <div class="frow">
-            <span class="flabel">📅 年份</span>
-            <div class="sliderunit">
+      <div class="frow">
+        <span class="flabel">⭐ 个人评分</span>
+        <select name="rating" title="最低评分" class="fctl">
+          <option value="">不限</option>
+          {% for r in [1, 2, 3, 4, 5] %}<option value="{{ r }}" {% if rating_min == r|string %}selected{% endif %}>{{ r }}★ 以上</option>{% endfor %}
+        </select>
+      </div>
+      <div class="frow">
+        <span class="flabel">🌐 DLsite 评分</span>
+        <select name="dl_rating" title="DLsite 社区评分下限（需先抓取元数据）" class="fctl">
+          <option value="">不限</option>
+          {% for r in ['4.5', '4', '3.5', '3'] %}<option value="{{ r }}" {% if dl_rating_min == r %}selected{% endif %}>{{ r }} 以上</option>{% endfor %}
+        </select>
+      </div>
+      <div class="frow">
+        <span class="flabel">📅 年份</span>
+        <div class="sliderunit">
           <b class="fval" id="yearFromVal">{{ year_from or '不限' }}</b>
           <input type="range" name="year_from" class="fslider" min="{{ years_all[0] if years_all else 2000 }}" max="{{ years_all[-1] if years_all else 2030 }}" step="1" value="{{ year_from or (years_all[0] if years_all else 2000) }}" title="起始年份（拖到最左=不限）">
           <span class="frange-sep">~</span>
           <input type="range" name="year_to" class="fslider" min="{{ years_all[0] if years_all else 2000 }}" max="{{ years_all[-1] if years_all else 2030 }}" step="1" value="{{ year_to or (years_all[-1] if years_all else 2030) }}" title="截止年份（拖到最右=不限）">
           <b class="fval" id="yearToVal">{{ year_to or '不限' }}</b>
-            </div>
-          </div>
         </div>
       </div>
       <div class="frow">

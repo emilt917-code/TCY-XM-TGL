@@ -305,7 +305,7 @@ class GameDB:
         "size_bytes ASC": "size_bytes ASC",
         "folder_name": "folder_name COLLATE NOCASE",
         "folder_name DESC": "folder_name COLLATE NOCASE DESC",
-        "id DESC": "id DESC", "id ASC": "id ASC",
+        "id": "id", "id DESC": "id DESC", "id ASC": "id ASC",
     }
 
     def list_games(self, order: str = "date DESC") -> list[dict]:
