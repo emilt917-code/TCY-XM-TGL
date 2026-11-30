@@ -442,7 +442,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         root = request.form.get("root", "")
         if root:
             full = os.path.normpath(os.path.join(g["path"], root))
-            if not full.startswith(os.path.normpath(g["path"])):
+            # B2（外部审查）：旧 startswith 字符串前缀校验可被兄弟目录前缀绕过
+            # （game1 vs game10\evil），换 pathguard 做 pathname 级边界判断
+            if not pathguard.path_within(full, g["path"]):
                 return jsonify({"ok": False, "message": "根目录必须在游戏目录内"}), 400
             if not os.path.isdir(full):
                 return jsonify({"ok": False, "message": "目录不存在"}), 400
@@ -701,10 +703,28 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                if k in ("scan_root", "whitelist_extra", "mtool_path",
                                         "port", "dlsite_cookie", "proxy", "cover_exts")})
         by_path = {g["path"]: g for g in db.list_games()}
+        # A3（外部审查）：换盘/路径变后 path 匹配失效——加番号兑底匹配
+        by_code = {}
+        for g in db.list_games():
+            pc = (g.get("primary_code") or "").strip().upper()
+            if pc and pc not in by_code:
+                by_code[pc] = g
+            for cd in ((g.get("codes") or {}).get("dlsite") or []):
+                cd = str(cd).strip().upper()
+                if cd and cd not in by_code:
+                    by_code[cd] = g
         updated = 0
+        matched_by_code = 0
         missing = []
         for rec in payload.get("games", []):
             g = by_path.get(rec.get("path") or "")
+            if not g:   # path 不中：按导出记录里的番号兑底
+                for cd in ((rec.get("codes") or {}).get("dlsite") or []):
+                    cand = by_code.get(str(cd).strip().upper())
+                    if cand:
+                        g = cand
+                        matched_by_code += 1
+                        break
             if not g:
                 missing.append(rec.get("folder_name") or rec.get("path"))
                 continue
@@ -730,8 +750,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             if fields:
                 db._set(g["id"], **fields)
                 updated += 1
-        oplog.log("FULL-IMPORT", f"导入更新 {updated} 款（未匹配 {len(missing)} 款）")
+        oplog.log("FULL-IMPORT", f"导入更新 {updated} 款（path 兑底番号匹配 {matched_by_code}，未匹配 {len(missing)} 款）")
         msg = f"导入完成：更新 {updated} 款"
+        if matched_by_code:
+            msg += f"（其中 {matched_by_code} 款按番号匹配）"
         if st:
             msg += " + 全局设置（含扫描根目录/白名单/MTool/cookie）"
         if missing:
@@ -743,9 +765,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         """维护：清空 DLsite 缓存与已存元数据，下次批量抓取按新版格式全量重抓（含评分）。"""
         import shutil as _sh
         cache = data_file("dlsite_cache.json")
-        removed = os.path.isfile(cache)
-        if removed:
-            os.remove(cache)
+        # A5：清缓存与抓取共用锁，进行中的抓取不会把旧条目写回
+        removed = dlsite_mod.clear_cache(cache)
         n = 0
         dfetch_cleaned = 0
         for g in db.list_games():

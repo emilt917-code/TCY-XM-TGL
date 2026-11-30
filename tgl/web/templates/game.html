@@ -235,8 +235,14 @@ if (codeInput) document.getElementById('btn-set-code').onclick = () => tglBusy(
   if (j.ok) {
     document.getElementById('fetch-msg').textContent = j.message;
     tglToast('✓ 番号已补录：' + code + '，抓取信息中…');
-    await fetch(`/api/fetch/${gid}`, {method: 'POST'});
-    location.reload();
+    const r2 = await fetch(`/api/fetch/${gid}`, {method: 'POST'});
+    const j2 = await r2.json();
+    if (j2.ok) {
+      tglToast('✓ 抓到: ' + (j2.meta.title || '') + '，刷新中…');
+    } else {
+      tglToast('⚠ 番号已补录，但抓取失败：' + (j2.message || '未知'), false, 12000);
+    }
+    setTimeout(() => location.reload(), 2500);
   } else {
     document.getElementById('fetch-msg').textContent = '❌ ' + j.message;
     tglToast('❌ ' + j.message, false);
@@ -245,15 +251,17 @@ if (codeInput) document.getElementById('btn-set-code').onclick = () => tglBusy(
 document.getElementById('btn-fetch').onclick = () => tglBusy(
   document.getElementById('btn-fetch'), async () => {
   const msg = document.getElementById('fetch-msg');
-  msg.textContent = '抓取中（限速 3 秒/请求）…';
-  const r = await fetch(`/api/fetch/${gid}`, {method: 'POST'});
+  const force = document.getElementById('force-fetch')?.checked ? 'force=1' : '';
+  msg.textContent = force ? '强制重抓中（限速 3 秒/请求）…' : '抓取中（限速 3 秒/请求）…';
+  const r = await fetch(`/api/fetch/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: force});
   const j = await r.json();
   if (j.ok) {
     msg.textContent = '✓ 抓到: ' + (j.meta.title || '') + ' / ' + (j.meta.circle || '') + '，刷新页面…';
     if (j.tags_added.length) msg.textContent += ' | 新标签: ' + j.tags_added.join(', ');
     document.getElementById('dlsite-meta').textContent = JSON.stringify(j.meta);
-    tglToast('✓ 抓到: ' + (j.meta.title || '') + '，刷新中…');
-    setTimeout(() => location.reload(), 1500);   // 刷新让标签/作者行立即生效
+    tglToast('✓ 抓到: ' + (j.meta.title || '') + (force ? '（已强制重抓）' : '') + '，刷新中…');
+    setTimeout(() => location.reload(), 2500);   // 提示留足可读时间再刷新
   } else {
     msg.textContent = '❌ ' + j.message;
     tglToast('❌ ' + j.message, false);

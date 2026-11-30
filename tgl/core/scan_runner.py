@@ -1,6 +1,7 @@
 """后台扫描线程：进度经队列供 SSE 推送。"""
 from __future__ import annotations
 
+import os
 import queue
 import threading
 
@@ -41,6 +42,16 @@ class ScanRunner:
             whitelist = ["MTool", "SpoilerAL", "ntlea", "游戏转区",
                          "RPGVXAce", "crass", ".accelerate", "存档修改器"]
             whitelist += self.settings.get("whitelist_extra") or []
+            # A1（外部审查）：移动硬盘/网盘未挂载时 listdir 失败，旧逻辑静默
+            # 零条目 → 对账把全库标 missing。先探测，读不到就不扫不对账。
+            try:
+                os.listdir(root)
+            except OSError as e:
+                self.events.put({"type": "error",
+                                 "message": f"扫描目录不可读：{root}（{e}）。"
+                                            f"移动硬盘/网盘挂载了吗？本次不扫描不对账，库保持原状"})
+                _oplog("SCAN", f"❌ 扫描目录不可读：{root}——已跳过扫描与对账")
+                return
             self.events.put({"type": "start", "root": root})
             extra = whitelist + (self.settings.get("whitelist_extra") or [])
             seen: set[str] = set()

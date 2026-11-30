@@ -99,20 +99,44 @@ class GameDB:
 
     # ------------------------------------------------ 写
     def upsert_from_scan(self, entry) -> int:
-        """扫描条目入库：按 path upsert，保留人工数据（评分/备注/封面/标题修正）。"""
+        """扫描条目入库：按 path upsert，保留人工数据（评分/备注/封面/标题修正）。
+
+        A2（外部审查）：codes 与 tags 也是人工/抓取数据——手工补录的番号、
+        DLsite 抓的标签不能被扫描产物覆盖。codes 做并集合并；tags 仅在为空时
+        才落扫描解析的标签（重扫不再抹掉抓取标签）。
+        """
         now = time.time()
         existing = self.conn.execute(
-            "SELECT id, rating, notes, cover_path, title_manual FROM games WHERE path=?",
+            "SELECT id, rating, notes, cover_path, title_manual, codes, tags, "
+            "primary_code FROM games WHERE path=?",
             (entry.path,)).fetchone()
         if existing:
+            try:
+                old_codes = json.loads(existing["codes"] or "{}")
+            except ValueError:
+                old_codes = {}
+            merged_codes = dict(old_codes)
+            for k, vals in (entry.codes or {}).items():
+                merged = list(old_codes.get(k) or [])
+                for v in (vals or []):
+                    if v not in merged:
+                        merged.append(v)
+                merged_codes[k] = merged
+            primary = entry.primary_code or existing["primary_code"]
+            try:
+                old_tags = json.loads(existing["tags"] or "[]")
+            except ValueError:
+                old_tags = []
+            new_tags = (json.dumps(entry.genre_tags, ensure_ascii=False)
+                        if not old_tags else existing["tags"])
             self.conn.execute(
                 "UPDATE games SET folder_name=?, codes=?, primary_code=?, title=?, "
                 "date=?, size_bytes=?, size_mb=?, engine=?, tags=?, "
                 "exe_candidates=?, game_root=?, status='active', updated_at=?, "
                 "dir_mtime=? WHERE id=?",
-                (entry.folder_name, json.dumps(entry.codes), entry.primary_code,
+                (entry.folder_name, json.dumps(merged_codes), primary,
                  entry.title, entry.date, entry.size_bytes, entry.size_mb,
-                 entry.engine, json.dumps(entry.genre_tags),
+                 entry.engine, new_tags,
                  json.dumps(entry.exe_candidates), entry.game_root,
                  now, getattr(entry, "dir_mtime", 0.0), existing["id"]))
             self.conn.commit()

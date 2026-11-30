@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 import time
 
 import requests
@@ -192,7 +193,15 @@ def merge_meta(game_tags: list[str], meta: dict | None) -> dict:
     return {"tags_new": list(game_tags), "tags_added": added, "meta": meta}
 
 
+_cache_lock = threading.Lock()   # A5：缓存读改写与清空共用锁，防并发丢缓存
+
+
 def load_cache(cache_path: str) -> dict:
+    with _cache_lock:
+        return _load_cache_unlocked(cache_path)
+
+
+def _load_cache_unlocked(cache_path: str) -> dict:
     try:
         with open(cache_path, encoding="utf-8") as f:
             return json.load(f)
@@ -201,18 +210,41 @@ def load_cache(cache_path: str) -> dict:
 
 
 def save_cache(cache_path: str, cache: dict):
+    with _cache_lock:
+        _save_cache_unlocked(cache_path, cache)
+
+
+def _save_cache_unlocked(cache_path: str, cache: dict):
     with open(cache_path, "w", encoding="utf-8") as f:
         json.dump(cache, f, ensure_ascii=False, indent=1)
 
 
+def clear_cache(cache_path: str) -> bool:
+    """清空缓存文件（与抓取共用锁：清后写回会重新 load 空文件，旧条目不会复活）。"""
+    import os as _os
+    with _cache_lock:
+        existed = _os.path.isfile(cache_path)
+        if existed:
+            _os.remove(cache_path)
+        return existed
+
+
 def fetch_with_cache(fetcher: DLsiteFetcher, code: str, cache_path: str,
                      force: bool = False) -> dict | None:
-    """带永久缓存的抓取入口（cache: {code: meta|null}）。"""
-    cache = load_cache(cache_path)
+    """带永久缓存的抓取入口（cache: {code: meta|null}）。
+
+    A5：网络请求在锁外；写回前在锁内重新 load，
+    并发（单款+批量+清缓存）不再丢失其他 code 的条目，
+    清空后进行中的任务也只会写回自己的新条目。
+    """
+    with _cache_lock:
+        cache = _load_cache_unlocked(cache_path)
     if not force and code in cache:
         return cache[code]
-    meta = fetcher.fetch(code)
+    meta = fetcher.fetch(code)          # 网络请求，锁外
     if meta is not None:
-        cache[code] = meta          # 只缓存成功结果；失败可随时重试
-        save_cache(cache_path, cache)
+        with _cache_lock:               # 只缓存成功结果；失败可随时重试
+            fresh = _load_cache_unlocked(cache_path)
+            fresh[code] = meta
+            _save_cache_unlocked(cache_path, fresh)
     return meta

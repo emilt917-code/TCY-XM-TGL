@@ -347,3 +347,122 @@ def test_scan_scope_warning(tmp_path):
         import time; time.sleep(0.05)
     names = {x["folder_name"] for x in app.config["DB"].list_games()}
     assert names == {"[RJ1]x"}
+
+
+def test_a1_unreadable_root_no_reconcile(tmp_path):
+    """A1：扫描根不可读 → error 事件，全库不被误标 missing。"""
+    games = tmp_path / "games"
+    (games / "[RJ1]a").mkdir(parents=True)
+    (games / "[RJ1]a" / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db, runner = app.config["DB"], app.config["SCAN_RUNNER"]
+    app.config["SETTINGS"].update(scan_root=str(games))
+    runner.force = True
+    runner._run()
+    assert db.stats()["total"] == 1
+    # 根目录"消失"（模拟移动硬盘没插）：置为不存在的路径
+    app.config["SETTINGS"].update(scan_root=str(tmp_path / "gone"))
+    runner._run()
+    evs = runner.drain()
+    assert any(e["type"] == "error" and "不可读" in e.get("message", "") for e in evs)
+    assert all(x["status"] == "active" for x in db.list_games()), "根不可读不得全库标缺失"
+
+
+def test_a2_rescan_preserves_manual_code_and_tags(tmp_path):
+    """A2：重扫不覆盖手工补录番号与抓取标签。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"
+    g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    # 人工补录番号 + DLsite 抓取标签
+    db.set_dlsite_code(gid, "RJ999999")
+    db.set_tags(gid, ["RPG", "SLG", "DLsite标签"])
+    app.config["SETTINGS"].update(scan_root=str(games))
+    runner = app.config["SCAN_RUNNER"]
+    runner.force = True
+    runner._run()
+    g = db.get_game(gid)
+    codes = g["codes"]
+    assert "RJ999999" in codes.get("dlsite", []), "手工番号不得被重扫抹掉"
+    assert "DLsite标签" in g["tags"], "抓取标签不得被重扫抹掉"
+    assert g["primary_code"] is not None
+
+
+def test_b2_root_override_prefix_bypass_blocked(tmp_path):
+    """B2：startswith 前缀绕过（兄弟目录）必须被 pathguard 拦住。"""
+    games = tmp_path / "games"
+    g1 = games / "game1"; g1.mkdir(parents=True)
+    evil = games / "game10evil"; evil.mkdir()
+    (evil / "calc.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    from tgl.core.scanner import scan as _scan
+    gid = db.upsert_from_scan(_scan(str(games))[0])
+    c = app.test_client()
+    # 旧校验：normpath(join(game1, "../game10evil")) = games/game10evil，
+    # startswith(games/game1) 为 True → 绕过。新校验必须 400。
+    r = c.post(f"/api/root_override/{gid}", data={"root": "../game10evil"})
+    assert r.status_code == 400, "兄弟目录前缀绕过必须被拦"
+    # 合法内层根仍可用
+    inner = g1 / "ver2"; inner.mkdir()
+    (inner / "Game.exe").write_bytes(b"MZ")
+    r2 = c.post(f"/api/root_override/{gid}", data={"root": "ver2"})
+    assert r2.get_json()["ok"] is True
+
+
+def test_a5_cache_clear_no_stale_writeback(tmp_path, monkeypatch):
+    """A5：清缓存后，进行中的抓取写回不复活旧条目。"""
+    cache = str(tmp_path / "cache.json")
+    f = dl.DLsiteFetcher(min_interval=0)
+    monkeypatch.setattr(f, "fetch", lambda code: {"title": "新", "code": code})
+    dl.fetch_with_cache(f, "RJ1", cache)
+    dl.fetch_with_cache(f, "RJ2", cache)
+    assert set(dl.load_cache(cache)) == {"RJ1", "RJ2"}
+    # 清空
+    assert dl.clear_cache(cache) is True
+    assert dl.load_cache(cache) == {}
+    # 清空后旧进程写回 RJ1 → 只写 RJ1 自己的条目，RJ2 不会复活
+    dl.fetch_with_cache(f, "RJ1", cache)
+    assert set(dl.load_cache(cache)) == {"RJ1"}
+    # 并发写不同 code 不互相丢
+    dl.fetch_with_cache(f, "RJ2", cache)
+    assert set(dl.load_cache(cache)) == {"RJ1", "RJ2"}
+
+
+def test_a3_full_import_fallback_by_code(tmp_path):
+    """A3：换盘后 path 不中 → 按番号兜底匹配回填。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    db.set_rating(gid, 5)
+    # 导出
+    c = app.test_client()
+    assert c.post("/api/export_full").get_json()["ok"] is True
+    # 模拟换盘：游戏目录移动到新路径，重新扫描入库（path 变了，番号还在）
+    games2 = tmp_path / "games2"
+    g1b = games2 / "[RJ01576207]a-new"
+    g1b.mkdir(parents=True)
+    (g1b / "Game.exe").write_bytes(b"MZ")
+    gid2 = db.upsert_from_scan(scan(str(games2))[0])
+    assert gid2 != gid
+    db.delete_game(gid)   # 模拟换盘重扫：旧路径记录已清（或已标缺失删除）
+    # 导入：path 不匹配但番号兜底命中
+    r = c.post("/api/import_full")
+    j = r.get_json()
+    assert j["ok"] is True
+    assert "其中 1 款按番号匹配" in j["message"]
+    assert db.get_game(gid2)["rating"] == 5
