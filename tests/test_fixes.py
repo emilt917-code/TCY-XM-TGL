@@ -494,3 +494,52 @@ def test_replace_code(tmp_path):
     assert c.post(f"/api/replace_code/{gid}", data={"code": "ABC123"}).status_code == 400
     # 不存在 404
     assert c.post("/api/replace_code/999", data={"code": "RJ01576209"}).status_code == 404
+
+
+def test_single_instance_probe(tmp_path):
+    """单实例守卫：端口探测三分支（TGL 占用/非 TGL 占用/空闲）。"""
+    import threading
+    import socket as _socket
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from tgl.web.app import _port_in_use, _looks_like_tgl
+
+    class FakeTGL(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b"<title>TGL \xe2\x80\x94 TCY's Game Library</title>"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *a): pass
+
+    class FakeOther(BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = b"<title>Some Other App</title>"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        def log_message(self, *a): pass
+
+    # 空闲端口：不在用、也不像 TGL
+    free_s = _socket.socket(); free_s.bind(("127.0.0.1", 0)); free_s.listen(1)
+    free_port = free_s.getsockname()[1]
+    assert _port_in_use(free_port) is False
+    assert _looks_like_tgl(free_port) is False
+    free_s.close()
+
+    # 假 TGL 占用：在用 + 特征命中
+    s1 = HTTPServer(("127.0.0.1", 0), FakeTGL)
+    t1 = threading.Thread(target=s1.serve_forever, daemon=True); t1.start()
+    p1 = s1.server_address[1]
+    assert _port_in_use(p1) is True
+    assert _looks_like_tgl(p1) is True
+    s1.shutdown(); s1.server_close()
+
+    # 非 TGL 占用：在用 + 特征不命中（应弹消息框而不是开浏览器）
+    s2 = HTTPServer(("127.0.0.1", 0), FakeOther)
+    t2 = threading.Thread(target=s2.serve_forever, daemon=True); t2.start()
+    p2 = s2.server_address[1]
+    assert _port_in_use(p2) is True
+    assert _looks_like_tgl(p2) is False
+    s2.shutdown(); s2.server_close()

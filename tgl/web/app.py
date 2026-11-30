@@ -930,14 +930,61 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     return app
 
 
+def _port_in_use(port: int) -> bool:
+    """单实例探测：TCP 连接 127.0.0.1:port 是否成功。"""
+    import socket
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex(("127.0.0.1", int(port))) == 0
+
+
+def _looks_like_tgl(port: int) -> bool:
+    """占用端口上跑的是不是 TGL（首页特征字符串），防止被其他程序占用的误会。"""
+    try:
+        import urllib.request
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{int(port)}/", timeout=1.5) as r:
+            head = r.read(4096).decode("utf-8", "replace")
+        return "TGL" in head and "TCY's Game Library" in head
+    except Exception:
+        return False
+
+
+def _fatal_msgbox(text: str):
+    """无控制台（--windowed）下的致命错误提示：Windows 原生消息框，其他平台打印。"""
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(0, text, "TGL", 0x10)   # MB_ICONERROR
+    except Exception:
+        print(text, file=sys.stderr)
+
+
 def main():
+    import json as _json
     import webbrowser
 
+    # 单实例守卫（TCY/论坛朋友 2026-11-30）：探测在打开 SQLite 之前，
+    # 避免双进程并发开库；关网页≠关程序，再次双击应「打开界面」而不是起第二个进程。
+    try:
+        with open(data_file("tgl_settings.json"), encoding="utf-8") as f:
+            port = int(_json.load(f).get("port") or 8081)
+    except (OSError, ValueError):
+        port = 8081
+    if _port_in_use(port):
+        if _looks_like_tgl(port):
+            webbrowser.open(f"http://127.0.0.1:{port}")
+            return   # 已有实例：开浏览器指向它，本进程优雅退出
+        _fatal_msgbox(f"端口 {port} 已被其他程序占用，TGL 无法启动。\n"
+                      f"请关闭占用该端口的程序，或在设置文件中修改端口。")
+        return
+
     app = create_app()
-    settings = app.config["SETTINGS"]
-    port = int(settings.get("port") or 8081)
     threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
-    app.run(host="127.0.0.1", port=port, debug=False)
+    try:
+        app.run(host="127.0.0.1", port=port, debug=False)
+    except OSError as e:
+        # 兼底：同秒双开等竞态导致绑定失败，不无声崩溃
+        _fatal_msgbox(f"端口 {port} 绑定失败（可能已被占用）：{e}")
 
 
 import threading  # noqa: E402  （main 使用）
