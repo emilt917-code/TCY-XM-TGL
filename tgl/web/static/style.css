@@ -444,3 +444,17 @@ button.danger:hover { background: #b71c1c; color: #fff; }
 .imgbasket[open] summary::before { content: '▾ '; }
 .imgbasket[open] summary { color: var(--text); border-bottom: 1px solid var(--border); }
 .imgbasket .imggrid { padding: 8px; max-height: 320px; overflow-y: auto; }
+
+/* 封面候选缩略图网格（2026-11-30：原 .pick 无样式致原图渲染巨大） */
+.imgbasket .imggrid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px; padding: 8px; max-height: 320px; overflow-y: auto;
+}
+.pick {
+  width: 100%; aspect-ratio: 3 / 4; object-fit: cover; object-position: center;
+  border-radius: 8px; border: 2px solid transparent;
+  cursor: pointer; background: rgba(0,0,0,0.2); display: block;
+  transition: transform .15s, border-color .2s, box-shadow .2s;
+}
+.pick:hover { transform: translateY(-2px); border-color: rgba(255,255,255,0.25); }
+.pick.cur { border-color: #4fc3f7; box-shadow: 0 0 0 2px rgba(79,195,247,0.3); }
