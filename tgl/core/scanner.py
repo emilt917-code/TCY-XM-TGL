@@ -175,12 +175,19 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
 
 def iter_scan(root: str, whitelist: list[str] | None = None,
               cancel_check=None, on_progress=None, unchanged_check=None,
-              on_system_skip=None):
+              on_system_skip=None, skip_under: list[str] | None = None,
+              on_nested_skip=None):
     """统一扫描生成器（供 Web 后台线程使用）：支持取消/进度/增量跳过/系统目录防护。
 
     unchanged_check(path, mtime) 返回 True 时跳过深度统计，仅产出
     unchanged=True 的轻量条目（供对账 seen 使用，不入库重算）。
+
+    skip_under：其他扫描根列表——凡与它们重叠（其内/其上）的一层子目录整棵跳过，
+    防嵌套根重复计体积与垃圾记录（TCY 2026-11-30：yigou 正版库嵌套场景）。
     """
+    def _norm(p):
+        return os.path.normcase(os.path.abspath(p))
+    skip_norms = [_norm(x) for x in (skip_under or [])]
     wl_lower = {w.lower() for w in (DEFAULT_WHITELIST + (whitelist or []))}
     try:
         names = sorted(os.listdir(root))
@@ -211,6 +218,18 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
             if on_progress:
                 on_progress(done, len(dirs), name)
             continue
+        if skip_norms:
+            nf = _norm(full)
+            # 只挡「子目录本身是其他根」或「子目录包含其他根」；
+            # 当前根在某个其他根之内时（深根扫描）其下目录属正常内容，不跳
+            nested = any(nf == o or o.startswith(nf + os.sep) for o in skip_norms)
+            if nested:
+                done += 1
+                if on_nested_skip:
+                    on_nested_skip(name)
+                if on_progress:
+                    on_progress(done, len(dirs), name)
+                continue
         try:
             dir_mtime = os.path.getmtime(full)
         except OSError:

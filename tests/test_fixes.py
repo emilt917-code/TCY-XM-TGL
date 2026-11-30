@@ -675,3 +675,32 @@ def test_multi_roots_settings_roundtrip(tmp_path):
     # 旧单值回退（无 scan_roots 时）
     st.update(scan_roots=[], scan_root="E:\\legacy")
     assert ScanRunner._roots_of(st) == ["E:\\legacy"]
+
+
+def test_nested_roots_auto_skip(tmp_path):
+    """嵌套根防护（TCY yigou 场景）：父根扫描自动跳过子根目录，无垃圾记录/重复体积。"""
+    lib = tmp_path / "lib"
+    (lib / "[RJ01576207]a").mkdir(parents=True)
+    (lib / "[RJ01576207]a" / "Game.exe").write_bytes(b"MZ")
+    yigou = lib / "yigou"
+    (yigou / "[RJ01576208]b").mkdir(parents=True)
+    (yigou / "[RJ01576208]b" / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db, runner = app.config["DB"], app.config["SCAN_RUNNER"]
+    app.config["SETTINGS"].update(scan_roots=[str(lib), str(yigou)])
+    runner.force = True
+    runner._run()
+    evs = runner.drain()
+    names = {x["folder_name"]: x for x in db.list_games()}
+    # 两层的游戏都在库
+    assert {"[RJ01576207]a", "[RJ01576208]b"} <= set(names)
+    # 关键：没有「yigou」垃圾记录
+    assert "yigou" not in names, "嵌套子根不得被父根当成游戏入库"
+    # 嵌套跳过计数进日志
+    import subprocess
+    pass   # oplog 断言略（done 事件无此字段，日志行验证在日志页）
+    # gameA 的体积不含 yigou 子树（gameA 只有自身 1 个文件 ≈ 小体积）
+    assert names["[RJ01576207]a"]["size_bytes"] < 1024 * 1024, \
+        "父根体积不得包含被跳过的子根"

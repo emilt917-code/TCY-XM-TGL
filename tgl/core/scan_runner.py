@@ -82,6 +82,7 @@ class ScanRunner:
                 return self.cancel
             # 多根逐个扫描（TCY 2026-11-30：正版库等独立目录）；A1 逐根推广——
             # 某根不可读（盘没挂）只跳过该根并提示，不误伤其他根的游戏。
+            nested_skip = [0]
             for root in roots:
                 try:
                     os.listdir(root)
@@ -93,8 +94,14 @@ class ScanRunner:
                     continue
                 scanned_roots.append(root)
                 self.events.put({"type": "start", "root": root})
+                # 嵌套根防护：扫某根时，跳过与其他根重叠的一层子目录
+                # （yigou 场景：父根扫描自动让位给子根，不产生垃圾记录/重复体积）
+                def _on_nested_skip(name):
+                    nested_skip[0] += 1
+                skip_under = [os.path.abspath(r) for r in roots if r != root]
                 for entry in iter_scan(root, extra, cancel_check, on_progress,
-                                       unchanged_check, _on_system_skip):
+                                       unchanged_check, _on_system_skip,
+                                       skip_under, _on_nested_skip):
                     seen.add(entry.path)
                     if entry.unchanged:
                         skipped += 1
@@ -115,6 +122,7 @@ class ScanRunner:
             _oplog("SCAN", f"✅ 扫描完成（{len(scanned_roots)}/{len(roots)} 根）：深度处理 {done}，"
                    f"跳过未变化 {skipped}，标缺失 {missing}"
                    + (f"，系统目录拦截 {skipped_system[0]}" if skipped_system[0] else "")
+                   + (f"，嵌套根跳过 {nested_skip[0]}" if nested_skip[0] else "")
                    + (f"；不可读跳过 {len(roots) - len(scanned_roots)} 根" if len(scanned_roots) < len(roots) else "")
                    + ("（全量模式）" if getattr(self, "force", False) else "（增量）"))
         except Exception as e:  # 线程级兜底
