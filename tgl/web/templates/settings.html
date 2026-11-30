@@ -17,6 +17,11 @@
       <span class="hint">mtool 启动模式生效；填 MTool.exe 完整路径</span>
     </div>
     <div class="field">
+      <span class="field-title">每页显示数量</span>
+      <input type="number" name="page_size" value="{{ s.page_size or 0 }}" min="0" step="10" placeholder="0">
+      <span class="hint">库存很大时可按页显示（如 60）；0 = 全部展示（默认）</span>
+    </div>
+    <div class="field">
       <span class="field-title">DLsite cookie（通常无需填写）</span>
       <textarea name="dlsite_cookie" rows="2" placeholder="留空即可；仅会员限定内容才需要登录态">{{ s.dlsite_cookie }}</textarea>
       <span class="hint">抓取已自动处理 DLsite 年龄验证，不填也能抓元数据和官方封面。此字段仅供 DLsite 登录态使用（会员限定内容等场景）：浏览器登录后从 Cookie 复制粘贴；敏感勿外传</span>

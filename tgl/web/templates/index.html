@@ -19,6 +19,20 @@
   {% if active_count %}<button type="button" class="btn-clear" id="clearAll" title="清除全部筛选条件">✕ 清除筛选</button>{% endif %}
 </form>
 
+  {% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}
+  <div class="pager">
+    {% set qs_pr = request.args.to_dict() %}
+    {% set _ = qs_pr.pop('page', None) %}
+    {% if page_info.page > 1 %}
+    <a class="pager-btn" href="{{ url_for('index', page=page_info.page - 1, **qs_pr) }}">← 上一页</a>
+    {% endif %}
+    <span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} 款</span>
+    {% if page_info.page < page_info.total_pages %}
+    <a class="pager-btn" href="{{ url_for('index', page=page_info.page + 1, **qs_pr) }}">下一页 →</a>
+    {% endif %}
+  </div>
+  {% endif %}
+
 <details class="glass page-card" id="filterpanel" {% if active_count %}open{% endif %}>
   <summary>🎛 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ games | length }}/{{ stats.total }}{% else %}未启用 · 全部 {{ stats.total }} 款{% endif %}</span></summary>
   <form method="get" id="chipsForm" autocomplete="off">

@@ -870,3 +870,41 @@ def test_detail_page_anchor_elements(tmp_path):
     # 行为锚点（调用链不断）
     for api in ("/api/rating/", "/api/launch/", "/api/edit_meta/", "/api/set_date/"):
         assert api in html, f"API 调用缺失: {api}"
+
+
+def test_play_stats(tmp_path, monkeypatch):
+    """运行统计：启动记次数/最后运行；进程退出时长回填；详情页展示。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    import tgl.core.launcher as _launch
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    # 假进程：poll 第一次 None（运行中）第二次 0（退出）；Popen mock 返回它
+    class FakeProc:
+        def __init__(self): self.n = 0
+        def poll(self):
+            self.n += 1
+            return None if self.n == 1 else 0
+    monkey = FakeProc()
+    import pytest
+    monkeypatch.setattr(_launch.subprocess, "Popen", lambda *a, **kw: monkey)
+    import tgl.web.app as _appmod
+    monkeypatch.setattr(_appmod, "PLAY_POLL_INTERVAL", 0.05)
+    c = app.test_client()
+    r = c.post(f"/api/launch/{gid}", data={"exe": ""})
+    assert r.get_json()["ok"] is True
+    g = db.get_game(gid)
+    assert g["play_count"] == 1 and g["last_played"] > 0
+    html = c.get(f"/game/{gid}").data.decode()
+    assert "1 次" in html and "运行" in html
+    # 轮询线程回填时长（等待 watcher 完成）
+    import time as _t
+    for _ in range(30):
+        if db.get_game(gid)["play_seconds"] > 0:
+            break
+        _t.sleep(0.2)
+    assert db.get_game(gid)["play_seconds"] > 0, "进程退出后时长应回填"

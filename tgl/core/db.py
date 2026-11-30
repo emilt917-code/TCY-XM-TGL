@@ -91,6 +91,12 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN version TEXT DEFAULT ''")
         if "version_manual" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN version_manual TEXT DEFAULT ''")  # 手写版本（重扫不覆盖）
+        if "last_played" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN last_played REAL DEFAULT 0")   # 最后运行时间戳
+        if "play_count" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN play_count INTEGER DEFAULT 0") # 运行次数
+        if "play_seconds" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN play_seconds REAL DEFAULT 0")  # 累计游戏时长秒
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close
@@ -205,6 +211,22 @@ class GameDB:
 
     def set_title_manual(self, game_id: int, title: str):
         self._set(game_id, title_manual=title)
+
+    def record_play(self, game_id: int):
+        """启动即记：次数 +1、最后运行时间戳（TCY 2026-12-01 运行统计）。"""
+        with self.conn._lock:
+            self.conn._conn.execute(
+                "UPDATE games SET play_count=play_count+1, last_played=? WHERE id=?",
+                (time.time(), game_id))
+            self.conn._conn.commit()
+
+    def add_play_seconds(self, game_id: int, secs: float):
+        """游戏进程退出后累计时长（轮询线程回填）。"""
+        with self.conn._lock:
+            self.conn._conn.execute(
+                "UPDATE games SET play_seconds=play_seconds+? WHERE id=?",
+                (max(secs, 0), game_id))
+            self.conn._conn.commit()
 
     def set_edit_meta(self, game_id: int, circle_manual: str | None = None,
                       engine_manual: str | None = None,

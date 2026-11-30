@@ -11,6 +11,15 @@ class LaunchError(Exception):
     pass
 
 
+# 运行中进程跟踪（TCY 2026-12-01 游戏时长统计）：game_id -> Popen
+_ACTIVE_PROCS: dict = {}
+
+
+def pop_tracked(game_id: int):
+    """取出并移除已跟踪的进程句柄（供时长轮询线程）。"""
+    return _ACTIVE_PROCS.pop(int(game_id), None)
+
+
 def _effective_root(game: dict) -> str:
     """生效游戏根目录：root_override（相对 path）> 扫描 game_root > path。"""
     ovr = game.get("root_override") or ""
@@ -90,5 +99,7 @@ def launch(game: dict, settings, exe: str | None = None) -> str:
             raise LaunchError("未配置 MTool 路径或路径无效（设置页填写）")
         subprocess.Popen([mtool, game_exe], cwd=os.path.dirname(mtool))
         return f"MTool 启动: {game_exe}"
-    subprocess.Popen([game_exe], cwd=base or os.path.dirname(game_exe))
+    proc = subprocess.Popen([game_exe], cwd=base or os.path.dirname(game_exe))
+    if game.get("id"):
+        _ACTIVE_PROCS[int(game["id"])] = proc
     return f"direct 启动: {game_exe}"

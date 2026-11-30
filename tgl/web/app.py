@@ -45,6 +45,8 @@ def _ver_key(v):
         return (0,)
 
 
+PLAY_POLL_INTERVAL = 10   # 游戏进程时长轮询间隔（秒）
+
 _SORT_FIELDS = {
     "date": ("📅 日期", lambda g: g.get("date") or "", "desc"),
     "last_played": ("🕹️ 最近运行", lambda g: g.get("last_played") or 0, "desc"),
@@ -79,6 +81,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     db = GameDB(db_path)
     settings = Settings(settings_path)
     _scan_runner = ScanRunner(db, settings)
+    app.jinja_env.filters["timestampdate"] = (
+        lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "—")
     from tgl.core.batch_fetch import BatchFetchRunner  # 批量抓取线程（懒初始化）
     _batch_runner: BatchFetchRunner | None = None
     app.config["DB"] = db
@@ -373,8 +377,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if request.method == "POST":
             scan_roots = [ln.strip() for ln in
                           request.form.get("scan_roots", "").splitlines() if ln.strip()]
+            try:
+                page_size = max(int(request.form.get("page_size", 0) or 0), 0)
+            except ValueError:
+                page_size = 0
             settings.update(
                 scan_roots=scan_roots,
+                page_size=page_size,
                 # 旧单值字段兼容：表单没有就不动（旧测试/脚本仍可用）
                 **({"scan_root": request.form.get("scan_root", "")}
                    if "scan_root" in request.form else {}),
@@ -555,6 +564,20 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         try:
             detail = launcher_mod.launch(g, settings, request.form.get("exe") or None)
             oplog.log("LAUNCH", f"启动游戏 #{game_id}：{detail}")
+            # 运行统计（#1）：次数+最后运行即时记；时长由轮询线程在进程退出后回填
+            db.record_play(game_id)
+            proc = launcher_mod.pop_tracked(game_id)
+            if proc is not None:
+                def _watch_play(pid, pr):
+                    start = time.time()
+                    while pr.poll() is None:
+                        time.sleep(PLAY_POLL_INTERVAL)
+                    try:
+                        db.add_play_seconds(pid, time.time() - start)
+                    except Exception:
+                        pass
+                threading.Thread(target=_watch_play, args=(game_id, proc),
+                                 daemon=True).start()
             return jsonify({"ok": True, "message": detail})
         except launcher_mod.LaunchError as e:
             oplog.log("LAUNCH", f"启动失败 #{game_id}：{e}")

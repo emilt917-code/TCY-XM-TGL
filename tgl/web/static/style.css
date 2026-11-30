@@ -493,3 +493,12 @@ button.danger:hover { background: #b71c1c; color: #fff; }
 .sortchip:hover { background: var(--hover); color: var(--text); }
 .sortchip.cur { background: rgba(79,195,247,0.18); border-color: #4fc3f7; color: #4fc3f7; }
 .sortchip .arrow { font-size: 11px; }
+
+/* 分页条（TCY 2026-12-01 库存大分页） */
+.pager { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; }
+.pager-btn {
+  padding: 6px 14px; border-radius: 8px; font-size: 13px;
+  background: var(--card-bg2); border: 1px solid var(--border); color: var(--text);
+}
+.pager-btn:hover { background: var(--hover); }
+.pager-info { font-size: 12.5px; color: var(--muted); }
