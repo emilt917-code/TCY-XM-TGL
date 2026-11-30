@@ -985,3 +985,97 @@ def test_play_status_filter_and_edit(tmp_path):
     assert "ps-playing" in html
     # chips 渲染
     assert "游玩状态" in html
+
+
+def test_manual_create_virtual_bind_merge(tmp_path):
+    """③ 手动创建：虚拟记录/带路径/重复路径/绑定/合并全链。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db, c = app.config["DB"], app.test_client()
+    # 虚拟创建（无路径）
+    r = c.post("/api/create_manual", data={"name": "网盘上的游戏"})
+    j = r.get_json()
+    assert j["ok"] is True
+    g = db.get_game(j["id"])
+    assert g["path"].startswith("manual:")
+    assert g["status"] == "active"
+    # 虚拟记录详情页：隐藏启动区、显示绑定入口
+    html = c.get(f"/game/{j['id']}").data.decode()
+    assert "绑定本地目录" in html and "虚拟记录未绑定" in html
+    # 带路径创建（目录不存在 400）
+    assert c.post("/api/create_manual",
+                  data={"name": "x", "path": str(tmp_path / "nope")}).status_code == 400
+    # 本地目录创建
+    real = tmp_path / "real"; real.mkdir()
+    (real / "Game.exe").write_bytes(b"MZ")
+    r2 = c.post("/api/create_manual", data={"name": "本地游戏", "path": str(real)})
+    assert r2.get_json()["ok"] is True
+    # 重复路径 409
+    assert c.post("/api/create_manual",
+                  data={"name": "x2", "path": str(real)}).status_code == 409
+    # 绑定：虚拟记录绑到一个已有记录的路径 → need_merge
+    other = tmp_path / "other"; other.mkdir()
+    (other / "[RJ01576210]g" / "Game.exe").parent.mkdir(parents=True)
+    (other / "[RJ01576210]g" / "Game.exe").write_bytes(b"MZ")
+    from tgl.core.scanner import scan as _scan
+    gid_existing = db.upsert_from_scan(_scan(str(other))[0])
+    db._set(gid_existing, rating=4, notes="原有备注")
+    # 给虚拟记录填人工数据（评分/状态/标签）
+    c.post(f"/api/edit_meta/{j['id']}", data={"play_status": "cleared",
+                                              "rating": "5", "notes": "虚拟记录的备注"})
+    existing_path = db.get_game(gid_existing)["path"]
+    r3 = c.post(f"/api/bind_local/{j['id']}", data={"path": existing_path})
+    j3 = r3.get_json()
+    assert j3.get("need_merge") is True
+    # 确认合并 → 人工数据迁移（虚拟非空优先）+ 统计累加 + 虚拟删除
+    r4 = c.post(f"/api/bind_local/{j['id']}", data={"path": existing_path, "merge": "1"})
+    j4 = r4.get_json()
+    assert j4["ok"] is True and j4["merged_id"] == gid_existing
+    assert db.get_game(j["id"]) is None
+    merged = db.get_game(gid_existing)
+    # 合并策略：已有值优先、空位才补（不覆盖库内已有数据）
+    assert merged["rating"] == 4 and merged["notes"] == "原有备注"
+    assert merged["play_status"] == "cleared", "已有记录无状态 → 虚拟记录的补入"
+    # 绑定到全新路径 → 实体化（启动解锁）
+    r5 = c.post("/api/create_manual", data={"name": "以后下载的游戏"})
+    gid_v = r5.get_json()["id"]
+    newdir = tmp_path / "newdir"; newdir.mkdir()
+    (newdir / "Game.exe").write_bytes(b"MZ")
+    r6 = c.post(f"/api/bind_local/{gid_v}", data={"path": str(newdir)})
+    assert r6.get_json()["ok"] is True
+    g6 = db.get_game(gid_v)
+    assert not g6["path"].startswith("manual:") and g6["game_root"]
+    assert c.get(f"/game/{gid_v}").data.decode().count("btn-launch") >= 1
+
+
+def test_title_backfill_from_dlsite(tmp_path):
+    """① DLsite 官方名回填 title 列；title_manual 优先且重抓不覆盖。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]foldername"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    import tgl.core.dlsite as dlmod
+    cache = str(tmp_path / "cache.json")
+    f = dlmod.DLsiteFetcher(min_interval=0)
+    orig_fetch = dlmod.DLsiteFetcher.fetch
+    dlmod.DLsiteFetcher.fetch = lambda self, code: {
+        "title": "DLsite官方名作品", "code": code, "circle": "C",
+        "cover_url": "", "tags": []}
+    c = app.test_client()
+    r = c.post(f"/api/fetch/{gid}", data={"force": "1"})
+    assert r.get_json()["ok"] is True
+    assert db.get_game(gid)["title"] == "DLsite官方名作品", "官方名回填"
+    # 手写标题 → 再强抓 → 手写优先
+    c.post(f"/api/edit_meta/{gid}", data={"title": "我的手写名"})
+    dlmod.DLsiteFetcher.fetch = lambda self, code: {
+        "title": "另一次抓取名", "code": code, "circle": "C", "tags": []}
+    c.post(f"/api/fetch/{gid}", data={"force": "1"})
+    assert db.get_game(gid)["title_manual"] == "我的手写名"
+    html = c.get(f"/game/{gid}").data.decode()
+    assert "我的手写名" in html
+    dlmod.DLsiteFetcher.fetch = orig_fetch

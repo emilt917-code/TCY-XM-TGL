@@ -104,7 +104,19 @@
           </select>
           {% if g.play_status %}<span class="hint">（手写）</span>{% endif %}
         </td></tr>
+        {% if virtual %}
+        <tr><th>本地目录</th><td>
+          <span class="hint">未绑定（虚拟记录：网盘/远程资源场景）</span>
+          <button class="mini edit-btn" data-edit="bindlocal" title="绑定本地目录后解锁启动/目录/诊断">📍 绑定本地目录</button>
+          <span class="editbox" id="edit-bindlocal" hidden>
+            <input type="text" id="bind-input" class="fnum" style="width:280px;" placeholder="本地目录完整路径，如 G:\Games\xxx">
+            <button class="mini" id="btn-bind">绑定</button>
+            <button class="mini" data-cancel>取消</button>
+          </span>
+        </td></tr>
+        {% else %}
         <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
+        {% endif %}
         {% if g.play_count %}
         <tr><th>游玩</th><td>{{ g.play_count }} 次 · {% if running_now %}进行中…{% elif g.play_seconds %}累计 {{ (g.play_seconds / 3600) | round(1) }} 小时{% else %}时长未记录{% endif %} · 最近 {{ (g.last_played | timestampdate) if g.last_played else '—' }}</td></tr>
         {% endif %}
@@ -140,6 +152,9 @@
       </details>
       {% endif %}
       <h3><span class="ic" data-icon="ph:play-fill"></span> 启动</h3>
+      {% if virtual %}
+      <p class="hint">虚拟记录未绑定本地目录——绑定后解锁启动/目录/诊断功能</p>
+      {% else %}
       <div class="launchbox">
         <select id="launch-mode" title="direct=直接运行；mtool=经 MTool；mtool_manual=只拉起 MTool 手动选">
           <option value="direct" {% if g.launch_mode == 'direct' %}selected{% endif %}>direct 直接启动</option>
@@ -182,6 +197,7 @@
       </div>
       <p id="launch-msg" class="mono"></p>
       <pre id="tool-msg" class="diag" hidden></pre>
+      {% endif %}
     </div>
 
     <div class="dsection">
@@ -316,6 +332,26 @@ document.getElementById('play-status').addEventListener('change', async () => {
   tglToast(j.ok ? '✓ 游玩状态已保存：' + (v || '未标记') : '✗ ' + (j.message || '保存失败'), j.ok);
   if (j.ok) setTimeout(() => location.reload(), 1200);
 });
+document.getElementById('btn-bind').onclick = () => tglBusy(
+  document.getElementById('btn-bind'), async () => {
+    const path = document.getElementById('bind-input').value.trim();
+    if (!path) { tglToast('✗ 请输入本地目录路径', false); return; }
+    const fd = new FormData();
+    fd.append('path', path);
+    const r = await fetch(`/api/bind_local/${gid}`, {method: 'POST', body: fd});
+    const j = await r.json();
+    if (j.need_merge) {
+      if (!confirm(j.message)) return;
+      fd.append('merge', '1');
+      const r2 = await fetch(`/api/bind_local/${gid}`, {method: 'POST', body: fd});
+      const j2 = await r2.json();
+      if (j2.ok) { tglToast('✓ ' + j2.message + '，已跳转到合并后的记录'); setTimeout(() => { location.href = '/game/' + j2.merged_id; }, 1200); }
+      else tglToast('✗ ' + (j2.message || '合并失败'), false);
+      return;
+    }
+    tglToast(j.ok ? '✓ ' + j.message : '✗ ' + (j.message || '绑定失败'), j.ok);
+    if (j.ok) setTimeout(() => location.reload(), 1200);
+  });
 document.getElementById('btn-set-title').onclick = () => tglBusy(
   document.getElementById('btn-set-title'), async () => {
     const r = await fetch(`/api/edit_meta/${gid}`, {method: 'POST',

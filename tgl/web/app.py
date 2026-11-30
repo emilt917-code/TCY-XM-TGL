@@ -398,6 +398,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError:
                 return (0,)
         running_now = launcher_mod.is_running(g["id"])
+        virtual = g["path"].startswith("manual:")
         siblings = []
         pc = (g.get("primary_code") or "").strip().upper()
         if pc:
@@ -428,7 +429,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 circle_src = "目录名" if circle else ""
         return render_template("game.html", root_cands=root_cands,
                               circle=circle, circle_src=circle_src,
-                              siblings=siblings, running_now=running_now,
+                              siblings=siblings, running_now=running_now, virtual=virtual,
                               dl_rating=dl_rating, dl_rating_count=dl_rating_count, g=g, images=imgs,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
@@ -906,6 +907,84 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                    f"状态={play_status if play_status is not None else '-'}，"
                    f"标签={tags_raw if tags_raw is not None else '-'}）")
         return jsonify({"ok": True, "message": "✓ 已保存（重扫/重抓不覆盖手写值）"})
+
+    @app.route("/api/create_manual", methods=["POST"])
+    def api_create_manual():
+        """手动创建游戏记录（论坛反馈①）：名称必填；路径可选（本地目录）；
+        番号可选。无路径时创建虚拟记录（manual: 占位，永不参与扫描对账）。"""
+        name = " ".join((request.form.get("name") or "").split())
+        if not name:
+            return jsonify({"ok": False, "message": "名称必填"}), 400
+        path = (request.form.get("path") or "").strip()
+        code = (request.form.get("code") or "").strip().upper()
+        import re as _re
+        if code and not _re.fullmatch(r"(RJ|RE|VJ)\\d+", code):
+            return jsonify({"ok": False, "message": "番号格式应为 RJ/RE/VJ + 数字"}), 400
+        if path:
+            if not os.path.isdir(path):
+                return jsonify({"ok": False,
+                                "message": "本地路径不存在（网盘/远程资源请留空路径创建虚拟记录）"}), 400
+            dup = db.get_game_by_path(path)
+            if dup:
+                return jsonify({"ok": False,
+                                "message": "该路径已存在记录：" + dup["folder_name"]}), 409
+        gid = db.create_manual_game(name, path=path, code=code or "")
+        oplog.log("MANUAL-CREATE", f"手动创建 #{gid} {name}" + ("（虚拟）" if not path else f" @ {path}"))
+        return jsonify({"ok": True, "id": gid, "message": f"已创建：{name}"})
+
+    @app.route("/api/bind_local/<int:game_id>", methods=["POST"])
+    def api_bind_local(game_id: int):
+        """虚拟记录绑定本地目录（含合并流程）。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        if not g["path"].startswith("manual:"):
+            return jsonify({"ok": False, "message": "该记录已绑定本地目录"}), 400
+        path = (request.form.get("path") or "").strip()
+        merge = request.form.get("merge") == "1"
+        if not path or not os.path.isdir(path):
+            return jsonify({"ok": False, "message": "目录不存在或不可读"}), 400
+        existing = db.get_game_by_path(path)
+        if existing and existing["id"] != game_id and not merge:
+            return jsonify({"ok": False, "need_merge": True,
+                            "existing_id": existing["id"],
+                            "message": f"该目录已有记录「{existing['folder_name']}」，"
+                                       f"确认将把人工数据（评分/状态/标签等）合并过去并删除本虚拟记录"}), 409
+        if existing and existing["id"] != game_id and merge:
+            # 合并：人工字段虚拟记录非空优先补充，游玩统计累加，然后删虚拟
+            fields = {}
+            for f in ("title_manual", "notes", "play_status",
+                      "circle_manual", "engine_manual", "version_manual", "date_manual"):
+                sv, tv = g.get(f), existing.get(f)
+                if sv and not tv:
+                    fields[f] = sv
+            st = json.loads(g.get("tags_manual") or "[]")
+            tt = json.loads(existing.get("tags_manual") or "[]")
+            have = {t.lower() for t in tt}
+            for t in st:
+                if t.lower() not in have:
+                    tt.append(t)
+            fields["tags_manual"] = json.dumps(tt, ensure_ascii=False)
+            if not existing.get("cover_path") and g.get("cover_path"):
+                fields["cover_path"] = g["cover_path"]
+            fields["play_count"] = (existing.get("play_count") or 0) + (g.get("play_count") or 0)
+            fields["play_seconds"] = (existing.get("play_seconds") or 0) + (g.get("play_seconds") or 0)
+            fields["last_played"] = max(existing.get("last_played") or 0, g.get("last_played") or 0)
+            db._set(existing["id"], **fields)
+            db.delete_game(game_id)
+            oplog.log("BIND-MERGE", f"虚拟 #{game_id} 并入 #{existing['id']}（{existing['folder_name']}）")
+            return jsonify({"ok": True, "merged_id": existing["id"],
+                            "message": "已合并到已有记录"})
+        # 正常绑定：path 实体化 + 本地信息补算
+        from tgl.core.scanner import find_game_root, dir_size_bytes, detect_engine, _exe_candidates
+        codes = g.get("codes") or {}
+        game_root = find_game_root(path, codes or {"dlsite": [], "pro": [], "steam": []})
+        db._set(game_id, path=path, game_root=game_root,
+                size_bytes=dir_size_bytes(path), engine=detect_engine(game_root),
+                exe_candidates=json.dumps(_exe_candidates(game_root), ensure_ascii=False),
+                status="active")
+        oplog.log("BIND-LOCAL", f"#{game_id} 绑定本地目录：{path}")
+        return jsonify({"ok": True, "message": "✓ 已绑定本地目录，全部功能解锁"})
 
     @app.route("/api/set_date/<int:game_id>", methods=["POST"])
     def api_set_date(game_id: int):

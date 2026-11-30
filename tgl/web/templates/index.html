@@ -18,7 +18,30 @@
   <button type="button" id="sort-dir" class="mini" title="切换升序/降序"><span class="ic" data-icon="ph:{{ sort_icon }}"></span></button>
   <button type="submit" title="应用搜索与筛选">搜索</button>
   {% if active_count %}<button type="button" class="btn-clear" id="clearAll" title="清除全部筛选条件"><span class="ic" data-icon="ph:x"></span> 清除筛选</button>{% endif %}
+  <button type="button" id="btn-manual" title="手动创建游戏记录（网盘/itch 等无本地目录场景可建虚拟记录）"><span class="ic" data-icon="ph:plus"></span> 手动添加</button>
 </form>
+
+<div id="manual-modal" hidden>
+  <div class="modal-box">
+    <h3>手动添加游戏</h3>
+    <div class="field">
+      <span class="field-title">名称（必填）</span>
+      <input type="text" id="m-name" placeholder="游戏名称">
+    </div>
+    <div class="field">
+      <span class="field-title">本地路径（可选）</span>
+      <input type="text" id="m-path" placeholder="G:\Games\xxx（填了可启动；留空创建虚拟记录）">
+    </div>
+    <div class="field">
+      <span class="field-title">番号（可选）</span>
+      <input type="text" id="m-code" placeholder="RJ01576207（填了可抓取 DLsite 信息与封面）">
+    </div>
+    <div class="form-actions">
+      <button id="m-submit" class="b-blue">创建</button>
+      <button id="m-cancel">取消</button>
+    </div>
+  </div>
+</div>
 
 <details class="glass page-card" id="filterpanel" {% if active_count %}open{% endif %}>
   <summary><span class="ic" data-icon="ph:faders"></span> 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ games | length }}/{{ stats.total }}{% else %}未启用 · 全部 {{ stats.total }} 款{% endif %}</span></summary>
@@ -185,6 +208,25 @@ function bindSlider(sliderId, numId) {
     document.getElementById('chipsForm').submit();
   });
 }
+
+/* ── 手动创建游戏（论坛反馈①）── */
+(function () {
+  const modal = document.getElementById('manual-modal');
+  if (!modal) return;
+  document.getElementById('btn-manual').onclick = () => { modal.hidden = false; };
+  document.getElementById('m-cancel').onclick = () => { modal.hidden = true; };
+  document.getElementById('m-submit').onclick = async () => {
+    const fd = new FormData();
+    fd.append('name', document.getElementById('m-name').value.trim());
+    fd.append('path', document.getElementById('m-path').value.trim());
+    fd.append('code', document.getElementById('m-code').value.trim());
+    const r = await fetch('/api/create_manual', {method: 'POST', body: fd});
+    const j = await r.json();
+    if (j.ok) { tglToast('✓ ' + j.message); setTimeout(() => { location.href = '/game/' + j.id; }, 1000); }
+    else tglToast('✗ ' + (j.message || '创建失败'), false);
+  };
+  modal.addEventListener('click', e => { if (e.target === modal) modal.hidden = true; });
+})();
 
 /* ── 排序：下拉选字段 + 方向按钮翻转（同项重选浏览器不触发 change，用 localStorage 记忆翻转）── */
 (function () {

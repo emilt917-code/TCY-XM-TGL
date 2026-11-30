@@ -530,3 +530,16 @@ button.b-danger { border-left-color: #b71c1c; }
 .ps-cleared { background: #1565c0; }
 .ps-dropped { background: #616161; }
 .ps-on_hold { background: #ef6c00; }
+
+/* 手动添加模态框（TCY 2026-12-01） */
+#manual-modal {
+  position: fixed; inset: 0; z-index: 500; background: rgba(0,0,0,0.55);
+  display: flex; align-items: center; justify-content: center;
+}
+#manual-modal[hidden] { display: none; }
+#manual-modal .modal-box {
+  width: min(480px, 92vw); background: var(--bg); border: 1px solid var(--border);
+  border-radius: 12px; padding: 20px; box-shadow: 0 8px 40px rgba(0,0,0,0.5);
+}
+#manual-modal h3 { color: #4fc3f7; margin-bottom: 14px; }
+#manual-modal .field input { width: 100%; }

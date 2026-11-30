@@ -214,6 +214,31 @@ class GameDB:
     def set_title_manual(self, game_id: int, title: str):
         self._set(game_id, title_manual=title)
 
+    def create_manual_game(self, name: str, path: str = "", code: str = "") -> int:
+        """手动创建游戏记录（TCY 2026-12-01 论坛反馈①）。
+
+        path 空 = 虚拟记录（manual: 占位，网盘/itch 等无本地文件场景），
+        永不参与扫描对账；有路径则校验由调用方完成。
+        """
+        import uuid as _uuid
+        p = path if path else f"manual:{_uuid.uuid4().hex[:12]}"
+        now = time.time()
+        codes = {"dlsite": [code] if code else [], "pro": [], "steam": []}
+        cur = self.conn.execute(
+            "INSERT INTO games(path, folder_name, title, codes, primary_code, "
+            "status, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)",
+            (p, name, name, json.dumps(codes), code or None, "active", now, now))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def get_game_by_path(self, path: str):
+        row = self.conn.execute("SELECT * FROM games WHERE path=?", (path,)).fetchone()
+        return self._rows_to_dicts([row])[0] if row else None
+
+    def bind_local(self, game_id: int, path: str):
+        """虚拟记录绑定本地目录：path 实体化，状态恢复 active。"""
+        self._set(game_id, path=path, status="active")
+
     def record_play(self, game_id: int):
         """启动即记：次数 +1、最后运行时间戳（TCY 2026-12-01 运行统计）。"""
         with self.conn._lock:
