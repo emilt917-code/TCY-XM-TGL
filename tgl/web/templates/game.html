@@ -25,6 +25,10 @@
       <tr><th>番号</th><td>
         {% if g.codes.dlsite %}
         {{ g.codes.dlsite | join(', ') }} <a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="在 DLsite 打开该作品页">🔗 点我跳转</a>
+        <span class="coderow" style="margin-left:8px;">
+          <input type="text" id="code-replace-input" class="fnum" placeholder="{{ g.codes.dlsite[0] }}" title="输入新番号替换当前主番号（RJ/RE/VJ + 数字），保存后强制重抓">
+          <button id="btn-replace-code" title="改写主番号并强制重抓（旧番号移除、绕过本地缓存）">✏️ 改番号</button>
+        </span>
         {% else %}
         —
         <span class="coderow">
@@ -223,6 +227,28 @@ document.getElementById('btn-launch').onclick = () => tglBusy(
     j.ok ? '🚀 ' + j.message : '❌ ' + j.message;
   if (!j.ok) tglToast('❌ ' + j.message, false);
 });
+const repInput = document.getElementById('code-replace-input');
+if (repInput) document.getElementById('btn-replace-code').onclick = () => tglBusy(
+  document.getElementById('btn-replace-code'), async () => {
+    const code = repInput.value.trim().toUpperCase();
+    if (!code) { tglToast('✗ 请输入新番号', false); return; }
+    if (code === '{{ g.codes.dlsite[0] }}') { tglToast('⚠ 新番号与当前相同，无需修改', false); return; }
+    const r = await fetch(`/api/replace_code/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'code=' + encodeURIComponent(code)});
+    const j = await r.json();
+    if (!j.ok) { tglToast('✗ ' + (j.message || '改番号失败'), false); return; }
+    tglToast('✓ ' + j.message + '，强制重抓中…');
+    const r2 = await fetch(`/api/fetch/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'force=1'});
+    const j2 = await r2.json();
+    if (j2.ok) {
+      tglToast('✓ 重抓成功: ' + (j2.meta.title || ''));
+    } else {
+      tglToast('⚠ 番号已改，但重抓失败：' + (j2.message || '未知') + '（可稍后手动抓取）', false, 12000);
+    }
+    setTimeout(() => location.reload(), 2500);
+  });
 const codeInput = document.getElementById('code-input');
 if (codeInput) document.getElementById('btn-set-code').onclick = () => tglBusy(
   document.getElementById('btn-set-code'), async () => {

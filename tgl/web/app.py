@@ -567,6 +567,28 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         oplog.log("SET-CODE", f"#{game_id} 补录番号 {code}")
         return jsonify({"ok": True, "message": f"番号 {code} 已补录，开始抓取…"})
 
+    @app.route("/api/replace_code/<int:game_id>", methods=["POST"])
+    def api_replace_code(game_id: int):
+        """改写主番号（TCY 2026-11-30）：旧主番号移除、新番号置首；
+        前端随后强制重抓（绕旧缓存，避免又拉回错误信息）。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        code = (request.form.get("code") or "").strip().upper()
+        import re as _re
+        if not _re.fullmatch(r"(RJ|RE|VJ)\d+", code):
+            return jsonify({"ok": False,
+                            "message": "番号格式应为 RJ/RE/VJ + 数字，如 RJ01576207"}), 400
+        codes = dict(g.get("codes") or {})
+        dlsite = list(codes.get("dlsite") or [])
+        old = dlsite[0] if dlsite else ""
+        dlsite = [x for x in dlsite if x != code and x != old]
+        dlsite.insert(0, code)
+        codes["dlsite"] = dlsite
+        db._set(game_id, codes=json.dumps(codes), primary_code=code)
+        oplog.log("REPLACE-CODE", f"#{game_id} 主番号 {old or '—'} → {code}")
+        return jsonify({"ok": True, "message": f"主番号已改为 {code}"})
+
     @app.route("/api/batch_fetch/start", methods=["POST"])
     def api_batch_start():
         runner = _get_batch_runner()

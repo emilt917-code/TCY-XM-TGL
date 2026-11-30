@@ -466,3 +466,31 @@ def test_a3_full_import_fallback_by_code(tmp_path):
     assert j["ok"] is True
     assert "其中 1 款按番号匹配" in j["message"]
     assert db.get_game(gid2)["rating"] == 5
+
+
+def test_replace_code(tmp_path):
+    """改番号：替换主番号（旧移除新置首）→ 强制重抓走新番号。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    db.set_dlsite_code(gid, "RJ0000001")   # 手工追加一个旧番号
+    c = app.test_client()
+    # 渲染：有番号的游戏也有改番号入口
+    html = c.get(f"/game/{gid}").data.decode()
+    assert 'id="btn-replace-code"' in html and 'id="force-fetch"' in html
+    # 替换主番号 RJ01576207 → RJ01576208
+    r = c.post(f"/api/replace_code/{gid}", data={"code": "RJ01576208"})
+    assert r.get_json()["ok"] is True
+    g = db.get_game(gid)
+    codes = g["codes"]["dlsite"]
+    assert codes[0] == "RJ01576208" and "RJ01576207" not in codes
+    assert "RJ0000001" in codes and g["primary_code"] == "RJ01576208"
+    # 非法格式 400
+    assert c.post(f"/api/replace_code/{gid}", data={"code": "ABC123"}).status_code == 400
+    # 不存在 404
+    assert c.post("/api/replace_code/999", data={"code": "RJ01576209"}).status_code == 404
