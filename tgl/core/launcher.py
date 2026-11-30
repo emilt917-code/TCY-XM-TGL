@@ -4,6 +4,8 @@ from __future__ import annotations
 import os
 import subprocess
 
+from .pathguard import path_within
+
 
 class LaunchError(Exception):
     pass
@@ -77,6 +79,12 @@ def launch(game: dict, settings, exe: str | None = None) -> str:
         raise LaunchError(f"exe 不存在: {game_exe}（游戏根目录: "
                           f"{game.get('game_root') or game.get('path')}）")
     base = _effective_root(game)
+    # 议题#1（2026-11-30）：exe 参数/exe_override 绝对路径此前直通 Popen，
+    # 只监听 127.0.0.1 但浏览器任意网页可向 localhost POST（无 Origin 放行），
+    # 可触发任意程序启动。边界判断必须覆盖 exe 参数、exe_override、候选拼接
+    # 三条路径——统一在 game_exe 解析完成后拦（mtool_path 是设置页用户自配，不受限）。
+    if not path_within(game_exe, base):
+        raise LaunchError("exe 必须位于游戏目录内：" + game_exe)
     if mode == "mtool":
         if not mtool or not os.path.isfile(mtool):
             raise LaunchError("未配置 MTool 路径或路径无效（设置页填写）")

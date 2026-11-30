@@ -90,13 +90,106 @@ def test_s1_cross_origin_post_403(tmp_path):
     assert r.status_code == 403
 
 
-def test_s2_launch_rejects_outside_exe(tmp_path):
-    g = {"path": str(tmp_path / "game"), "exe_candidates": ["Game.exe"],
-         "exe_override": "C:/Windows/System32/calc.exe",
-         "launch_mode": "direct"}
+def test_s2_launch_rejects_outside_exe(tmp_path, monkeypatch):
+    """议题#1：exe_override 指向游戏目录外的真实存在文件必须拒。
+
+    旧版依赖 isfile 拦截，在 macOS 上 calc.exe 不存在才碰巧通过；
+    现在必须边界判断拦截，并用 mock Popen 验证「真的没执行」（平台无关）。
+    """
     import pytest
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "calc.exe").write_bytes(b"MZ")      # 真实存在的逃逸目标
+    calls = []
+    monkeypatch.setattr(launcher.subprocess, "Popen",
+                        lambda args, **kw: calls.append(args))
+    g = {"path": str(tmp_path / "game"), "exe_candidates": ["Game.exe"],
+         "exe_override": str(outside / "calc.exe"),
+         "launch_mode": "direct"}
+    (tmp_path / "game").mkdir()
     with pytest.raises(launcher.LaunchError):
         launcher.launch(g, type("S", (), {"get": lambda self, k: ""})())
+    assert not calls, "逃逸 exe 不应被 Popen 执行"
+
+
+def test_issue1_launch_exe_param_outside(tmp_path, monkeypatch):
+    """议题#1：/api/launch 的 exe 表单参数直传绝对路径也必须拦。"""
+    import pytest
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "evil.exe").write_bytes(b"MZ")
+    calls = []
+    monkeypatch.setattr(launcher.subprocess, "Popen",
+                        lambda args, **kw: calls.append(args))
+    g = {"path": str(tmp_path / "game"), "exe_candidates": [],
+         "exe_override": "", "launch_mode": "direct"}
+    with pytest.raises(launcher.LaunchError):
+        launcher.launch(g, type("S", (), {"get": lambda self, k: ""})(),
+                        str(outside / "evil.exe"))
+    assert not calls
+
+
+def test_issue1_launch_within_root_ok(tmp_path, monkeypatch):
+    """议题#1：目录内的正常启动不受边界判断影响（防误伤）。"""
+    game = tmp_path / "game"
+    game.mkdir()
+    (game / "Game.exe").write_bytes(b"MZ")
+    calls = []
+    monkeypatch.setattr(launcher.subprocess, "Popen",
+                        lambda args, **kw: calls.append(args))
+    g = {"path": str(game), "exe_candidates": ["Game.exe"],
+         "exe_override": "", "launch_mode": "direct"}
+    msg = launcher.launch(g, type("S", (), {"get": lambda self, k: ""})())
+    assert "direct" in msg and calls == [[str(game / "Game.exe")]]
+
+
+def test_issue3_pathguard_cross_drive(monkeypatch):
+    """议题#3：跨盘符 commonpath 抛 ValueError 时 path_within 应返回 False
+    而不是让异常逃逸（Windows 上才触发，这里用 monkeypatch 模拟）。"""
+    from tgl.core import pathguard
+    import os as _os
+    real_cp = _os.path.commonpath
+    def boom(paths):
+        raise ValueError("Paths don't have the same drive")
+    monkeypatch.setattr(_os.path, "commonpath", boom)
+    assert pathguard.path_within("C:/x/a.png", "D:/games/g") is False
+    monkeypatch.setattr(_os.path, "commonpath", real_cp)
+
+
+def test_issue3_pathguard_basic(tmp_path):
+    from tgl.core import pathguard
+    game = tmp_path / "game"; game.mkdir()
+    inside = game / "a.png"; inside.write_bytes(b"x")
+    outside = tmp_path / "b.png"; outside.write_bytes(b"x")
+    assert pathguard.path_within(str(inside), str(game)) is True
+    assert pathguard.path_within(str(outside), str(game)) is False
+    assert pathguard.path_within("", str(game)) is False
+    assert pathguard.path_within(str(inside), "") is False
+    # 子目录内的文件也算在内
+    sub = game / "sub"; sub.mkdir()
+    (sub / "c.png").write_bytes(b"x")
+    assert pathguard.path_within(str(sub / "c.png"), str(game)) is True
+
+
+def test_issue2_cancel_scan_no_missing(tmp_path):
+    """议题#2：扫描中途取消不得把未扫到的 active 记录误标 missing。"""
+    games = tmp_path / "games"
+    for name in ("[RJ1]a", "[RJ2]b", "[RJ3]c"):
+        (games / name).mkdir(parents=True)
+        (games / name / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    for e in scan(str(games)):
+        db.upsert_from_scan(e)
+    assert db.stats()["total"] == 3
+    runner = app.config["SCAN_RUNNER"]
+    app.config["SETTINGS"].update(scan_root=str(games))
+    runner.cancel = True          # 模拟用户点取消
+    runner._run()
+    assert all(x["status"] == "active" for x in db.list_games()), \
+        "取消后不得误标 missing（目录全部真实存在）"
 
 
 def test_s3_cover_must_be_image(tmp_path):

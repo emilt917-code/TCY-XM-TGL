@@ -14,6 +14,7 @@ from tgl.core.db import GameDB
 from tgl.core import dlsite as dlsite_mod
 from tgl.core.paths import data_file
 from tgl.core import launcher as launcher_mod
+from tgl.core import pathguard
 from tgl.core import parser as parser_mod
 from tgl.core.scan_runner import ScanRunner
 from tgl.core.settings import Settings
@@ -768,12 +769,11 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
         chosen = request.form.get("image", "")
         if chosen:
-            real = os.path.realpath(chosen)
-            game_real = os.path.realpath(g["path"])
-            if os.path.commonpath([real, game_real]) != game_real and \
-                    real != game_real:
+            # 议题#3（2026-11-30）：裸 commonpath 跨盘符抛 ValueError → 500，
+            # 统一走 pathguard（跨盘/非法路径一律 False → 400）
+            if not pathguard.path_within(chosen, g["path"]):
                 return jsonify({"ok": False, "message": "封面必须来自游戏目录内"}), 400
-            if os.path.splitext(real)[1].lower() not in covers.IMAGE_EXTS:
+            if os.path.splitext(os.path.realpath(chosen))[1].lower() not in covers.IMAGE_EXTS:
                 return jsonify({"ok": False, "message": "封面必须是图片文件"}), 400
             db.set_cover(game_id, chosen)
             return jsonify({"ok": True, "cover": chosen})
@@ -801,8 +801,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not g:
             return "", 404
         full = os.path.realpath(os.path.join(g["path"], filename))
-        game_real = os.path.realpath(g["path"])
-        if os.path.commonpath([full, game_real]) != game_real:
+        if not pathguard.path_within(full, g["path"]):
             return "", 403
         if not os.path.isfile(full):
             return "", 404

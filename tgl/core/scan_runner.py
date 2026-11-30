@@ -51,7 +51,13 @@ class ScanRunner:
                 self.db.upsert_from_scan(entry)
                 seen.add(entry.path)
                 done += 1
-            # B4: 本次未扫到的 active 记录标记缺失
+            # 议题#2（2026-11-30）：取消≠目录消失。iter_scan 的取消是优雅 return，
+            # 循环正常结束后对账会把没扫到的 active 记录全部误标 missing（全库变灰）。
+            # 取消时跳过对账，前端已支持 cancelled 事件类型。
+            if self.cancel:
+                self.events.put({"type": "cancelled", "done": done})
+                return
+            # B4: 完整扫完后，本次未扫到的 active 记录标记缺失
             for path in self.db.all_active_paths() - seen:
                 self.db.mark_missing_by_path(path)
             self.events.put({"type": "done", "done": done})
