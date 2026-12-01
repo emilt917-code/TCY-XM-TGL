@@ -1125,3 +1125,56 @@ def test_full_export_covers_play_fields(tmp_path):
             play_status=rec["play_status"], last_played=rec["last_played"])
     g = db.get_game(gid)
     assert g["play_count"] == 9 and g["play_status"] == "playing"
+
+
+def test_full_export_zip_covers_and_import(tmp_path, monkeypatch):
+    """真全量导出（A 方案）：zip = JSON + covers/ 封面；导入封面重指向+官方名恢复。"""
+    import os, json as _j, zipfile
+    from tgl.web.app import create_app
+    from tgl.core.scanner import scan as _scan
+    data_dir = tmp_path / "data"; data_dir.mkdir()
+    monkeypatch.setenv("TGL_DATA_DIR", str(data_dir))
+    app = create_app(db_path=str(data_dir / "db.sqlite"),
+                     settings_path=str(data_dir / "st.json"))
+    db = app.config["DB"]
+    g = tmp_path / "g"; (g / "[RJ01576207]x").mkdir(parents=True)
+    (g / "[RJ01576207]x" / "Game.exe").write_bytes(b"MZ")
+    gid = db.upsert_from_scan(_scan(str(g))[0])
+    # 造一张封面（上传流程落 covers/）
+    covers_dir = data_dir / "covers"; covers_dir.mkdir()
+    cover = covers_dir / "RJ01576207.jpg"
+    cover.write_bytes(b"\xff\xd8fake")
+    db.set_cover(gid, str(cover))
+    c = app.test_client()
+    assert c.post("/api/export_full").get_json()["ok"] is True
+    zpath = data_dir / "TGL全量导出.zip"
+    assert zpath.is_file(), "导出产物应为 zip"
+    with zipfile.ZipFile(zpath) as z:
+        names = z.namelist()
+        assert "TGL全量导出.json" in names
+        assert "covers/RJ01576207.jpg" in names, "封面必须入包"
+        payload = _j.loads(z.read("TGL全量导出.json"))
+    payload["games"][0]["dlsite_meta"]["title"] = "官方名恢复测试"
+    # 重打 zip（模拟旧库官方名场景）后导入到"新机"
+    import io as _io
+    buf = _io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z2:
+        z2.writestr("TGL全量导出.json", _j.dumps(payload, ensure_ascii=False, indent=1))
+        z2.write(str(cover), "covers/RJ01576207.jpg")
+    db2_dir = tmp_path / "data2"; db2_dir.mkdir()
+    monkeypatch.setenv("TGL_DATA_DIR", str(db2_dir))
+    app2 = create_app(db_path=str(db2_dir / "db.sqlite"),
+                      settings_path=str(db2_dir / "st.json"))
+    db2 = app2.config["DB"]
+    g2 = db2_dir / "g"; (g2 / "[RJ01576207]x").mkdir(parents=True)
+    (g2 / "[RJ01576207]x" / "Game.exe").write_bytes(b"MZ")
+    gid2 = db2.upsert_from_scan(_scan(str(g2))[0])
+    # 手动构造新库侧的 zip（JSON 改过 + 原封面）
+    (db2_dir / "TGL全量导出.zip").write_bytes(buf.getvalue())
+    assert app2.test_client().post("/api/import_full").get_json()["ok"] is True
+    got = db2.get_game(gid2)
+    assert got["rating"] == db.get_game(gid)["rating"]
+    assert got["title"] == "官方名恢复测试", "官方名从 dlsite_meta 恢复"
+    assert got["cover_path"] and got["cover_path"].startswith(str(db2_dir)), \
+        "封面重指向新机工具目录"
+    assert (db2_dir / "covers" / "RJ01576207.jpg").is_file(), "封面文件已落盘"

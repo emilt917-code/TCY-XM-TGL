@@ -66,8 +66,6 @@ _SORT_FIELDS = {
     "size_bytes": ("体积", "hard-drives", lambda g: g.get("size_bytes") or 0, "desc"),
 }
 
-# 全量导出/导入的个人数据字段（#7 原则：单一来源字典，新增字段只改这里）
-# (导出键, 回写字段)：回写=手写覆盖层的用 *_manual（抵抗重扫），其余直写
 # 全量导出/导入字段注册表（单一来源，TCY 硬编码原则：新增列只改这里）。
 # (导出键名, 库列名, 导入转换)；转换 None=原样回填。
 # 游玩统计类列（play_*）由 _full_game_fields() 按表结构自动并入，
@@ -1132,7 +1130,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return jsonify({"ok": True,
                         "message": f"导入完成：更新 {updated} 条评分（文件有效 {len(rating_by_code)} 条）"})
 
-    _FULL_EXPORT = "TGL全量导出.json"
+    _FULL_EXPORT = "TGL全量导出.zip"
+    _FULL_EXPORT_JSON = "TGL全量导出.json"
 
     @app.route("/api/export_full", methods=["POST"])
     def api_export_full():
@@ -1150,6 +1149,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts") + cred_keys
                                 if settings.get(k)}}
+        cover_bundles: dict[str, str] = {}   # basename -> 绝对路径（zip 收录）
         for g in db.list_games():
             rec = {"path": g["path"], "folder_name": g["folder_name"],
                    "codes": g["codes"]}
@@ -1157,22 +1157,45 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 rec[key] = g.get(key) or ""
             rec["dlsite_meta"] = (json.loads(g.get("dlsite_meta") or "{}")
                                   if g.get("dlsite_meta") else {})
+            cp = g.get("cover_path") or ""
+            if cp and os.path.isfile(cp):
+                cover_bundles.setdefault(os.path.basename(cp), cp)
             payload["games"].append(rec)
-        with open(path, "w", encoding="utf-8") as f:
-            _json.dump(payload, f, ensure_ascii=False, indent=1)
-        oplog.log("FULL-EXPORT", f"导出 {len(payload['games'])} 款 → {path}")
+        # A 方案（TCY 2026-12-01）：zip 打包 = JSON + covers/ 封面，真全量可迁移
+        import zipfile
+        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr(_FULL_EXPORT_JSON,
+                       _json.dumps(payload, ensure_ascii=False, indent=1))
+            for base, src in sorted(cover_bundles.items()):
+                z.write(src, f"covers/{base}")
+        n_cover = len(cover_bundles)
+        oplog.log("FULL-EXPORT", f"导出 {len(payload['games'])} 款 + {n_cover} 张封面 → {path}")
         return jsonify({"ok": True,
-                        "message": f"已导出 {len(payload['games'])} 款个人数据 → {path}"})
+                        "message": f"已导出 {len(payload['games'])} 款个人数据 + {n_cover} 张封面 → {path}"})
 
     @app.route("/api/import_full", methods=["POST"])
     def api_import_full():
-        """全量导入：按 path 匹配回填个人数据（不覆盖扫描字段，只填人工数据）+ 全局设置。"""
+        """全量导入：按 path 匹配回填个人数据（不覆盖扫描字段，只填人工数据）+ 全局设置。
+        支持 zip（JSON+封面，新版真全量）与旧版纯 JSON（封面路径不迁移）。"""
         import json as _json
+        import zipfile
         path = data_file(_FULL_EXPORT)
-        if not os.path.isfile(path):
+        legacy = data_file(_FULL_EXPORT_JSON)
+        if os.path.isfile(path):
+            with zipfile.ZipFile(path) as z:
+                for m in z.namelist():   # 防 zip-slip：只收根下 JSON 与 covers/ 图像
+                    norm = os.path.normpath(m)
+                    if norm.startswith("..") or os.path.isabs(norm):
+                        return jsonify({"ok": False,
+                                        "message": "zip 内含非法路径，已拒绝"}), 400
+                z.extractall(data_file("."))
+            src = legacy
+        elif os.path.isfile(legacy):
+            src = legacy
+        else:
             return jsonify({"ok": False,
-                            "message": "工具目录没有 TGL全量导出.json，请先导出"}), 400
-        with open(path, encoding="utf-8") as f:
+                            "message": "工具目录没有 TGL全量导出.zip，请先导出"}), 400
+        with open(src, encoding="utf-8") as f:
             payload = _json.load(f)
         st = payload.get("settings") or {}
         if st:
@@ -1220,6 +1243,19 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 else:
                     fields[write_to] = val
             if fields:
+                # 封面迁移：zip 内含的封面落到工具目录 covers/，按 basename 重指向
+                cp = rec.get("cover_path") or ""
+                if cp:
+                    cand = data_file(os.path.join("covers",
+                                                  os.path.basename(cp)))
+                    if os.path.isfile(cand):
+                        fields["cover_path"] = cand
+                # 官方名恢复：title_manual 为空且 dlsite_meta 有标题 → 回填 title
+                dm = fields.get("dlsite_meta") or rec.get("dlsite_meta") or {}
+                if isinstance(dm, str):
+                    dm = _json.loads(dm)
+                if dm.get("title") and not fields.get("title_manual"):
+                    fields["title"] = dm["title"]
                 db._set(g["id"], **fields)
                 updated += 1
         oplog.log("FULL-IMPORT", f"导入更新 {updated} 款（path 兑底番号匹配 {matched_by_code}，未匹配 {len(missing)} 款）")
