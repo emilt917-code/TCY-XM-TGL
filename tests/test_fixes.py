@@ -1231,3 +1231,44 @@ def test_detail_page_js_survives_regular_game(tmp_path):
     gid2 = db.create_manual_game("虚拟")
     html2 = app.test_client().get(f"/game/{gid2}").data.decode()
     assert "绑定本地目录" in html2
+
+
+def test_virtual_page_js_no_null_deref(tmp_path):
+    """虚拟记录详情页：顶层 handler 引用的元素必须存在或其前 3 行内有守卫（0.3.0.1 两连炸教训）。"""
+    import re as _re
+    import os as _os
+    _os.environ["TGL_DATA_DIR"] = str(tmp_path / "data")
+    _os.makedirs(_os.environ["TGL_DATA_DIR"], exist_ok=True)
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.create_manual_game("虚拟游戏")
+    html = app.test_client().get(f"/game/{gid}").data.decode()
+    ids = set(_re.findall(r'id="([a-zA-Z][\w-]*)"', html))
+    lines = html.splitlines()
+    Unguarded = []
+    guard = None   # 当前 IIFE 守卫的元素（if(!X) return ... })();
+    for i, ln in enumerate(lines):
+        if "if (!document.getElementById(" in ln and "return" in ln:
+            guard = _re.search(r"getElementById\('([\w-]+)'\)", ln)
+            guard = guard.group(1) if guard else None
+            continue
+        if ln.strip() == "})();":
+            guard = None
+            continue
+        m = _re.match(r"^document\.getElementById\('([\w-]+)'\)\.(onclick|onchange|addEventListener)", ln)
+        if not m:
+            continue
+        el = m.group(1)
+        if el in ids:
+            continue
+        # 在守卫 IIFE 内（守卫元素缺失时浏览器整块跳过）→ 安全
+        if guard and guard not in ids:
+            continue
+        # 回看前 3 行：有对该元素的 if(!...) 守卫则放行
+        ctx = "\n".join(lines[max(0, i - 3):i])
+        if "if (!" in ctx and el in ctx:
+            continue
+        Unguarded.append((i + 1, el))
+    assert not Unguarded, f"虚拟页顶层无守卫引用缺失元素: {Unguarded} → 整页 JS 死"

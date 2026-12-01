@@ -456,6 +456,9 @@ if (document.getElementById('root-select')) {
     if (j.ok) tglToast('✓ 生效根目录已保存：' + rootSel.value);
   };
 }
+/* launch-mode 只在非虚拟页渲染——守卫（同四件套，虚拟页跳过） */
+(function () {
+  if (!document.getElementById('launch-mode')) return;
 document.getElementById('launch-mode').onchange = async () => {
   const r = await fetch(`/api/launch_mode/${gid}`, {method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded'},
@@ -464,6 +467,7 @@ document.getElementById('launch-mode').onchange = async () => {
   tglToast(j.ok ? '✓ 启动模式已保存：' + document.getElementById('launch-mode').value
                : '✗ ' + (j.message || '启动模式保存失败'), j.ok);
 };
+})();
 /* 启动区四件套只在非虚拟页渲染——统一守卫，虚拟页跳过（0.3.0.1 实锤教训） */
 (function () {
   if (!document.getElementById('exe-select')) return;
