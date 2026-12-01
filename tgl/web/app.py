@@ -133,6 +133,22 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return f"{n / 1024 ** 3:.2f} GB"
 
     app.jinja_env.filters["sizefmt"] = _sizefmt
+
+    def _durationfmt(sec):
+        """时长智能单位（TCY 2026-12-01：分钟起步不再只见小时）"""
+        try:
+            sec = float(sec or 0)
+        except (TypeError, ValueError):
+            return "—"
+        if sec <= 0:
+            return "—"
+        m = int(sec // 60)
+        if m < 60:
+            return f"{m} 分钟"
+        h, rem = divmod(m, 60)
+        return f"{h} 小时{rem} 分钟" if rem else f"{h} 小时"
+
+    app.jinja_env.filters["durationfmt"] = _durationfmt
     from tgl.core.batch_fetch import BatchFetchRunner  # 批量抓取线程（懒初始化）
     _batch_runner: BatchFetchRunner | None = None
     app.config["DB"] = db
@@ -679,6 +695,11 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 cands = _exe_candidates(root)
                 if cands:
                     db._set(g["id"], exe_candidates=json.dumps(cands))
+        # B 边界（TCY 2026-12-01）：同款已在运行中禁止二次启动——
+        # steam 式单款单实例；多款异游戏各自可开（字典+独立线程天然支持）
+        if launcher_mod.is_running(game_id):
+            return jsonify({"ok": False,
+                            "message": "该游戏已在运行中（时长统计进行中），先关闭再启动"}), 409
         try:
             detail = launcher_mod.launch(g, settings, request.form.get("exe") or None)
             oplog.log("LAUNCH", f"启动游戏 #{game_id}：{detail}")

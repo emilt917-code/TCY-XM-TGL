@@ -955,7 +955,7 @@ def test_running_flag_display(tmp_path):
     _launch._ACTIVE_PROCS.pop(gid)
     db.add_play_seconds(gid, 7200)
     html2 = c.get(f"/game/{gid}").data.decode()
-    assert "累计 2.0 小时" in html2
+    assert "累计 2 小时" in html2
 
 
 def test_play_status_filter_and_edit(tmp_path):
@@ -1408,3 +1408,37 @@ def test_mtool_launch_registers_tracking(tmp_path, monkeypatch):
     game2 = {"id": 43, "launch_mode": "mtool_manual", "path": "G:\\game", "codes": {}}
     L.launch(game2, {"mtool_path": "E:\\mtool\\MTool.exe"})
     assert 43 in L._ACTIVE_PROCS, "mtool_manual 模式必须登记时长跟踪"
+
+
+def test_same_game_running_blocked(tmp_path):
+    """B 边界：同款已在运行 → 二次启动 409（TCY 2026-12-01 批准方案 B）。"""
+    import os as _os
+    games = tmp_path / "g"; (games / "[RJ01576207]x").mkdir(parents=True)
+    (games / "[RJ01576207]x" / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    import tgl.core.launcher as L
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    c = app.test_client()
+    gid = app.config["DB"].upsert_from_scan(scan(str(games))[0])
+    class FakeProc:
+        def poll(self): return None   # 未退出 = 运行中
+    L._ACTIVE_PROCS[int(gid)] = FakeProc()
+    r = c.post(f"/api/launch/{gid}", data={"exe": "Game.exe"})
+    assert r.status_code == 409, "同款运行中二次启动必须 409"
+    assert "已在运行" in r.get_json()["message"]
+    L._ACTIVE_PROCS.pop(int(gid), None)
+
+
+def test_durationfmt_minutes(tmp_path):
+    """时长智能单位：分钟起步（TCY 2026-12-01：<1h 显示分钟而非 0.5 小时）。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    f = app.jinja_env.filters["durationfmt"]
+    assert f(0) == "—" and f(90) == "1 分钟"
+    assert f(2999) == "49 分钟"
+    assert f(3600) == "1 小时"
+    assert f(3660) == "1 小时1 分钟" and f(7320) == "2 小时2 分钟"
+    assert f(86400) == "24 小时"
+    assert f("bad") == "—"
