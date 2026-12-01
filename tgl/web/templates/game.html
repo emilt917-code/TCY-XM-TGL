@@ -332,8 +332,12 @@ document.getElementById('play-status').addEventListener('change', async () => {
   tglToast(j.ok ? '✓ 游玩状态已保存：' + (v || '未标记') : '✗ ' + (j.message || '保存失败'), j.ok);
   if (j.ok) setTimeout(() => location.reload(), 1200);
 });
-document.getElementById('btn-bind').onclick = () => tglBusy(
-  document.getElementById('btn-bind'), async () => {
+/* 绑定按钮只在虚拟记录页存在——无守卫会在普通页抛 TypeError 使整页 JS 死掉（0.3.0.1 实锤） */
+(function () {
+  const bindBtn = document.getElementById('btn-bind');
+  if (!bindBtn) return;
+  bindBtn.onclick = () => tglBusy(
+  bindBtn, async () => {
     const path = document.getElementById('bind-input').value.trim();
     if (!path) { tglToast('✗ 请输入本地目录路径', false); return; }
     const fd = new FormData();
@@ -352,6 +356,7 @@ document.getElementById('btn-bind').onclick = () => tglBusy(
     tglToast(j.ok ? '✓ ' + j.message : '✗ ' + (j.message || '绑定失败'), j.ok);
     if (j.ok) setTimeout(() => location.reload(), 1200);
   });
+})();
 document.getElementById('btn-set-title').onclick = () => tglBusy(
   document.getElementById('btn-set-title'), async () => {
     const r = await fetch(`/api/edit_meta/${gid}`, {method: 'POST',
@@ -459,6 +464,9 @@ document.getElementById('launch-mode').onchange = async () => {
   tglToast(j.ok ? '✓ 启动模式已保存：' + document.getElementById('launch-mode').value
                : '✗ ' + (j.message || '启动模式保存失败'), j.ok);
 };
+/* 启动区四件套只在非虚拟页渲染——统一守卫，虚拟页跳过（0.3.0.1 实锤教训） */
+(function () {
+  if (!document.getElementById('exe-select')) return;
 document.getElementById('exe-select').onchange = async () => {
   const r = await fetch(`/api/exe_override/${gid}`, {method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded'},
@@ -498,6 +506,7 @@ document.getElementById('btn-diagnose').onclick = () => tglBusy(
     lines.push('  ' + j.top_files.slice(0, 14).join('  '));
     out.textContent = lines.join('\n');
   });
+})();
 
 /* ── DLsite 区 ── */
 document.getElementById('btn-fetch-cover').onclick = () => tglBusy(

@@ -1202,3 +1202,32 @@ def test_manual_record_visible_after_create(tmp_path):
     # 空结果提示存在
     html = c.get("/?q=不存在关键词zzz").data.decode()
     assert "empty-hint" in html and "清除筛选" in html
+
+
+def test_detail_page_js_survives_regular_game(tmp_path):
+    """0.3.0.1 实锤回归：普通游戏详情页 JS 不得引用虚拟页专属元素（无守卫=整页 JS 死）。"""
+    import re as _re
+    games = tmp_path / "g"; (games / "[RJ01576207]x").mkdir(parents=True)
+    (games / "[RJ01576207]x" / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    html = app.test_client().get(f"/game/{gid}").data.decode()
+    # 页面非虚拟（无绑定入口），JS 中任何 .onclick/.addEventListener 赋值目标
+    # 必须是页面存在的元素或带存在性守卫
+    assert "绑定本地目录" not in html, "普通游戏页不应有绑定入口"
+    # 脚本中禁止无条件引用虚拟专属元素
+    js = html  # 绑定/启动 JS 在多个 script 块，全页匹配
+    for el in ("btn-bind", "bind-input"):
+        bad = _re.search(rf"getElementById\('{el}'\)\.(onclick|onchange|addEventListener)\s*=", js)
+        assert not bad, f"JS 无守卫引用虚拟页专属元素 {el} → 整页 JS 死"
+    # 守卫存在（btn-bind 走 if(!bindBtn) return 模式）
+    assert "if (!bindBtn) return" in js
+    # 启动区四件套走统一守卫
+    assert "if (!document.getElementById('exe-select')) return" in js
+    # 虚拟记录页则有绑定入口且 JS 完整
+    gid2 = db.create_manual_game("虚拟")
+    html2 = app.test_client().get(f"/game/{gid2}").data.decode()
+    assert "绑定本地目录" in html2
