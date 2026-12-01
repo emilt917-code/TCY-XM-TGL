@@ -1308,28 +1308,30 @@ def test_auto_cover_no_images_fails(tmp_path):
     assert r.get_json()["ok"] is False
 
 
-def test_cleanup_stale_mei(tmp_path, monkeypatch):
-    """启动清残留 _MEI*：删可删的、跳过自己的、锁定的（模拟）不报错。"""
-    import os as _os, sys as _sys
+
+def test_mei_owner_tag_cleanup(tmp_path, monkeypatch):
+    """方案二：owner 标签精确归属——带标签 1h 清、无标签 7 天才清、其他程序目录永不触碰。"""
+    import os as _os, time as _time
     tmp = tmp_path / "temp"; tmp.mkdir()
-    import time as _time
-    old_ts = _time.time() - 7200        # 2 小时前：真残留
-    (tmp / "_MEI_stale1").mkdir(); (tmp / "_MEI_stale1" / "x.dll").write_bytes(b"x")
-    _os.utime(tmp / "_MEI_stale1", (old_ts, old_ts))
-    (tmp / "_MEI_mine").mkdir()          # 自己的 _MEIPASS → 跳过
-    (tmp / "_MEI_locked").mkdir(); (tmp / "_MEI_locked" / "y.dll").write_bytes(b"y")
-    _os.utime(tmp / "_MEI_locked", (old_ts, old_ts))   # 旧但被占用 → rmtree 抛错跳过
-    (tmp / "_MEI_sub" / "deep").mkdir(parents=True)
-    _os.utime(tmp / "_MEI_sub", (old_ts, old_ts))
-    (tmp / "_MEI_fresh").mkdir()         # 1 小时内新建（正在跑/刚退出）→ mtime 保险跳过
-    (tmp / "notmei").mkdir()
+    old_ts = _time.time() - 7200        # 2 小时
+    ancient_ts = _time.time() - 8 * 86400   # 8 天前
+    (tmp / "_MEI_tgl_stale").mkdir()                     # TGL 残留（带标签，2h）→ 删
+    (tmp / "_MEI_tgl_stale" / "tgl.owner").write_text("111")
+    _os.utime(tmp / "_MEI_tgl_stale", (old_ts, old_ts))
+    (tmp / "_MEI_tgl_fresh").mkdir()                     # TGL 刚跑完（带标签，2h 内）→ 跳过
+    (tmp / "_MEI_tgl_fresh" / "tgl.owner").write_text("222")
+    (tmp / "_MEI_foreign_stale").mkdir()                 # 其他程序残留（无标签，8 天）→ 回退清理
+    _os.utime(tmp / "_MEI_foreign_stale", (ancient_ts, ancient_ts))
+    (tmp / "_MEI_foreign_fresh").mkdir()                 # 其他程序 2 天前残留（无标签）→ 不动
+    _os.utime(tmp / "_MEI_foreign_fresh", (old_ts, old_ts))
+    (tmp / "_MEI_locked").mkdir()                        # 带标签但被占用 → rmtree 抛错跳过
+    (tmp / "_MEI_locked" / "tgl.owner").write_text("333")
+    _os.utime(tmp / "_MEI_locked", (old_ts, old_ts))
     from tgl.web.app import _cleanup_stale_mei
-    import tgl.web.app as appmod
-    # 核心逻辑：monkeypatch gettempdir 指向沙箱
     import tempfile as _tempfile
+    import tgl.web.app as appmod
     monkeypatch.setattr(_tempfile, "gettempdir", lambda: str(tmp))
-    monkeypatch.setattr(_sys, "_MEIPASS", str(tmp / "_MEI_mine"), raising=False)
-    # locked 模拟：monkeypatch rmtree 对 _MEI_locked 抛 PermissionError
+    monkeypatch.setattr(appmod.sys, "_MEIPASS", str(tmp / "_MEI_own"), raising=False)
     import shutil as _shutil
     real_rmtree = _shutil.rmtree
     def fake_rmtree(p, *a, **k):
@@ -1337,11 +1339,24 @@ def test_cleanup_stale_mei(tmp_path, monkeypatch):
             raise PermissionError(32, "in use")
         return real_rmtree(p, *a, **k)
     monkeypatch.setattr("shutil.rmtree", fake_rmtree)
-    removed = appmod._cleanup_stale_mei()
-    assert removed == 2, f"stale1 与 sub 都应被清，实得 {removed}"
-    assert not (tmp / "_MEI_sub").exists()
-    assert (tmp / "_MEI_fresh").exists(), "1 小时内的目录（mtime 保险）不能动"
-    assert (tmp / "_MEI_mine").exists(), "自己的目录不能动"
-    assert (tmp / "_MEI_locked").exists(), "占用中的目录跳过"
-    assert not (tmp / "_MEI_stale1").exists()
-    assert (tmp / "notmei").exists(), "非 _MEI 目录不动"
+    removed = _cleanup_stale_mei()
+    assert removed == 2, f"tgl_stale + foreign_stale 应删，实得 {removed}"
+    assert not (tmp / "_MEI_tgl_stale").exists()
+    assert not (tmp / "_MEI_foreign_stale").exists()
+    assert (tmp / "_MEI_tgl_fresh").exists(), "带标签未满 1h 不动"
+    assert (tmp / "_MEI_foreign_fresh").exists(), "无标签未满 7 天不动"
+    assert (tmp / "_MEI_locked").exists(), "占用中跳过"
+
+
+def test_mark_meipass_owner_writes_tag(tmp_path, monkeypatch):
+    """启动打标：frozen 态往 _MEIPASS 写 tgl.owner；非打包态无 _MEIPASS 静默跳过。"""
+    import sys as _sys, os as _os
+    from tgl.web.app import _mark_meipass_owner
+    import tgl.web.app as appmod
+    mei = tmp_path / "mei"; mei.mkdir()
+    monkeypatch.setattr(appmod.sys, "_MEIPASS", str(mei), raising=False)
+    monkeypatch.setattr(_os, "getpid", lambda: 4242)
+    _mark_meipass_owner()
+    assert (mei / "tgl.owner").read_text() == "4242"
+    monkeypatch.setattr(appmod.sys, "_MEIPASS", "", raising=False)   # 非打包态
+    _mark_meipass_owner()   # 不抛错即可

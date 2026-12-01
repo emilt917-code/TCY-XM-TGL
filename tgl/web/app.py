@@ -1459,16 +1459,30 @@ def _fatal_msgbox(text: str):
         print(text, file=sys.stderr)
 
 
+def _mark_meipass_owner():
+    """在自身解压目录写入 tgl.owner 标识（TCY 2026-12-01 采纳 DeepSeek 方案二）。
+    清理时只删带标识的目录 → 精确归属，其他程序的 _MEI* 永不触碰。"""
+    own = getattr(sys, "_MEIPASS", None)
+    if own and os.path.isdir(own):
+        try:
+            with open(os.path.join(own, "tgl.owner"), "w") as f:
+                f.write(str(os.getpid()))
+        except OSError:
+            pass
+
+
 def _cleanup_stale_mei():
-    r"""清理 PyInstaller onefile 强杀残留的 %TEMP%\_MEI*（TCY 2026-12-01 采纳方案 A）。
-    跳过自己的 sys._MEIPASS；被占用的目录 Windows 锁定删除自动失败 → 零风险。
-    其他 PyInstaller 程序运行中的目录同样被锁定，不受影响。"""
+    r"""清理 PyInstaller onefile 强杀残留 _MEI*（方案二：owner 标签精确归属）。
+    - 带 tgl.owner 标识的（TGL 自己的残留）：mtime > 1 小时 → 删
+    - 无标识的（老版本残留/其他程序）：mtime > 7 天才删（超保守回退清理）
+    - 自己的 sys._MEIPASS 始终跳过；被占用目录锁定删除自动失败 → 零风险。
+    """
     import shutil as _shutil
-    import sys as _sys
     import tempfile as _tempfile
-    own = getattr(_sys, "_MEIPASS", None)
+    own = getattr(sys, "_MEIPASS", None)
     tmp = _tempfile.gettempdir()
     removed = 0
+    now = time.time()
     try:
         for name in os.listdir(tmp):
             if not name.startswith("_MEI"):
@@ -1476,12 +1490,15 @@ def _cleanup_stale_mei():
             d = os.path.join(tmp, name)
             if not os.path.isdir(d) or (own and os.path.realpath(d) == os.path.realpath(own)):
                 continue
-            # 确定性保险：只清超过 1 小时未变动的目录——运行中/刚创建的 mtime
-            # 必然是刚刚（TCY 2026-12-01 追问竞态：解压到加载的毫秒窗口也排除）
+            # mtime 门槛：运行中/刚创建的目录 mtime 必然是刚刚（竞态免疫）
             try:
-                if time.time() - os.path.getmtime(d) < 3600:
-                    continue
+                age = now - os.path.getmtime(d)
             except OSError:
+                continue
+            tagged = os.path.isfile(os.path.join(d, "tgl.owner"))
+            if tagged and age < 3600:
+                continue
+            if not tagged and age < 7 * 86400:
                 continue
             try:
                 _shutil.rmtree(d)          # 占用中 → 报错跳过
@@ -1496,6 +1513,8 @@ def _cleanup_stale_mei():
 def main():
     import json as _json
     import webbrowser
+
+    _mark_meipass_owner()   # 先打 owner 标签（清理精确归属的依据）
 
     # 单实例守卫（TCY/论坛朋友 2026-11-30）：探测在打开 SQLite 之前，
     # 避免双进程并发开库；关网页≠关程序，再次双击应「打开界面」而不是起第二个进程。
