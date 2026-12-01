@@ -1272,3 +1272,37 @@ def test_virtual_page_js_no_null_deref(tmp_path):
             continue
         Unguarded.append((i + 1, el))
     assert not Unguarded, f"虚拟页顶层无守卫引用缺失元素: {Unguarded} → 整页 JS 死"
+
+
+def test_manual_create_with_path_computes_size(tmp_path):
+    """手动创建带路径：体积/引擎/exe 补算（TCY 实测：详情页没体积）。"""
+    import os as _os
+    games = tmp_path / "g"; (games / "[RJ01576207]x").mkdir(parents=True)
+    (games / "[RJ01576207]x" / "Game.exe").write_bytes(b"MZ" * 100)
+    (games / "[RJ01576207]x" / "data.bin").write_bytes(b"\0" * 5000)
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    c = app.test_client()
+    r = c.post("/api/create_manual",
+               data={"name": "带路径创建", "path": str(games / "[RJ01576207]x")})
+    assert r.get_json()["ok"] is True
+    g = app.config["DB"].get_game(r.get_json()["id"])
+    assert g["size_bytes"] > 0, "带路径创建必须补算体积"
+    assert g["exe_candidates"], "必须补算 exe 候选"
+
+
+def test_auto_cover_no_images_fails(tmp_path):
+    """自动选取：目录无图片必须报失败，不许假成功（TCY 实测）。"""
+    import os as _os
+    games = tmp_path / "g"; (games / "[RJ01576207]x").mkdir(parents=True)
+    (games / "[RJ01576207]x" / "Game.exe").write_bytes(b"MZ")
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    c = app.test_client()
+    r = c.post(f"/api/cover/{gid}")
+    assert r.status_code == 400, "无图片必须 400"
+    assert r.get_json()["ok"] is False

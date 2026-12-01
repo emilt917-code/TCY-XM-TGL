@@ -953,6 +953,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 return jsonify({"ok": False,
                                 "message": "该路径已存在记录：" + dup["folder_name"]}), 409
         gid = db.create_manual_game(name, path=path, code=code or "")
+        if path:
+            # 直接给路径的创建与 bind_local 同等待遇：补算体积/引擎/exe/根目录
+            from tgl.core.scanner import find_game_root, dir_size_bytes, detect_engine, _exe_candidates
+            codes0 = db.get_game(gid)["codes"] or {}
+            game_root = find_game_root(path, codes0)
+            db._set(gid, path=path, game_root=game_root,
+                    size_bytes=dir_size_bytes(path), engine=detect_engine(game_root),
+                    exe_candidates=json.dumps(_exe_candidates(game_root), ensure_ascii=False))
         oplog.log("MANUAL-CREATE", f"手动创建 #{gid} {name}" + ("（虚拟）" if not path else f" @ {path}"))
         return jsonify({"ok": True, "id": gid, "message": f"已创建：{name}"})
 
@@ -1371,6 +1379,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             db.set_cover(game_id, chosen)
             return jsonify({"ok": True, "cover": chosen})
         auto = covers.pick_default_cover(g["path"])
+        if not auto:
+            return jsonify({"ok": False,
+                            "message": "目录内没有图片文件（可拖图上传或先抓取官方封面）"}), 400
         db.set_cover(game_id, auto)
         return jsonify({"ok": True, "cover": auto})
 

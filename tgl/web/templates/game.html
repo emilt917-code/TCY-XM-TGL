@@ -275,9 +275,10 @@ document.querySelectorAll('.pick').forEach(img => {
   };
 });
 document.getElementById('auto-cover').onclick = async () => {
-  await fetch(`/api/cover/${gid}`, {method: 'POST'});
-  tglToast('✓ 已自动选取封面');
-  location.reload();
+  const r = await fetch(`/api/cover/${gid}`, {method: 'POST'});
+  const j = await r.json();
+  tglToast(j.ok ? '✓ 已自动选取封面' : '✗ ' + (j.message || '自动选取失败'), j.ok);
+  if (j.ok) location.reload();
 };
 const dropZone = document.getElementById('cover-drop');
 const fileInput = document.getElementById('cover-file');
