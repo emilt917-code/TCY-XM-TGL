@@ -68,14 +68,37 @@ _SORT_FIELDS = {
 
 # 全量导出/导入的个人数据字段（#7 原则：单一来源字典，新增字段只改这里）
 # (导出键, 回写字段)：回写=手写覆盖层的用 *_manual（抵抗重扫），其余直写
+# 全量导出/导入字段注册表（单一来源，TCY 硬编码原则：新增列只改这里）。
+# (导出键名, 库列名, 导入转换)；转换 None=原样回填。
+# 游玩统计类列（play_*）由 _full_game_fields() 按表结构自动并入，
+# 以后加新列只要列名以 play_ 开头或在此显式登记，导出/导入自动生效。
 _FULL_GAME_FIELDS = [
-    ("rating", "rating"), ("notes", "notes"), ("tags", "tags_manual"),
-    ("title_manual", "title_manual"), ("cover_path", "cover_path"),
-    ("launch_mode", "launch_mode"), ("exe_override", "exe_override"),
-    ("root_override", "root_override"), ("dlsite_meta", "dlsite_meta"),
-    ("version", "version_manual"), ("date", "date_manual"),
-    ("engine", "engine_manual"), ("circle", "circle_manual"),
+    ("rating", "rating", "rating"),
+    ("notes", "notes", None),
+    ("tags", "tags_manual", "tags"),
+    ("title_manual", "title_manual", None),
+    ("cover_path", "cover_path", None),
+    ("launch_mode", "launch_mode", None),
+    ("exe_override", "exe_override", None),
+    ("root_override", "root_override", None),
+    ("dlsite_meta", "dlsite_meta", "dlsite_meta"),
+    ("version", "version_manual", None),
+    ("date", "date_manual", None),
+    ("engine", "engine_manual", None),
+    ("circle", "circle_manual", None),
 ]
+
+
+def _full_game_fields(db) -> list[tuple[str, str, str | None]]:
+    """注册表 + 游玩统计类列自动并入（play_status/play_count/play_seconds/
+    last_played 及未来 play_* 新列），确保导出永远覆盖全部个人数据。"""
+    fields = list(_FULL_GAME_FIELDS)
+    registered = {col for _k, col, _c in fields}
+    for col in db.column_names():
+        if col.startswith("play_") or col == "last_played":
+            if col not in registered:
+                fields.append((col, col, None))
+    return fields
 
 
 def create_app(db_path: str | None = None, settings_path: str | None = None) -> Flask:
@@ -1130,7 +1153,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         for g in db.list_games():
             rec = {"path": g["path"], "folder_name": g["folder_name"],
                    "codes": g["codes"]}
-            for key, _w in _FULL_GAME_FIELDS:
+            for key, _w, _c in _full_game_fields(db):
                 rec[key] = g.get(key) or ""
             rec["dlsite_meta"] = (json.loads(g.get("dlsite_meta") or "{}")
                                   if g.get("dlsite_meta") else {})
@@ -1183,16 +1206,16 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 missing.append(rec.get("folder_name") or rec.get("path"))
                 continue
             fields = {}
-            for key, write_to in _FULL_GAME_FIELDS:
+            for key, write_to, conv in _full_game_fields(db):
                 val = rec.get(key)
                 if not val:
                     continue
-                if key == "rating":
+                if conv == "rating":
                     fields[write_to] = min(int(val), 5)
-                elif key == "tags":
+                elif conv == "tags":
                     fields[write_to] = _json.dumps(
                         sorted(set(val)), ensure_ascii=False)
-                elif key == "dlsite_meta":
+                elif conv == "dlsite_meta":
                     fields[write_to] = _json.dumps(val, ensure_ascii=False)
                 else:
                     fields[write_to] = val

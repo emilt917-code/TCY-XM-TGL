@@ -363,6 +363,11 @@ class GameDB:
         "id": "id", "id DESC": "id DESC", "id ASC": "id ASC",
     }
 
+    def column_names(self) -> list[str]:
+        """games 表全部列名（动态绑定：导出/导入字段注册表用）。"""
+        return [r["name"] for r in
+                self.conn.execute("PRAGMA table_info(games)").fetchall()]
+
     def list_games(self, order: str = "date DESC") -> list[dict]:
         sql_order = self._ORDER_MAP.get(order)
         if not sql_order:
