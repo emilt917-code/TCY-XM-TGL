@@ -1476,6 +1476,13 @@ def _cleanup_stale_mei():
             d = os.path.join(tmp, name)
             if not os.path.isdir(d) or (own and os.path.realpath(d) == os.path.realpath(own)):
                 continue
+            # 确定性保险：只清超过 1 小时未变动的目录——运行中/刚创建的 mtime
+            # 必然是刚刚（TCY 2026-12-01 追问竞态：解压到加载的毫秒窗口也排除）
+            try:
+                if time.time() - os.path.getmtime(d) < 3600:
+                    continue
+            except OSError:
+                continue
             try:
                 _shutil.rmtree(d)          # 占用中 → 报错跳过
                 removed += 1

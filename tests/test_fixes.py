@@ -1312,10 +1312,16 @@ def test_cleanup_stale_mei(tmp_path, monkeypatch):
     """启动清残留 _MEI*：删可删的、跳过自己的、锁定的（模拟）不报错。"""
     import os as _os, sys as _sys
     tmp = tmp_path / "temp"; tmp.mkdir()
+    import time as _time
+    old_ts = _time.time() - 7200        # 2 小时前：真残留
     (tmp / "_MEI_stale1").mkdir(); (tmp / "_MEI_stale1" / "x.dll").write_bytes(b"x")
+    _os.utime(tmp / "_MEI_stale1", (old_ts, old_ts))
     (tmp / "_MEI_mine").mkdir()          # 自己的 _MEIPASS → 跳过
     (tmp / "_MEI_locked").mkdir(); (tmp / "_MEI_locked" / "y.dll").write_bytes(b"y")
+    _os.utime(tmp / "_MEI_locked", (old_ts, old_ts))   # 旧但被占用 → rmtree 抛错跳过
     (tmp / "_MEI_sub" / "deep").mkdir(parents=True)
+    _os.utime(tmp / "_MEI_sub", (old_ts, old_ts))
+    (tmp / "_MEI_fresh").mkdir()         # 1 小时内新建（正在跑/刚退出）→ mtime 保险跳过
     (tmp / "notmei").mkdir()
     from tgl.web.app import _cleanup_stale_mei
     import tgl.web.app as appmod
@@ -1332,8 +1338,9 @@ def test_cleanup_stale_mei(tmp_path, monkeypatch):
         return real_rmtree(p, *a, **k)
     monkeypatch.setattr("shutil.rmtree", fake_rmtree)
     removed = appmod._cleanup_stale_mei()
-    assert removed == 2, f"stale1 与 sub 都应被清（locked 跳过 own 跳过），实得 {removed}"
+    assert removed == 2, f"stale1 与 sub 都应被清，实得 {removed}"
     assert not (tmp / "_MEI_sub").exists()
+    assert (tmp / "_MEI_fresh").exists(), "1 小时内的目录（mtime 保险）不能动"
     assert (tmp / "_MEI_mine").exists(), "自己的目录不能动"
     assert (tmp / "_MEI_locked").exists(), "占用中的目录跳过"
     assert not (tmp / "_MEI_stale1").exists()
