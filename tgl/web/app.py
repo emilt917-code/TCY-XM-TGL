@@ -53,7 +53,10 @@ _PLAY_STATUS_META = {
 }
 
 _SORT_FIELDS = {
-    "date": ("日期", "calendar-blank", lambda g: g.get("date") or "", "desc"),
+    # date 排序回退 created_at（手动创建记录无日期——否则沉底 20+ 页找不到，TCY 实测）
+    "date": ("日期", "calendar-blank",
+             lambda g: g.get("date") or time.strftime(
+                 "%Y-%m-%d", time.localtime(g.get("created_at") or 0)), "desc"),
     "last_played": ("最近运行", "joystick", lambda g: g.get("last_played") or 0, "desc"),
     "play_count": ("运行次数", "arrows-clockwise", lambda g: g.get("play_count") or 0, "desc"),
     "rating": ("个人评分", "star-fill", lambda g: g.get("rating") or 0, "desc"),

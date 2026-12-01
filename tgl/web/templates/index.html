@@ -154,6 +154,12 @@
 
 </div>
 
+{% if not games %}
+<div class="empty-hint">
+  <p>没有匹配的游戏记录。</p>
+  {% if q or active_count %}<p class="hint">提示：搜索与筛选是 AND 关系——筛选生效中（×{{ active_count }}）会叠加过滤，可点「清除筛选」后再搜。</p>{% endif %}
+</div>
+{% endif %}
 <div class="grid">
   {% for g in games %}
   <a class="card {% if g.status == 'missing' %}card-missing{% endif %}" href="{{ url_for('game_page', game_id=g.id) }}">

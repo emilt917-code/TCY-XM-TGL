@@ -1178,3 +1178,27 @@ def test_full_export_zip_covers_and_import(tmp_path, monkeypatch):
     assert got["cover_path"] and got["cover_path"].startswith(str(db2_dir)), \
         "封面重指向新机工具目录"
     assert (db2_dir / "covers" / "RJ01576207.jpg").is_file(), "封面文件已落盘"
+
+
+def test_manual_record_visible_after_create(tmp_path):
+    """手动创建后可发现性：搜索命中 + 日期排序回退 created_at 不沉底（TCY 实测反馈）。"""
+    import re as _re
+    from tgl.web.app import create_app, _SORT_FIELDS
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    c = app.test_client()
+    r = c.post("/api/create_manual", data={"name": "11"})
+    gid = r.get_json()["id"]
+    # 搜索命中
+    html = c.get("/?q=11").data.decode()
+    assert str(gid) in set(_re.findall(r"/game/(\d+)", html)), "搜索 q=11 应命中"
+    # 日期排序：手动记录（无 date）回退 created_at，新记录排最前
+    games = db.list_games(order="id")
+    key = _SORT_FIELDS["date"][2]
+    key = _SORT_FIELDS["date"][2]
+    sorted_games = sorted(games, key=key, reverse=True)
+    assert sorted_games[0]["id"] == gid, "新手动记录应排最前（created_at 回退）"
+    # 空结果提示存在
+    html = c.get("/?q=不存在关键词zzz").data.decode()
+    assert "empty-hint" in html and "清除筛选" in html

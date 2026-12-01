@@ -543,3 +543,7 @@ button.b-danger { border-left-color: #b71c1c; }
 }
 #manual-modal h3 { color: #4fc3f7; margin-bottom: 14px; }
 #manual-modal .field input { width: 100%; }
+
+/* 搜索/筛选空结果提示（TCY 反馈：手动创建后找不到） */
+.empty-hint { padding: 28px 16px; text-align: center; color: var(--muted, #8a93a6); }
+.empty-hint .hint { font-size: 13px; margin-top: 6px; opacity: 0.85; }
