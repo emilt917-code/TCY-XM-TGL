@@ -1306,3 +1306,35 @@ def test_auto_cover_no_images_fails(tmp_path):
     r = c.post(f"/api/cover/{gid}")
     assert r.status_code == 400, "无图片必须 400"
     assert r.get_json()["ok"] is False
+
+
+def test_cleanup_stale_mei(tmp_path, monkeypatch):
+    """启动清残留 _MEI*：删可删的、跳过自己的、锁定的（模拟）不报错。"""
+    import os as _os, sys as _sys
+    tmp = tmp_path / "temp"; tmp.mkdir()
+    (tmp / "_MEI_stale1").mkdir(); (tmp / "_MEI_stale1" / "x.dll").write_bytes(b"x")
+    (tmp / "_MEI_mine").mkdir()          # 自己的 _MEIPASS → 跳过
+    (tmp / "_MEI_locked").mkdir(); (tmp / "_MEI_locked" / "y.dll").write_bytes(b"y")
+    (tmp / "_MEI_sub" / "deep").mkdir(parents=True)
+    (tmp / "notmei").mkdir()
+    from tgl.web.app import _cleanup_stale_mei
+    import tgl.web.app as appmod
+    # 核心逻辑：monkeypatch gettempdir 指向沙箱
+    import tempfile as _tempfile
+    monkeypatch.setattr(_tempfile, "gettempdir", lambda: str(tmp))
+    monkeypatch.setattr(_sys, "_MEIPASS", str(tmp / "_MEI_mine"), raising=False)
+    # locked 模拟：monkeypatch rmtree 对 _MEI_locked 抛 PermissionError
+    import shutil as _shutil
+    real_rmtree = _shutil.rmtree
+    def fake_rmtree(p, *a, **k):
+        if "_MEI_locked" in str(p):
+            raise PermissionError(32, "in use")
+        return real_rmtree(p, *a, **k)
+    monkeypatch.setattr("shutil.rmtree", fake_rmtree)
+    removed = appmod._cleanup_stale_mei()
+    assert removed == 2, f"stale1 与 sub 都应被清（locked 跳过 own 跳过），实得 {removed}"
+    assert not (tmp / "_MEI_sub").exists()
+    assert (tmp / "_MEI_mine").exists(), "自己的目录不能动"
+    assert (tmp / "_MEI_locked").exists(), "占用中的目录跳过"
+    assert not (tmp / "_MEI_stale1").exists()
+    assert (tmp / "notmei").exists(), "非 _MEI 目录不动"

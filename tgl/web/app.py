@@ -1459,6 +1459,33 @@ def _fatal_msgbox(text: str):
         print(text, file=sys.stderr)
 
 
+def _cleanup_stale_mei():
+    r"""清理 PyInstaller onefile 强杀残留的 %TEMP%\_MEI*（TCY 2026-12-01 采纳方案 A）。
+    跳过自己的 sys._MEIPASS；被占用的目录 Windows 锁定删除自动失败 → 零风险。
+    其他 PyInstaller 程序运行中的目录同样被锁定，不受影响。"""
+    import shutil as _shutil
+    import sys as _sys
+    import tempfile as _tempfile
+    own = getattr(_sys, "_MEIPASS", None)
+    tmp = _tempfile.gettempdir()
+    removed = 0
+    try:
+        for name in os.listdir(tmp):
+            if not name.startswith("_MEI"):
+                continue
+            d = os.path.join(tmp, name)
+            if not os.path.isdir(d) or (own and os.path.realpath(d) == os.path.realpath(own)):
+                continue
+            try:
+                _shutil.rmtree(d)          # 占用中 → 报错跳过
+                removed += 1
+            except OSError:
+                pass
+    except OSError:
+        pass
+    return removed
+
+
 def main():
     import json as _json
     import webbrowser
@@ -1479,6 +1506,7 @@ def main():
         return
 
     app = create_app()
+    threading.Thread(target=_cleanup_stale_mei, daemon=True).start()   # 启动顺手清残留，不阻塞开屏
     threading.Timer(1.0, lambda: webbrowser.open(f"http://127.0.0.1:{port}")).start()
     try:
         app.run(host="127.0.0.1", port=port, debug=False)
