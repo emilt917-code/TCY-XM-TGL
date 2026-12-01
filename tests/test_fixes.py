@@ -1378,3 +1378,33 @@ def test_sizefmt_small_dir(tmp_path):
     # 过滤器单元
     f = app.jinja_env.filters["sizefmt"]
     assert f(500) == "500 B" and f(2048) == "2.0 KB" and f(5 * 1024 ** 3) == "5.00 GB"
+
+
+def test_mtool_launch_registers_tracking(tmp_path, monkeypatch):
+    """0.3.0.2 实锤修复：mtool/mtool_manual 启动也必须登记时长跟踪（此前只 direct 有）。"""
+    import os as _os, subprocess as _sp
+    import tgl.core.launcher as L
+    # 造一个假 mtool：真的 Popen 会启动真程序，monkeypatch Popen 记录参数即可
+    calls = []
+    class FakeProc:
+        def __init__(self): pass
+        def poll(self): return False   # 未退出
+    class FakePopen:
+        def __init__(self, argv, cwd=None, **kw):
+            calls.append((argv, cwd))
+        def __call__(self, argv, cwd=None, **kw):
+            return FakeProc()
+    monkeypatch.setattr(_sp, "Popen", lambda argv, cwd=None, **kw: FakeProc())
+    monkeypatch.setattr(L, "_ACTIVE_PROCS", {})
+    monkeypatch.setattr(L, "path_within", lambda a, b: True)
+    monkeypatch.setattr(L, "_resolve_full", lambda g, x: "G:\\game\\G.exe")
+    monkeypatch.setattr(L, "_effective_root", lambda g: "G:\\game")
+    monkeypatch.setattr(_os.path, "isfile", lambda p: True)
+    game = {"id": 42, "launch_mode": "mtool", "path": "G:\\game",
+            "game_root": "G:\\game", "exe_candidates": ["G.exe"], "codes": {}}
+    L.launch(game, {"mtool_path": "E:\\mtool\\MTool.exe"})
+    assert 42 in L._ACTIVE_PROCS, "mtool 带参模式必须登记时长跟踪"
+    # manual 模式
+    game2 = {"id": 43, "launch_mode": "mtool_manual", "path": "G:\\game", "codes": {}}
+    L.launch(game2, {"mtool_path": "E:\\mtool\\MTool.exe"})
+    assert 43 in L._ACTIVE_PROCS, "mtool_manual 模式必须登记时长跟踪"

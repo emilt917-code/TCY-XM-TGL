@@ -88,7 +88,11 @@ def launch(game: dict, settings, exe: str | None = None) -> str:
         # 手动模式只拉起 MTool 主页，游戏由用户在 MTool 里选，退出即回主页不重启。
         if not mtool or not os.path.isfile(mtool):
             raise LaunchError("未配置 MTool 路径或路径无效（设置页填写）")
-        subprocess.Popen([mtool], cwd=os.path.dirname(mtool))
+        proc = subprocess.Popen([mtool], cwd=os.path.dirname(mtool))
+        if game.get("id"):
+            # 时长跟踪盯 MTool 进程（0.3.0.2 实锤修复）：mode=mtool 下游戏是 MTool
+            # 子进程/手动自选，TGL 拿不到游戏句柄——盯 MTool 开着=在用，不丢时长
+            _ACTIVE_PROCS[int(game["id"])] = proc
         return "MTool 启动（手动模式：请在 MTool 里选择游戏）"
     game_exe = _resolve_full(game, exe or resolve_exe(game))
     if not os.path.isfile(game_exe):
@@ -104,7 +108,9 @@ def launch(game: dict, settings, exe: str | None = None) -> str:
     if mode == "mtool":
         if not mtool or not os.path.isfile(mtool):
             raise LaunchError("未配置 MTool 路径或路径无效（设置页填写）")
-        subprocess.Popen([mtool, game_exe], cwd=os.path.dirname(mtool))
+        proc = subprocess.Popen([mtool, game_exe], cwd=os.path.dirname(mtool))
+        if game.get("id"):
+            _ACTIVE_PROCS[int(game["id"])] = proc   # 盯 MTool（游戏是其子进程）
         return f"MTool 启动: {game_exe}"
     proc = subprocess.Popen([game_exe], cwd=base or os.path.dirname(game_exe))
     if game.get("id"):
