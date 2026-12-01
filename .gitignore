@@ -8,3 +8,4 @@ build/
 *.spec
 tgl_settings.json
 dlsite_cache.json
+x.sqlite
