@@ -119,6 +119,20 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     app.jinja_env.filters["timestampdate"] = (
         lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "—")
+
+    def _sizefmt(n):
+        """智能体积单位（TCY 2026-12-01：小目录不再是 0.0 GB）"""
+        if not n:
+            return "—"
+        if n < 1024:
+            return f"{n} B"
+        if n < 1024 ** 2:
+            return f"{n / 1024:.1f} KB"
+        if n < 1024 ** 3:
+            return f"{n / 1024 ** 2:.1f} MB"
+        return f"{n / 1024 ** 3:.2f} GB"
+
+    app.jinja_env.filters["sizefmt"] = _sizefmt
     from tgl.core.batch_fetch import BatchFetchRunner  # 批量抓取线程（懒初始化）
     _batch_runner: BatchFetchRunner | None = None
     app.config["DB"] = db

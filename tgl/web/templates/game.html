@@ -115,7 +115,7 @@
           </span>
         </td></tr>
         {% else %}
-        <tr><th>体积</th><td>{{ (g.size_bytes / 1073741824) | round(2) }} GB</td></tr>
+        <tr><th>体积</th><td>{{ g.size_bytes | sizefmt }}</td></tr>
         {% endif %}
         {% if g.play_count %}
         <tr><th>游玩</th><td>{{ g.play_count }} 次 · {% if running_now %}进行中…{% elif g.play_seconds %}累计 {{ (g.play_seconds / 3600) | round(1) }} 小时{% else %}时长未记录{% endif %} · 最近 {{ (g.last_played | timestampdate) if g.last_played else '—' }}</td></tr>
@@ -142,7 +142,7 @@
           <a class="sibling-row {% if x.status == 'missing' %}sibling-missing{% endif %}" href="/game/{{ x.id }}">
             <span class="sibling-ver">{{ x.version_manual or x.version or '无版本' }}</span>
             <span class="sibling-date">{{ x.date or '—' }}</span>
-            <span class="sibling-size">{{ (x.size_bytes / 1073741824) | round(2) }} GB</span>
+            <span class="sibling-size">{{ x.size_bytes | sizefmt }}</span>
             {% if x.status == 'missing' %}<span class="src-badge">已缺失</span>{% endif %}
             {% if x.notes %}<span class="sibling-notes" title="{{ x.notes }}"><span class="ic" data-icon="ph:note-pencil"></span> {{ x.notes[:30] }}</span>{% endif %}
             <span class="sibling-open">查看 →</span>

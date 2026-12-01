@@ -3,7 +3,7 @@
 {% block content %}
 <div class="statsbar">
   <span>共 {{ stats.total }} 款</span>
-  <span>{{ (stats.total_bytes / 1073741824) | round(1) }} GB</span>
+  <span>{{ stats.total_bytes | sizefmt }}</span>
   <span>已评分 {{ stats.rated }}</span>
   {% if active_count %}<span class="tag warn"><span class="ic" data-icon="ph:faders"></span> 筛选生效中 ×{{ active_count }}（{{ games | length }} 结果）</span>{% endif %}
 </div>
@@ -169,7 +169,7 @@
     <div class="card-body">
       <div class="rating">{% for i in range(5) %}{{ '★' if i < g.rating else '☆' }}{% endfor %}</div>
       <div class="title" title="{{ g.folder_name }}">{{ g.title_manual or g.title or g.folder_name }}</div>
-      <div class="meta">{{ g.date or '—' }} · {{ g.engine }} · {{ (g.size_bytes / 1073741824) | round(2) }}GB</div>
+      <div class="meta">{{ g.date or '—' }} · {{ g.engine }} · {{ g.size_bytes | sizefmt }}</div>
       <div class="tags">{% for t in g.tags[:3] %}<span>{{ t }}</span>{% endfor %}</div>
     </div>
   </a>

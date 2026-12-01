@@ -1360,3 +1360,21 @@ def test_mark_meipass_owner_writes_tag(tmp_path, monkeypatch):
     assert (mei / "tgl.owner").read_text() == "4242"
     monkeypatch.setattr(appmod.sys, "_MEIPASS", "", raising=False)   # 非打包态
     _mark_meipass_owner()   # 不抛错即可
+
+
+def test_sizefmt_small_dir(tmp_path):
+    """小目录体积显示：KB/MB 智能单位（TCY 实测 0.0 GB）。"""
+    import os as _os
+    games = tmp_path / "g"; (games / "[RJ01576207]x").mkdir(parents=True)
+    (games / "[RJ01576207]x" / "Game.exe").write_bytes(b"MZ" * 1024)   # 2KB
+    (games / "[RJ01576207]x" / "data.bin").write_bytes(b"\0" * (3 * 1024 * 1024))  # 3MB
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    gid = app.config["DB"].upsert_from_scan(scan(str(games))[0])
+    html = app.test_client().get(f"/game/{gid}").data.decode()
+    assert "3.0 MB" in html, "小目录应显示 MB 而非 0.0 GB"
+    assert "0.0 GB" not in html
+    # 过滤器单元
+    f = app.jinja_env.filters["sizefmt"]
+    assert f(500) == "500 B" and f(2048) == "2.0 KB" and f(5 * 1024 ** 3) == "5.00 GB"
