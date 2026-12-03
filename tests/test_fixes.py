@@ -1447,3 +1447,30 @@ def test_durationfmt_minutes(tmp_path):
     assert f(3660) == "1 小时1 分钟" and f(7320) == "2 小时2 分钟"
     assert f(86400) == "24 小时"
     assert f("bad") == "—"
+
+
+def test_fb8_image_dir_manual(tmp_path):
+    """TCY 2026-12-03 FB8：手写图片目录覆盖九宫格来源；空串恢复自动；非法路径 400。"""
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    imgdir = tmp_path / "cg"; imgdir.mkdir()
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    assert db.get_game(gid)["image_dir_manual"] == ""
+    c = app.test_client()
+    # 设置图片目录（绝对路径）
+    r = c.post(f"/api/image_dir/{gid}", data={"image_dir": str(imgdir)})
+    assert r.get_json()["ok"] is True
+    assert db.get_game(gid)["image_dir_manual"] == str(imgdir)
+    # 相对路径拒绝
+    assert c.post(f"/api/image_dir/{gid}", data={"image_dir": "relative/path"}).status_code == 400
+    # 不存在的目录拒绝
+    assert c.post(f"/api/image_dir/{gid}", data={"image_dir": str(tmp_path / "gone")}).status_code == 400
+    # 清空恢复自动
+    r = c.post(f"/api/image_dir/{gid}", data={"image_dir": ""})
+    assert r.get_json()["ok"] is True
+    assert db.get_game(gid)["image_dir_manual"] == ""

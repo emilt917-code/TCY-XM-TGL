@@ -82,6 +82,7 @@ _FULL_GAME_FIELDS = [
     ("launch_mode", "launch_mode", None),
     ("exe_override", "exe_override", None),
     ("root_override", "root_override", None),
+    ("image_dir_manual", "image_dir_manual", None),  # TCY 2026-12-03 FB8 手写图片目录
     ("dlsite_meta", "dlsite_meta", "dlsite_meta"),
     ("version", "version_manual", None),
     ("date", "date_manual", None),
@@ -442,7 +443,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         g = db.get_game(game_id)
         if not g:
             return redirect(url_for("index"))
-        imgs = covers.list_all_cover_candidates(g["path"], g.get("game_root") or "")
+        # TCY 2026-12-03 FB8：手写图片目录优先（覆盖详情页九宫格来源，空串恢复自动扫描）
+        _img_dir = (g.get("image_dir_manual") or "").strip()
+        if _img_dir and os.path.isdir(_img_dir):
+            imgs = covers.list_images(_img_dir, subdirs=True)
+        else:
+            imgs = covers.list_all_cover_candidates(g["path"], g.get("game_root") or "")
         root_cands = [os.path.relpath(r, g["path"]) if r != g["path"] else "（外层目录）"
                       for r in find_root_candidates(g["path"])]
         # C 聚合视图（TCY 2026-11-30 多版本比对）：同主番号的其他记录
@@ -786,6 +792,26 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": True, "message": f"游戏根目录已设为 {root}（重开详情页生效）"})
         db.set_root_override(game_id, "")
         return jsonify({"ok": True, "message": "已恢复自动识别的根目录"})
+
+    @app.route("/api/image_dir/<int:game_id>", methods=["POST"])
+    def api_image_dir(game_id: int):
+        """手写图片目录（TCY 2026-12-03 FB8）：覆盖详情页九宫格图片来源；空=恢复自动扫描。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        image_dir = (request.form.get("image_dir") or "").strip()
+        if image_dir:
+            if not os.path.isabs(image_dir):
+                return jsonify({"ok": False, "message": "请填绝对路径（如 G:\\Games\\xxx\\CG）"}), 400
+            full = os.path.normpath(image_dir)
+            if not os.path.isdir(full):
+                return jsonify({"ok": False, "message": "目录不存在"}), 400
+            db.set_image_dir_manual(game_id, full)
+            oplog.log("IMGDIR-SET", f"#{game_id} 图片目录 → {full}")
+            return jsonify({"ok": True, "message": f"图片目录已设为 {full}（重开详情页生效）"})
+        db.set_image_dir_manual(game_id, "")
+        oplog.log("IMGDIR-CLEAR", f"#{game_id} 图片目录恢复自动扫描")
+        return jsonify({"ok": True, "message": "已恢复自动扫描图片目录"})
 
     @app.route("/api/shutdown", methods=["POST"])
     def api_shutdown():

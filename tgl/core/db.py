@@ -99,6 +99,8 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN play_seconds REAL DEFAULT 0")  # 累计游戏时长秒
         if "play_status" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN play_status TEXT DEFAULT ''")  # 游玩状态（playing/cleared/dropped/on_hold）
+        if "image_dir_manual" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN image_dir_manual TEXT DEFAULT ''")  # 手写图片目录（重扫不覆盖，TCY 2026-12-03 FB8）
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close
@@ -302,6 +304,10 @@ class GameDB:
 
     def set_exe_override(self, game_id: int, exe: str):
         self._set(game_id, exe_override=exe)
+
+    def set_image_dir_manual(self, game_id: int, image_dir: str):
+        """手写图片目录（TCY 2026-12-03 FB8）：覆盖详情页九宫格图片来源，空串恢复自动扫描。"""
+        self._set(game_id, image_dir_manual=image_dir)
 
     def set_dlsite_meta(self, game_id: int, meta: dict):
         self._set(game_id, dlsite_meta=json.dumps(meta, ensure_ascii=False))

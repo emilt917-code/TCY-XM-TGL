@@ -17,8 +17,12 @@
       <button class="b-blue" id="btn-upload-cover"><span class="ic" data-icon="ph:upload-simple"></span> 上传封面</button>
       <button class="b-blue" id="auto-cover"><span class="ic" data-icon="ph:crosshair"></span> 自动选取</button>
     </div>
+    <div class="frow" style="margin-top:8px;">
+      <input type="text" id="image-dir-input" class="fnum" style="width:100%;" value="{{ g.image_dir_manual }}" placeholder="图片目录（绝对路径，留空=自动扫描游戏目录）" title="自定义详情页九宫格图片来源目录，绝对路径如 G:\\Games\\xxx\\CG；留空恢复自动扫描">
+      <button class="mini" id="btn-set-image-dir" style="margin-top:4px;">保存图片目录</button>
+    </div>
     <details class="imgbasket">
-      <summary><span class="ic" data-icon="ph:image"></span> 本目录图片（{{ images | length }} 张，点击设为封面）</summary>
+      <summary><span class="ic" data-icon="ph:image"></span> 本目录图片（{{ images | length }} 张，点击设为封面）{% if g.image_dir_manual %} <span class="hint">（自定义目录）</span>{% endif %}</summary>
       <div class="imggrid">
     {% for img in images %}
       <img class="pick {% if img == g.cover_path %}cur{% endif %}"
@@ -172,6 +176,8 @@
           {% endfor %}
           {% if not g.exe_candidates %}<option value="">（无候选）</option>{% endif %}
         </select>
+        <input type="text" id="exe-manual" class="fnum" style="width:170px;" value="{{ g.exe_override }}" placeholder="或手动输入 exe 相对路径" title="手动指定启动 exe（相对游戏根目录，如 Game.exe 或 bin/start.exe），保存后生效；清空=恢复自动候选。必须在游戏目录内">
+        <button class="mini" id="btn-exe-manual" title="保存手动 exe">保存</button>
         <button class="b-blue" id="btn-launch"><span class="ic" data-icon="ph:play-fill"></span> 启动游戏</button>
         <button id="btn-open-dir" class="mini"><span class="ic" data-icon="ph:folder-open"></span> 打开目录</button>
         <button id="btn-diagnose" class="mini"><span class="ic" data-icon="ph:magnifying-glass"></span> 诊断</button>
@@ -485,6 +491,31 @@ document.getElementById('exe-select').onchange = async () => {
   tglToast(j.ok ? '✓ 启动候选已保存：' + document.getElementById('exe-select').value
                : '✗ ' + (j.message || '启动候选保存失败'), j.ok);
 };
+/* TCY 2026-12-03 FB8：手动 exe 输入框——与下拉共用 exe_override 后端，安全由 path_within 兜底 */
+function exeEffective() {
+  const m = document.getElementById('exe-manual');
+  const v = m ? m.value.trim() : '';
+  return v || (document.getElementById('exe-select') || {}).value || '';
+}
+document.getElementById('btn-exe-manual').onclick = async () => {
+  const val = document.getElementById('exe-manual').value.trim();
+  const r = await fetch(`/api/exe_override/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'exe=' + encodeURIComponent(val)});
+  const j = await r.json();
+  tglToast(j.ok ? (val ? '✓ 手动 exe 已保存：' + val : '✓ 已清空手动 exe，恢复自动候选')
+               : '✗ ' + (j.message || '手动 exe 保存失败'), j.ok);
+};
+/* TCY 2026-12-03 FB8：图片目录自定义 */
+const btnImgDir = document.getElementById('btn-set-image-dir');
+if (btnImgDir) btnImgDir.onclick = async () => {
+  const val = document.getElementById('image-dir-input').value.trim();
+  const r = await fetch(`/api/image_dir/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: 'image_dir=' + encodeURIComponent(val)});
+  const j = await r.json();
+  tglToast(j.ok ? '✓ ' + j.message + '（重开详情页生效）' : '✗ ' + (j.message || '图片目录保存失败'), j.ok);
+};
 document.getElementById('btn-open-dir').onclick = () => tglBusy(
   document.getElementById('btn-open-dir'), async () => {
     const r = await fetch(`/api/open_folder/${gid}`, {method: 'POST'});
@@ -493,7 +524,7 @@ document.getElementById('btn-open-dir').onclick = () => tglBusy(
   });
 document.getElementById('btn-launch').onclick = () => tglBusy(
   document.getElementById('btn-launch'), async () => {
-    const body = 'exe=' + encodeURIComponent(document.getElementById('exe-select').value);
+    const body = 'exe=' + encodeURIComponent(exeEffective());
     const r = await fetch(`/api/launch/${gid}`, {method: 'POST',
       headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body});
     const j = await r.json();
