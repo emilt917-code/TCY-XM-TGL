@@ -9,13 +9,13 @@
         <span class="ic" data-icon="ph:arrow-left"></span> 返回
       </a>
     </div>
-    <div id="cover-drop" title="拖图片到此处，或点击下方「上传封面」">
+    <div id="cover-drop" title="拖图片到此处，或点击下方「上传封面」。图片统一存工具 covers/ 目录（不写入游戏目录），入库存自动压缩控体积；重复拖拽生成新文件不覆盖旧图">
       <img class="cover-big" src="{{ url_for('cover', game_id=g.id) }}" alt="">
     </div>
     <input type="file" id="cover-file" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif" hidden>
     <div class="cover-actions">
-      <button class="b-blue" id="btn-upload-cover"><span class="ic" data-icon="ph:upload-simple"></span> 上传封面</button>
-      <button class="b-blue" id="auto-cover"><span class="ic" data-icon="ph:crosshair"></span> 自动选取</button>
+      <button class="b-blue" id="btn-upload-cover" title="上传图片设为封面，统一存工具 covers/ 目录（不写入游戏目录），入库存自动压缩（长边≤1600/JPEG82）；重复上传生成新文件不覆盖旧图"><span class="ic" data-icon="ph:upload-simple"></span> 上传封面</button>
+      <button class="b-blue" id="auto-cover" title="从游戏目录/自定义图片目录中自动挑选一张作为封面（文件名含 cover 优先，否则取最大体积图）"><span class="ic" data-icon="ph:crosshair"></span> 自动选取</button>
     </div>
     <div class="frow" style="margin-top:8px;">
       <div style="display:flex;gap:6px;">
@@ -80,7 +80,7 @@
           </span>
         </td></tr>
         <tr><th>下载日期</th><td>
-          <span class="val">{{ g.date_manual or g.date or '—' }}{% if g.date_manual %} <span class="hint">（手写）</span>{% endif %}</span>
+          <span class="val">{% set _date = g.date_manual or g.date %}{% if _date %}<a class="circle-link" href="{{ url_for('index', year_from=_date[:4], year_to=_date[:4]) }}" title="筛选 {{ _date[:4] }} 年下载的游戏">{{ _date }}</a>{% else %}—{% endif %}{% if g.date_manual %} <span class="hint">（手写）</span>{% endif %}</span>
           <button class="mini edit-btn" data-edit="date" title="手写日期（重扫不覆盖）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-date" hidden>
             <input type="text" id="date-input" class="fnum" value="{{ g.date_manual or g.date or '' }}" placeholder="YYYY-MM-DD" title="手写下载日期（重扫不覆盖）；清空保存=恢复目录名日期">
@@ -89,7 +89,7 @@
           </span>
         </td></tr>
         <tr><th>引擎</th><td>
-          <span class="val">{{ g.engine }}{% if g.engine_manual %} <span class="hint">（手写）</span>{% endif %}</span>
+          <span class="val">{% if g.engine %}<a class="circle-link" href="{{ url_for('index', engine=g.engine) }}" title="筛选 {{ g.engine }} 引擎的游戏">{{ g.engine }}</a>{% else %}—{% endif %}{% if g.engine_manual %} <span class="hint">（手写）</span>{% endif %}</span>
           <button class="mini edit-btn" data-edit="engine" title="编辑引擎"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-engine" hidden>
             <input type="text" id="engine-input" class="fnum" value="{{ g.engine_manual or g.engine }}" placeholder="引擎（清空=恢复自动值）">
@@ -133,7 +133,7 @@
         <tr><th>游玩</th><td>{{ g.play_count }} 次 · {% if running_now %}进行中…{% elif g.play_seconds %}累计 {{ g.play_seconds | durationfmt }}{% else %}时长未记录{% endif %} · 最近 {{ (g.last_played | timestampdate) if g.last_played else '—' }}</td></tr>
         {% endif %}
         <tr><th>标签</th><td>
-          <span class="val tagval">{% if g.tags %}{% for t in g.tags %}<span class="tag">{{ t }}</span>{% endfor %}{% else %}—{% endif %}{% if g.tags_manual %} <span class="hint">（手写）</span>{% endif %}</span>
+          <span class="val tagval">{% if g.tags %}{% for t in g.tags %}<a class="tag tag-link" href="{{ url_for('index', tag=t) }}" title="筛选含「{{ t }}」标签的游戏">{{ t }}</a>{% endfor %}{% else %}—{% endif %}{% if g.tags_manual %} <span class="hint">（手写）</span>{% endif %}</span>
           <button class="mini edit-btn" data-edit="tags" title="编辑标签（逗号分隔；清空=恢复自动值）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-tags" hidden>
             <input type="text" id="tags-input" class="fnum" style="width:280px;" value="{{ g.tags | join(', ') }}" placeholder="标签，逗号分隔">
@@ -199,7 +199,7 @@
         {% if root_cands | length > 1 %}
         <div class="frow">
           <span class="flabel">游戏根目录</span>
-          <select id="root-select" title="目录内存在多个版本时手动指定真游戏目录">
+          <select id="root-select" title="{{ g.root_override or g.game_root or g.path }}（目录内存在多个版本时手动指定真游戏目录）">
             <option value="" {% if not g.root_override %}selected{% endif %}>自动识别{% if g.game_root %}（{{ g.game_root }}）{% endif %}</option>
             {% for rc in root_cands %}
             <option value="{{ rc }}" {% if g.root_override == rc %}selected{% endif %}>{{ rc }}</option>

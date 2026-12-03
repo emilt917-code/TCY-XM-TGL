@@ -5,6 +5,53 @@ import os
 
 
 IMAGE_EXTS = [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"]
+
+# TCY 2026-12-04：入 covers/ 图片自动压缩（长边≤1600px、JPEG quality 82），
+# 控制全量导出体积（782 款原图 500MB → 压缩后大幅缩小）。视觉无损，仅去冗余。
+COMPRESS_MAX_EDGE = 1600
+COMPRESS_JPEG_QUALITY = 82
+
+
+def compress_image_file(path: str) -> int:
+    """就地压缩图片文件（长边≤COMPRESS_MAX_EDGE，JPEG 重编码 quality 82）。
+
+    返回压缩后文件字节数；无法处理（非位图/已很小/Pillow 缺失）返回原大小不改动。
+    仅用于写入工具 covers/ 的图片；PNG 保留格式（含透明通道），其余转 JPEG 省空间。
+    """
+    try:
+        orig_size = os.path.getsize(path)
+    except OSError:
+        return 0
+    try:
+        from PIL import Image
+    except ImportError:
+        return orig_size   # 无 Pillow 不压缩，不阻断主流程
+    try:
+        with Image.open(path) as im:
+            im.load()
+            # 长边缩放
+            w, h = im.size
+            edge = max(w, h)
+            if edge > COMPRESS_MAX_EDGE:
+                ratio = COMPRESS_MAX_EDGE / edge
+                im = im.resize((max(1, round(w * ratio)), max(1, round(h * ratio))),
+                               Image.LANCZOS)
+            ext = os.path.splitext(path)[1].lower()
+            if ext == ".png":
+                im.save(path, "PNG", optimize=True)
+            elif ext in (".jpg", ".jpeg"):
+                if im.mode not in ("RGB", "L"):
+                    im = im.convert("RGB")
+                im.save(path, "JPEG", quality=COMPRESS_JPEG_QUALITY, optimize=True)
+            else:
+                # webp/bmp/gif 等保持原格式不强制转（gif 动图不动）
+                return orig_size
+        try:
+            return os.path.getsize(path)
+        except OSError:
+            return orig_size
+    except Exception:
+        return orig_size   # 任何解析/编码失败都不破坏原文件，静默跳过压缩
 # 排除明显非封面的文件名
 _EXCLUDE = ["thumbnail", "readme", "banner_small"]
 

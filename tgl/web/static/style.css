@@ -313,6 +313,9 @@ textarea { width: 100%; max-width: 640px; }
 .jump-link { font-size: 13px; margin-left: 8px; white-space: nowrap; }
 .frow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
 .frow .flabel { min-width: 84px; }
+/* TCY 2026-12-04：根目录 select 路径过长溢出——限宽 + 文本省略，title 悬停显全文 */
+#root-select { max-width: 100%; min-width: 0; flex: 1; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+#root-select option { max-width: 92vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .coderow { display: inline-flex; gap: 6px; align-items: center; margin-left: 8px; }
 .logswitch { padding: 4px 12px; border-radius: 6px; background: var(--card-bg2); }
@@ -415,6 +418,10 @@ button.danger:hover { background: #b71c1c; color: #fff; }
 .dtable th { white-space: nowrap; }
 .val { display: inline-block; max-width: 460px; word-break: break-all; vertical-align: middle; }
 .tagval .tag { margin: 2px 4px 2px 0; display: inline-block; }
+/* TCY 2026-12-04：标签/日期/引擎点击跳转筛选——标签可点样式（hover 高亮） */
+.tag-link { text-decoration: none; cursor: pointer; transition: background .2s, color .2s; }
+a.tag-link { color: #4fc3f7; }
+.tag-link:hover { background: rgba(79,195,247,0.2); color: #81d4fa; }
 .edit-btn { font-size: 12px; padding: 1px 7px; margin-left: 6px; }
 .editbox { display: inline-flex; gap: 6px; align-items: center; margin-left: 4px; vertical-align: middle; flex-wrap: wrap; }
 .editbox[hidden] { display: none; }

@@ -586,17 +586,16 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         code = (g.get("primary_code") or
                 (g.get("codes") or {}).get("dlsite", [""])[0] or "cover")
         safe_code = _re.sub(r"[^A-Za-z0-9_-]", "_", code)
-        # TCY 2026-12-03 FB8增强②：设了自定义图片目录时，拖拽图片落到该目录（九宫格可见）；
-        # 否则维持原逻辑统一存工具 covers/（游戏目录零产物）。
-        _img_dir = (g.get("image_dir_manual") or "").strip()
-        if _img_dir and os.path.isdir(_img_dir):
-            cover_dir = _img_dir
-        else:
-            cover_dir = data_file("covers")   # 统一存工具目录
+        # TCY 2026-12-04 原则（TCY 拍板）：工具产生的文件统一存工具 covers/，永不写入游戏目录
+        # （写入会改 dir_mtime 误触发重扫 + 污染原始目录）。image_dir_manual 只作「读取来源」
+        # （从哪读图展示），不作「写入目的地」——读取与写入分离，写入永远走 covers/。
+        cover_dir = data_file("covers")   # 统一存工具目录
         os.makedirs(cover_dir, exist_ok=True)
         save_path = os.path.join(cover_dir, f"{safe_code}_up{int(time.time())}{ext}")
         with open(save_path, "wb") as out:
             out.write(blob)
+        # TCY 2026-12-04：入 covers/ 自动压缩（长边≤1600/JPEG82），控制导出体积
+        covers.compress_image_file(save_path)
         db.set_cover(game_id, save_path)
         oplog.log("COVER-UP", f"#{game_id} 上传封面 {len(blob)}B → {save_path}")
         return jsonify({"ok": True, "cover": save_path,
@@ -871,6 +870,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         os.makedirs(cover_dir, exist_ok=True)
         save_path = os.path.join(cover_dir, f"{code}.jpg")
         if dlsite_mod.DLsiteFetcher.download_cover(fetcher, url, save_path):
+            covers.compress_image_file(save_path)  # TCY 2026-12-04：入 covers/ 自动压缩控体积
             db.set_cover(game_id, save_path)
             oplog.log("COVER-DL", f"封面已存游戏目录 [{code}]：{save_path}")
             return jsonify({"ok": True, "cover": save_path})
@@ -945,6 +945,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 os.makedirs(cdir, exist_ok=True)
                 save_path = os.path.join(cdir, f"{codes[0]}.jpg")
                 if dlsite_mod.DLsiteFetcher.download_cover(fetcher, cover_url, save_path):
+                    covers.compress_image_file(save_path)  # TCY 2026-12-04：入 covers/ 自动压缩控体积
                     db.set_cover(game_id, save_path)
                     oplog.log("COVER-AUTO", f"#{game_id} 抓取后自动下载官方封面 [{codes[0]}]")
             except Exception as e:

@@ -43,7 +43,7 @@
   </div>
 </div>
 
-<details class="glass page-card" id="filterpanel" {% if active_count %}open{% endif %}>
+<details class="glass page-card" id="filterpanel">
   <summary><span class="ic" data-icon="ph:faders"></span> 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ games | length }}/{{ stats.total }}{% else %}未启用 · 全部 {{ stats.total }} 款{% endif %}</span></summary>
   <form method="get" id="chipsForm" autocomplete="off">
     <input type="hidden" name="q" value="{{ q }}">
@@ -284,6 +284,24 @@ if (yT) {
 document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').forEach(el => {
   el.addEventListener('change', () => document.getElementById('chipsForm').submit());
 });
+
+/* ── 封面墙位置记忆（TCY 2026-12-04 项3：进程级，刷新/来回跳转保持排序+筛选+页码） ──
+   localStorage 记完整 URL query；仅当「裸访问首页（无任何 query）」时恢复上次状态，
+   避免覆盖用户主动点翻页/筛选/详情返回带来的新状态。 */
+(function () {
+  const KEY = 'tgl_wall_state';
+  const qs = location.search;
+  // 有 query（用户主动操作/详情返回带状态）→ 记录为最新状态
+  if (qs && qs.length > 1) {
+    try { localStorage.setItem(KEY, qs); } catch (e) {}
+    return;
+  }
+  // 裸访问（无 query）→ 恢复上次状态
+  const saved = localStorage.getItem(KEY);
+  if (saved && saved.length > 1) {
+    location.replace(location.pathname + saved);
+  }
+})();
 // 体积输入回车/失焦提交
 document.querySelectorAll('#chipsForm input[type=number]').forEach(el => {
   el.addEventListener('change', () => document.getElementById('chipsForm').submit());
