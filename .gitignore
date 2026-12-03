@@ -1,12 +1,59 @@
+# ===== TGL .gitignore（TCY 2026-12-03 边界整理）=====
+# 原则：只入库「TGL 项目源码 + 必要文档」，
+#       不入库「运行时数据 / 个人配置实例 / agent 工作区文件 / 临时产物」。
+
+# --- Python 运行时 ---
 .venv/
 __pycache__/
 *.pyc
+*.pyo
+
+# --- 系统垃圾 ---
 .DS_Store
+Thumbs.db
+
+# --- 运行时数据库 / 个人数据实例（代码逻辑入库，数据实例不入库）---
 *.db
-dist/
-build/
-*.spec
+*.sqlite
+*.sqlite3
 tgl_settings.json
 dlsite_cache.json
+covers/
+*.log
+
+# --- 构建产物（dist/build 目录不入库，但 .spec 打包配置入库以复现构建）---
+dist/
+build/
+# 注意：不再忽略 *.spec —— TGL.spec 是 PyInstaller 打包配置，属源码，应入库
+
+# --- OpenClaw agent 工作区文件（绝不入任何项目 git）---
+# 这些属于 agent 记忆/配置，与 TGL 源码无关
+memory/
+MEMORY.md
+dailylog*
+AGENTS.md
+SOUL.md
+IDENTITY.md
+USER.md
+TOOLS.md
+HEARTBEAT.md
+BOOTSTRAP.md
+.openclaw/
+openclaw.json
+*.secret
+*.env
+.env
+
+# --- 临时 / 草稿 / 复现脚本产物 ---
+*.tmp
+*.bak
 x.sqlite
-*.sqlite
+tmp/
+temp/
+草稿*
+repro_*
+
+# --- 导出产物（用户数据，不入库）---
+TGL全量导出*.zip
+TGL全量导出*.json
+TGL评分导出*.csv
