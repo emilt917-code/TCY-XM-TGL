@@ -82,3 +82,33 @@ def test_official_name_with_brackets_kept():
 def test_numeric_circle_kept():
     """纯数字也可能是真社团名（369），不拦。"""
     assert extract_circle("[369]X") == "369"
+
+
+def test_normalize_date_input_multi_format():
+    """TCY 2026-12-03 FB2：多格式日期归一化为 YYYY-MM-DD（手写输入+目录名共用）。"""
+    from tgl.core.parser import normalize_date_input as nd
+    # 标准 / 单位数月日
+    assert nd("2018-08-31") == "2018-08-31"
+    assert nd("2018-8-31") == "2018-08-31"
+    assert nd("2018-8-3") == "2018-08-03"
+    # 点 / 斜杠分隔
+    assert nd("2018.8.31") == "2018-08-31"
+    assert nd("2018/8/31") == "2018-08-31"
+    assert nd("2018/08/31") == "2018-08-31"
+    # 8位紧凑 / 6位 YYMMDD
+    assert nd("20180831") == "2018-08-31"
+    assert nd("261129") == "2026-11-29"
+    # 中文
+    assert nd("2018年8月31日") == "2018-08-31"
+    assert nd("2018年08月31日") == "2018-08-31"
+    assert nd("2018 年 8 月 31 日") == "2018-08-31"
+    # 全角数字
+    assert nd("２０１８-８-３１") == "2018-08-31"
+    # 不可见字符容错（零宽空格/BOM）
+    assert nd("‎2018‎0‎8‎‎31") == "2018-08-31"  # TCY 实测含 LRM
+    # 非法输入返回空
+    assert nd("不是日期") == ""
+    assert nd("2018-13-01") == ""   # 月>12
+    assert nd("2018-00-01") == ""   # 月=0
+    assert nd("") == ""
+    assert nd("abc") == ""

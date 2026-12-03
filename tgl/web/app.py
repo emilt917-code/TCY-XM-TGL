@@ -1057,13 +1057,18 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def api_set_date(game_id: int):
         """手写下载日期（TCY 2026-11-30）：目录名缺失时的可靠来源；重扫不覆盖。
         传空串=清除手写值，恢复目录名日期。"""
-        import re as _re
+        from tgl.core.parser import normalize_date_input
         g = db.get_game(game_id)
         if not g:
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
-        date = (request.form.get("date") or "").strip()
-        if date and not _re.fullmatch(r"20\d{2}-\d{2}-\d{2}", date):
-            return jsonify({"ok": False, "message": "日期格式应为 YYYY-MM-DD"}), 400
+        raw = (request.form.get("date") or "").strip()
+        # TCY 2026-12-03 FB2：多格式归一化（YYYY-MM-DD/中文/紧凑8位/斜杠/点等）
+        if raw:
+            date = normalize_date_input(raw)
+            if not date:
+                return jsonify({"ok": False, "message": "无法识别日期格式，支持 2018-8-31 / 20180831 / 2018年8月31日 等"}), 400
+        else:
+            date = ""
         db.set_date_manual(game_id, date)
         oplog.log("DATE-SET", f"#{game_id} 手写下载日期 {date or '（清除，恢复目录名日期）'}")
         eff = date or g.get("date") or ""

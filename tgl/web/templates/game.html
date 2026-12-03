@@ -1,6 +1,11 @@
 {% extends "base.html" %}
 {% block title %}{{ g.title_manual or g.title or g.folder_name }}{% endblock %}
 {% block content %}
+<div class="detail-topbar">
+  <a class="back-btn" href="javascript:history.length>1?history.back():location.assign('{{ url_for('index') }}')" title="返回上一页">
+    <span class="ic" data-icon="ph:arrow-left"></span> 返回
+  </a>
+</div>
 <div class="detail-wrap">
   <!-- ── 左列：封面区（拖拽上传/九宫格/自动选取）── -->
   <div class="cover-col">

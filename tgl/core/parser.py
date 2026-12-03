@@ -16,6 +16,38 @@ _BRACKETS_RE = re.compile(r"[（\[【〔]\s*(.*?)\s*[）\]】〕]")
 # 日期：2023-3-14 / 2023-10-14 / 261129（YYMMDD）
 _DATE_FULL_RE = re.compile(r"^(20\d{2})[-.](\d{1,2})[-.](\d{1,2})$")
 _DATE_YYMMDD_RE = re.compile(r"^(2[0-9])(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$")
+# TCY 2026-12-03 FB2：多格式扩容（手写输入 + 目录名解析共用 normalize_date_input）
+_DATE_CN_RE = re.compile(r"^(20\d{2})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日?$")
+_DATE_SLASH_RE = re.compile(r"^(20\d{2})[/.](\d{1,2})[/.](\d{1,2})$")
+_DATE_8DIGIT_RE = re.compile(r"^(20\d{2})(0[1-9]|1[0-2])(0[1-9]|[12]\d|3[01])$")
+
+
+def normalize_date_input(text: str) -> str:
+    """多格式日期归一化为 YYYY-MM-DD；无法识别返回 ""（TCY 2026-12-03 FB2）。
+
+    支持：YYYY-MM-DD / YYYY-M-D / YYYY.MM.DD / YYYY/MM/DD /
+          YYYYMMDD（8位紧凑）/ YYYY年M月D日（中文）/ YYMMDD（6位）。
+    容错：全角数字转半角、剥离不可见字符（零宽空格/BOM/LRM等）、首尾空白。
+    """
+    if not text:
+        return ""
+    # 全角数字 → 半角
+    s = "".join(chr(ord(c) - 0xFEE0) if "０" <= c <= "９" else c for c in text)
+    # 剥离不可见字符（零宽空格 U+200B、BOM U+FEFF、LRM/RLM U+200E/200F 等）
+    s = re.sub(r"[​-‍‎‏﻿]", "", s).strip()
+    if not s:
+        return ""
+    for rex in (_DATE_CN_RE, _DATE_8DIGIT_RE, _DATE_FULL_RE, _DATE_SLASH_RE):
+        m = rex.match(s)
+        if m:
+            y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+            if 1 <= mo <= 12 and 1 <= d <= 31:
+                return f"{y}-{mo:02d}-{d:02d}"
+            return ""
+    m = _DATE_YYMMDD_RE.match(s)
+    if m:
+        return f"20{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    return ""
 _SIZE_RE = re.compile(r"^(\d+(?:\.\d+)?)\s*(GB|MB|G|M|T)$", re.IGNORECASE)
 # 类型关键词（出现即记为标签）
 _GENRE_KEYWORDS = [
@@ -52,13 +84,7 @@ class ParsedName:
 
 
 def _norm_date(text: str) -> str:
-    m = _DATE_FULL_RE.match(text)
-    if m:
-        return f"{m.group(1)}-{int(m.group(2)):02d}-{int(m.group(3)):02d}"
-    m = _DATE_YYMMDD_RE.match(text)
-    if m:
-        return f"20{m.group(1)}-{m.group(2)}-{m.group(3)}"
-    return ""
+    return normalize_date_input(text)
 
 
 def _norm_size_mb(text: str) -> float | None:

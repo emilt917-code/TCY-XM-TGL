@@ -480,7 +480,19 @@ button.danger:hover { background: #b71c1c; color: #fff; }
 .detail-title {
   margin-top: 0; font-size: 22px; color: #4fc3f7; padding-left: 10px;
   border-left: 3px solid #4fc3f7; line-height: 1.4; word-break: break-all;
+  /* TCY 2026-12-03 FB7：标题与下方卡片拉开间距 */
+  margin-bottom: 18px;
 }
+/* 详情页顶栏（TCY 2026-12-03 FB7：返回按钮与右侧标题水平对齐，封面下移） */
+.detail-topbar { display: flex; align-items: center; margin-bottom: 12px; min-height: 34px; }
+.back-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 14px; border-radius: 8px; font-size: 13px;
+  background: var(--card-bg2); border: 1px solid var(--border); color: var(--muted);
+  cursor: pointer; text-decoration: none; transition: background .2s, color .2s;
+}
+.back-btn:hover { background: var(--hover); color: #4fc3f7; border-color: #4fc3f7; }
+.back-btn .ic { width: 15px; height: 15px; }
 
 /* 排序 chips（TCY 2026-12-01：点击切向 ▲▼，URL 保状态） */
 .sortchips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }

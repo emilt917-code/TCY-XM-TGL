@@ -604,8 +604,13 @@ def test_a2_date_manual_survives_rescan(tmp_path):
     assert r.get_json()["ok"] is True
     assert db.get_game(gid)["date"] == "2024-05-01"
     assert db.get_game(gid)["date_scan"] == ""
-    # 非法格式 400
-    assert c.post(f"/api/set_date/{gid}", data={"date": "2024/05/01"}).status_code == 400
+    # TCY 2026-12-03 FB2：斜杠格式现在归一化为合法（原 400 断言已过时）
+    r = c.post(f"/api/set_date/{gid}", data={"date": "2024/05/01"})
+    assert r.status_code == 200 and db.get_game(gid)["date"] == "2024-05-01"
+    # 真正无法识别的格式仍 400
+    assert c.post(f"/api/set_date/{gid}", data={"date": "不是日期"}).status_code == 400
+    # 恢复标准格式供后续断言
+    c.post(f"/api/set_date/{gid}", data={"date": "2024-05-01"})
     # 重扫（全量强制）→ 手写日期不丢（A2 同款原则）
     runner = app.config["SCAN_RUNNER"]
     app.config["SETTINGS"].update(scan_root=str(games))
