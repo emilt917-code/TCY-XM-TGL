@@ -1,14 +1,14 @@
 {% extends "base.html" %}
 {% block title %}{{ g.title_manual or g.title or g.folder_name }}{% endblock %}
 {% block content %}
-<div class="detail-topbar">
-  <a class="back-btn" href="javascript:history.length>1?history.back():location.assign('{{ url_for('index') }}')" title="返回上一页">
-    <span class="ic" data-icon="ph:arrow-left"></span> 返回
-  </a>
-</div>
 <div class="detail-wrap">
   <!-- ── 左列：封面区（拖拽上传/九宫格/自动选取）── -->
   <div class="cover-col">
+    <div class="detail-topbar">
+      <a class="back-btn" href="javascript:history.length>1?history.back():location.assign('{{ url_for('index') }}')" title="返回上一页">
+        <span class="ic" data-icon="ph:arrow-left"></span> 返回
+      </a>
+    </div>
     <div id="cover-drop" title="拖图片到此处，或点击下方「上传封面」">
       <img class="cover-big" src="{{ url_for('cover', game_id=g.id) }}" alt="">
     </div>
@@ -18,7 +18,10 @@
       <button class="b-blue" id="auto-cover"><span class="ic" data-icon="ph:crosshair"></span> 自动选取</button>
     </div>
     <div class="frow" style="margin-top:8px;">
-      <input type="text" id="image-dir-input" class="fnum" style="width:100%;" value="{{ g.image_dir_manual }}" placeholder="图片目录（绝对路径，留空=自动扫描游戏目录）" title="自定义详情页九宫格图片来源目录，绝对路径如 G:\\Games\\xxx\\CG；留空恢复自动扫描">
+      <div style="display:flex;gap:6px;">
+        <input type="text" id="image-dir-input" class="fnum" style="flex:1;" value="{{ g.image_dir_manual }}" placeholder="图片目录（绝对路径，留空=自动扫描游戏目录）" title="自定义详情页九宫格图片来源目录，绝对路径如 G:\\Games\\xxx\\CG；留空恢复自动扫描">
+        <button class="mini" id="btn-browse-image-dir" title="打开系统窗口选择目录">浏览…</button>
+      </div>
       <button class="mini" id="btn-set-image-dir" style="margin-top:4px;">保存图片目录</button>
     </div>
     <details class="imgbasket">
@@ -516,6 +519,18 @@ if (btnImgDir) btnImgDir.onclick = async () => {
   const j = await r.json();
   tglToast(j.ok ? '✓ ' + j.message + '（重开详情页生效）' : '✗ ' + (j.message || '图片目录保存失败'), j.ok);
 };
+/* FB8 目录选择窗口：调后端 tkinter askdirectory 起系统对话框，选中回填绝对路径 */
+const btnBrowse = document.getElementById('btn-browse-image-dir');
+if (btnBrowse) btnBrowse.onclick = () => tglBusy(btnBrowse, async () => {
+  const r = await fetch('/api/pick_image_dir', {method: 'POST'});
+  const j = await r.json();
+  if (j.ok && j.path) {
+    document.getElementById('image-dir-input').value = j.path;
+    tglToast('✓ 已选择目录，点「保存图片目录」生效');
+  } else if (j.message && j.message !== '已取消选择') {
+    tglToast('✗ ' + j.message, false);
+  }
+});
 document.getElementById('btn-open-dir').onclick = () => tglBusy(
   document.getElementById('btn-open-dir'), async () => {
     const r = await fetch(`/api/open_folder/${gid}`, {method: 'POST'});

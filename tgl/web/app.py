@@ -586,7 +586,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         code = (g.get("primary_code") or
                 (g.get("codes") or {}).get("dlsite", [""])[0] or "cover")
         safe_code = _re.sub(r"[^A-Za-z0-9_-]", "_", code)
-        cover_dir = data_file("covers")   # 统一存工具目录
+        # TCY 2026-12-03 FB8增强②：设了自定义图片目录时，拖拽图片落到该目录（九宫格可见）；
+        # 否则维持原逻辑统一存工具 covers/（游戏目录零产物）。
+        _img_dir = (g.get("image_dir_manual") or "").strip()
+        if _img_dir and os.path.isdir(_img_dir):
+            cover_dir = _img_dir
+        else:
+            cover_dir = data_file("covers")   # 统一存工具目录
         os.makedirs(cover_dir, exist_ok=True)
         save_path = os.path.join(cover_dir, f"{safe_code}_up{int(time.time())}{ext}")
         with open(save_path, "wb") as out:
@@ -812,6 +818,25 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         db.set_image_dir_manual(game_id, "")
         oplog.log("IMGDIR-CLEAR", f"#{game_id} 图片目录恢复自动扫描")
         return jsonify({"ok": True, "message": "已恢复自动扫描图片目录"})
+
+    @app.route("/api/pick_image_dir", methods=["POST"])
+    def api_pick_image_dir():
+        """弹系统目录选择对话框选图片目录（TCY 2026-12-03 FB8）：本地 Flask 应用用 tkinter
+        askdirectory 起原生窗口，选中返回绝对路径填进输入框，避免手打长路径。
+        浏览器拿不到目录绝对路径（安全限制），故由后端调本地 GUI。"""
+        try:
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()                # 隐藏主窗口
+            root.attributes("-topmost", True)  # 置顶，避免被浏览器挡住
+            sel = filedialog.askdirectory(title="选择图片目录")
+            root.destroy()
+            if sel:
+                return jsonify({"ok": True, "path": os.path.normpath(sel)})
+            return jsonify({"ok": False, "message": "已取消选择"})
+        except Exception as e:  # tkinter 不可用/无显示环境等
+            return jsonify({"ok": False, "message": f"无法打开目录选择窗口：{e}"}), 500
 
     @app.route("/api/shutdown", methods=["POST"])
     def api_shutdown():

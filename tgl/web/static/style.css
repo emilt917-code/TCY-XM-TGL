@@ -483,8 +483,8 @@ button.danger:hover { background: #b71c1c; color: #fff; }
   /* TCY 2026-12-03 FB7：标题与下方卡片拉开间距 */
   margin-bottom: 18px;
 }
-/* 详情页顶栏（TCY 2026-12-03 FB7：返回按钮与右侧标题水平对齐，封面下移） */
-.detail-topbar { display: flex; align-items: center; margin-bottom: 12px; min-height: 34px; }
+/* 详情页返回按钮（TCY 2026-12-03 FB7 修正：放封面列内上方，只封面列下移，标题不动） */
+.detail-topbar { display: flex; align-items: center; margin-bottom: 10px; }
 .back-btn {
   display: inline-flex; align-items: center; gap: 6px;
   padding: 6px 14px; border-radius: 8px; font-size: 13px;
