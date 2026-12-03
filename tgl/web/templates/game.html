@@ -55,7 +55,7 @@
         <tr><th>DLsite 评分</th><td>★{{ dl_rating }}{% if dl_rating_count %} <span class="src-badge">{{ dl_rating_count }} 人评价</span>{% endif %}</td></tr>
         {% endif %}
         <tr><th>作者/社团</th><td>
-          <span class="val">{{ g.circle_manual or circle or '—' }}{% if g.circle_manual %} <span class="hint">（手写）</span>{% elif circle %} <span class="src-badge">{{ circle_src }}</span>{% endif %}</span>
+          <span class="val">{% if g.circle_manual or circle %}<a class="circle-link" href="{{ url_for('index', circle=g.circle_manual or circle) }}" title="浏览该社团其他游戏">{{ g.circle_manual or circle }}</a>{% else %}—{% endif %}{% if g.circle_manual %} <span class="hint">（手写）</span>{% elif circle %} <span class="src-badge">{{ circle_src }}</span>{% endif %}</span>
           <button class="mini edit-btn" data-edit="circle" title="编辑社团"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-circle" hidden>
             <input type="text" id="circle-input" class="fnum" value="{{ g.circle_manual or circle }}" placeholder="社团名（清空=恢复自动值）">

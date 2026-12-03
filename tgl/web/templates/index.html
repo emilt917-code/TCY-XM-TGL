@@ -53,7 +53,7 @@
     <div class="fgroup"><div class="flabel">🎯 游玩状态</div>
       <div class="chips">
         {% for ps, meta_p in play_status_all %}
-        <label class="chip"><input type="checkbox" name="play_status" value="{{ ps }}" {% if ps in play_status_sel %}checked{% endif %}><span>{{ meta_p.label }} <em>{{ meta_p.n }}</em></span></label>
+        <label class="chip chip-ps"><input type="checkbox" name="play_status" value="{{ ps }}" {% if ps in play_status_sel %}checked{% endif %}><span><i class="ps-dot ps-dot-{{ ps }}"></i>{{ meta_p.label }} <em>{{ meta_p.n }}</em></span></label>
         {% endfor %}
       </div>
     </div>

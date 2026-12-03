@@ -493,6 +493,9 @@ button.danger:hover { background: #b71c1c; color: #fff; }
 }
 .back-btn:hover { background: var(--hover); color: #4fc3f7; border-color: #4fc3f7; }
 .back-btn .ic { width: 15px; height: 15px; }
+/* 详情页社团名跳转链接（TCY 2026-12-03 FB6：点击跳到首页该社团筛选） */
+.circle-link { color: #4fc3f7; text-decoration: none; border-bottom: 1px dashed rgba(79,195,247,0.4); transition: color .2s, border-color .2s; }
+.circle-link:hover { color: #81d4fa; border-bottom-style: solid; border-bottom-color: #81d4fa; }
 
 /* 排序 chips（TCY 2026-12-01：点击切向 ▲▼，URL 保状态） */
 .sortchips { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
@@ -542,6 +545,13 @@ button.b-danger { border-left-color: #b71c1c; }
 .ps-cleared { background: #1565c0; }
 .ps-dropped { background: #616161; }
 .ps-on_hold { background: #ef6c00; }
+/* 游玩状态筛选 chips 四色圆点（TCY 2026-12-03 与卡片角标同色） */
+.chip-ps > span { display: inline-flex; align-items: center; gap: 6px; }
+.ps-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+.ps-dot-playing { background: #2e7d32; box-shadow: 0 0 4px rgba(46,125,50,0.6); }
+.ps-dot-cleared { background: #1565c0; box-shadow: 0 0 4px rgba(21,101,192,0.6); }
+.ps-dot-dropped { background: #616161; box-shadow: 0 0 4px rgba(97,97,97,0.6); }
+.ps-dot-on_hold { background: #ef6c00; box-shadow: 0 0 4px rgba(239,108,0,0.6); }
 
 /* 手动添加模态框（TCY 2026-12-01） */
 #manual-modal {
