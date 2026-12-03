@@ -299,6 +299,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         size_max = request.args.get("size_max", "", type=str).strip()
         year_from = request.args.get("year_from", "", type=str).strip()
         year_to = request.args.get("year_to", "", type=str).strip()
+        date_exact = request.args.get("date_exact", "", type=str).strip()  # TCY 2026-12-04：详情页点日期→同一天精确筛选
 
         all_games = db.list_games(order="id")
 
@@ -374,6 +375,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             games = [g for g in games if (g.get("date") or "") >= year_from]
         if year_to and _ymax and year_to < _ymax:
             games = [g for g in games if (g.get("date") or "0000")[:4] <= year_to]
+        # 同一天精确筛选（详情页点下载日期跳转；date_manual 优先于扫描 date）
+        if date_exact:
+            games = [g for g in games if (g.get("date_manual") or g.get("date") or "") == date_exact]
 
         # 滑块默认停在极值=未启用，不计入生效数也不参与过滤
         year_used = bool(year_from and (not years_all or year_from > years_all[0])) \
@@ -381,7 +385,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         size_used = bool(size_min or size_max)
         active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
                                              versions_sel, play_status_sel,
-                                             rating_min, year_used, size_used))
+                                             rating_min, year_used, size_used, date_exact))
 
         # ── 排序（#2：字段字典 + 点击切向）──
         _lbl, _ic, key_fn, _defdir = _SORT_FIELDS[sort_field]

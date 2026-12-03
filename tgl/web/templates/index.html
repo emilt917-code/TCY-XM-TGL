@@ -285,18 +285,26 @@ document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').
   el.addEventListener('change', () => document.getElementById('chipsForm').submit());
 });
 
-/* ── 封面墙位置记忆（TCY 2026-12-04 项3：进程级，刷新/来回跳转保持排序+筛选+页码） ──
-   localStorage 记完整 URL query；仅当「裸访问首页（无任何 query）」时恢复上次状态，
+/* ── 封面墙位置记忆（TCY 2026-12-04 项3：进程级，刷新/来回跳转保持排序+筛选+页码+滚动位置） ──
+   localStorage 记完整 URL query + 滚动条 Y；仅当「裸访问首页（无任何 query）」时恢复上次状态，
    避免覆盖用户主动点翻页/筛选/详情返回带来的新状态。 */
 (function () {
   const KEY = 'tgl_wall_state';
+  const SCROLL_KEY = 'tgl_wall_scroll';
   const qs = location.search;
-  // 有 query（用户主动操作/详情返回带状态）→ 记录为最新状态
+  // 有 query（用户主动操作/详情返回带状态）→ 记录为最新状态 + 滚动位置
   if (qs && qs.length > 1) {
     try { localStorage.setItem(KEY, qs); } catch (e) {}
+    // 持续记录滚动位置（离开前存最后一次）
+    const saveScroll = () => { try { localStorage.setItem(SCROLL_KEY, String(window.scrollY)); } catch (e) {} };
+    window.addEventListener('scroll', () => { clearTimeout(window._scT); window._scT = setTimeout(saveScroll, 200); }, {passive: true});
+    window.addEventListener('beforeunload', saveScroll);
+    // 恢复本次 query 对应的滚动位置（从详情返回时回到之前浏览高度）
+    const sy = parseInt(localStorage.getItem(SCROLL_KEY) || '0', 10);
+    if (sy > 0) { requestAnimationFrame(() => window.scrollTo(0, sy)); }
     return;
   }
-  // 裸访问（无 query）→ 恢复上次状态
+  // 裸访问（无 query）→ 恢复上次状态（含滚动位置，由恢复后的页面带 query 逻辑接管）
   const saved = localStorage.getItem(KEY);
   if (saved && saved.length > 1) {
     location.replace(location.pathname + saved);
