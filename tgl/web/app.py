@@ -555,15 +555,24 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         running_now = launcher_mod.is_running(g["id"])
         virtual = g["path"].startswith("manual:")
         siblings = []
-        pc = (g.get("primary_code") or "").strip().upper()
-        if pc:
+        # TCY 2026-12-04 FB5-bug 修复：聚类基于「双方完整码集合交集」而非主码单值。
+        # 原逻辑 pc in xcodes or xpc==pc 有两个问题：
+        # ① 单向聚类：A 多码能链 B，但 B 主码不同/集合不含 A 主码时 B 链不回 A（不对称）
+        # ② 误聚类：不同游戏无 RJ 时裸数字兜底进 steam 桶，主码恰好相同就误配
+        # 修复：比较 dlsite+steam+pro 全集交集（对称），且要求交集非空才有关系。
+        def _all_codes(rec):
+            cs = rec.get("codes") or {}
+            out = set()
+            for k in ("dlsite", "steam", "pro"):
+                for c in cs.get(k) or []:
+                    out.add(c.strip().upper())
+            return out
+        g_codes = _all_codes(g)
+        if g_codes:
             for x in db.list_games():
                 if x["id"] == g["id"]:
                     continue
-                xcodes = {c.strip().upper() for c in
-                          (x.get("codes") or {}).get("dlsite", [])}
-                xpc = (x.get("primary_code") or "").strip().upper()
-                if pc in xcodes or (xpc and xpc == pc):
+                if g_codes & _all_codes(x):   # 交集非空即同作（对称）
                     siblings.append(x)
         siblings.sort(key=lambda x: _vkey(x.get("version_manual") or x.get("version") or "0"),
                       reverse=True)
