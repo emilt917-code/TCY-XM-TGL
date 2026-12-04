@@ -17,7 +17,9 @@ if not exist .venv (
 taskkill /f /im TGL.exe >nul 2>nul
 REM TCY 2026-12-04：改用 TGL.spec 打包（唯一权威，不再命令行覆盖 spec）
 REM spec 内含 psutil hiddenimports + CHANGELOG data + 无 BUNDLE，避免运行状态空/版本信息缺失
-.venv\Scripts\python -m PyInstaller TGL.spec
+REM 清 build 缓存+--clean：依赖变更时旧 Analysis toc 会复用导致新库打不进（2026-12-04 psutil 事故，假 Build complete 437ms）
+if exist build rmdir /s /q build
+.venv\Scripts\python -m PyInstaller --clean TGL.spec
 if errorlevel 1 (
     echo.
     echo [ERROR] PyInstaller failed.
