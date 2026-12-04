@@ -86,6 +86,18 @@ def parse_work_page(html: str) -> dict:
         m = re.search(r'発売日[^0-9]{0,20}(20\d{2}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2})', html)
         if m:
             meta["release_date"] = m.group(1)
+    # 新版 SPA 页面（TCY 2026-12-04 项3 实测 RJ01578853）：
+    # <dt class="c-productInfo__key">販売日</dt><dd class="c-productInfo__value">...<a>2026年4月1日</a></dd>
+    # 旧正则不匹配「販売日」且日期隔在多层标签+含数字属性里，单独处理 dt/dd 结构
+    if "release_date" not in meta:
+        m = re.search(r'<dt[^>]*>販売日</dt>\s*<dd[^>]*>(.*?)</dd>', html, re.S)
+        if m:
+            seg = m.group(1)
+            dm = re.search(r'(20\d{2})年(\d{1,2})月(\d{1,2})日', seg) or \
+                 re.search(r'(20\d{2})[／/](\d{1,2})[／/](\d{1,2})', seg) or \
+                 re.search(r'(20\d{2})-(\d{2})-(\d{2})', seg)
+            if dm:
+                meta["release_date"] = f"{dm.group(1)}/{int(dm.group(2)):02d}/{int(dm.group(3)):02d}"
     # DLsite 评分（SPA 壳页也带 schema.org 微数据）："ratingValue":"4.54" / "ratingCount":"6204"
     m = re.search(r'"ratingValue"\s*:\s*"?([\d.]+)"?', html) or \
         re.search(r'itemprop="ratingValue"[^>]*>\s*([\d.]+)', html)
