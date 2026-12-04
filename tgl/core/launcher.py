@@ -1,10 +1,14 @@
 """游戏启动器：direct（直接运行 exe）/ mtool（经 MTool 启动）双模式。"""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
+import threading
+import time
 
 from .pathguard import path_within
+from .paths import data_file
 
 
 class LaunchError(Exception):
@@ -25,6 +29,17 @@ def is_running(game_id: int) -> bool:
 def pop_tracked(game_id: int):
     """取出并移除已跟踪的进程句柄（供时长轮询线程）。"""
     return _ACTIVE_PROCS.pop(int(game_id), None)
+
+
+def get_tracked(game_id: int):
+    """查看已跟踪进程不移除（TCY 2026-12-04）：运行全程保持登记，
+    is_running/409 防重复启动/重连后运行中状态才持续有效。"""
+    return _ACTIVE_PROCS.get(int(game_id))
+
+
+def untrack(game_id: int):
+    """进程退出后清除登记（watch 线程收尾调用）。"""
+    _ACTIVE_PROCS.pop(int(game_id), None)
 
 
 def _effective_root(game: dict) -> str:
@@ -93,6 +108,7 @@ def launch(game: dict, settings, exe: str | None = None) -> str:
             # 时长跟踪盯 MTool 进程（0.3.0.2 实锤修复）：mode=mtool 下游戏是 MTool
             # 子进程/手动自选，TGL 拿不到游戏句柄——盯 MTool 开着=在用，不丢时长
             _ACTIVE_PROCS[int(game["id"])] = proc
+            save_session(int(game["id"]), proc, mtool)
         return "MTool 启动（手动模式：请在 MTool 里选择游戏）"
     game_exe = _resolve_full(game, exe or resolve_exe(game))
     if not os.path.isfile(game_exe):
@@ -111,8 +127,121 @@ def launch(game: dict, settings, exe: str | None = None) -> str:
         proc = subprocess.Popen([mtool, game_exe], cwd=os.path.dirname(mtool))
         if game.get("id"):
             _ACTIVE_PROCS[int(game["id"])] = proc   # 盯 MTool（游戏是其子进程）
+            save_session(int(game["id"]), proc, mtool)
         return f"MTool 启动: {game_exe}"
     proc = subprocess.Popen([game_exe], cwd=base or os.path.dirname(game_exe))
     if game.get("id"):
         _ACTIVE_PROCS[int(game["id"])] = proc
+        save_session(int(game["id"]), proc, game_exe)
     return f"direct 启动: {game_exe}"
+
+
+# ── 运行会话持久化（TCY 2026-12-04：TGL 重启自动重连运行中游戏，时长无缝） ──
+# 会话存工具目录 running_sessions.json（瞬态运行状态，非个人数据，不进全量导出）。
+# 启动写入 / watch 每周期心跳 last_seen / 进程退出清除；重启按 PID+exe+create_time
+# 三重校验恢复（防 PID 复用误判），停机时段按 last_seen 一次性补记。
+
+_SESSION_LOCK = threading.Lock()
+
+
+def _sess_path() -> str:
+    return data_file("running_sessions.json")
+
+
+def _load_sessions() -> dict:
+    try:
+        with open(_sess_path(), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_sessions(d: dict):
+    with _SESSION_LOCK:
+        tmp = _sess_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(d, f)
+        os.replace(tmp, _sess_path())
+
+
+def _create_time_of(pid) -> float:
+    try:
+        import psutil
+        return float(psutil.Process(int(pid)).create_time())
+    except Exception:
+        return time.time()   # 无 psutil/取不到：退化为当前时刻
+
+
+def save_session(game_id: int, proc, exe_path: str):
+    """启动成功即落会话：pid + exe 路径 + 进程创建时间 + 心跳。"""
+    pid = getattr(proc, "pid", None)
+    if pid is None:
+        return   # 测试桩/异常对象无 pid：不存会话，不影响启动主流程
+    d = _load_sessions()
+    d[str(int(game_id))] = {"pid": pid, "exe": exe_path,
+                            "create_time": _create_time_of(pid),
+                            "last_seen": time.time()}
+    _write_sessions(d)
+
+
+def touch_session(game_id: int):
+    """watch 线程每周期心跳：记录最后确认存活时刻（停机补记锚点）。"""
+    d = _load_sessions()
+    rec = d.get(str(int(game_id)))
+    if rec:
+        rec["last_seen"] = time.time()
+        _write_sessions(d)
+
+
+def clear_session(game_id: int):
+    d = _load_sessions()
+    if d.pop(str(int(game_id)), None) is not None:
+        _write_sessions(d)
+
+
+class _PsutilProc:
+    """重连进程适配器：非 Popen 句柄，按 PID+create_time 盯活（防 PID 复用）。"""
+
+    def __init__(self, pid, create_time):
+        self.pid = int(pid)
+        self._ct = float(create_time)
+
+    def poll(self):
+        try:
+            import psutil
+            p = psutil.Process(self.pid)
+            if p.is_running() and abs(p.create_time() - self._ct) < 2:
+                return None
+        except Exception:
+            pass
+        return 0
+
+
+def restore_sessions() -> list:
+    """TGL 重启时恢复运行中游戏跟踪。
+
+    返回 [(game_id, last_seen)]；命中进程已登记 _ACTIVE_PROCS（is_running 恢复），
+    进程已退/信息不符的残留会话被清理。无 psutil 时降级为全部不恢复。"""
+    d = _load_sessions()
+    if not d:
+        return []
+    restored, changed = [], False
+    for gid_s, rec in list(d.items()):
+        try:
+            import psutil
+            pid, ct = int(rec["pid"]), float(rec["create_time"])
+            exe = rec.get("exe") or ""
+            p = psutil.Process(pid)
+            ok = (p.is_running() and abs(p.create_time() - ct) < 2
+                  and (not exe or os.path.normcase(p.exe()) == os.path.normcase(exe)))
+        except Exception:
+            ok = False
+        if ok:
+            _ACTIVE_PROCS[int(gid_s)] = _PsutilProc(pid, ct)
+            restored.append((int(gid_s), float(rec.get("last_seen") or time.time())))
+        else:
+            d.pop(gid_s, None)
+            changed = True
+    if changed:
+        _write_sessions(d)
+    return restored

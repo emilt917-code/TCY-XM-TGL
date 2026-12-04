@@ -190,7 +190,7 @@
         </select>
         <input type="text" id="exe-manual" class="fnum" style="width:170px;" value="{{ g.exe_override }}" placeholder="或手动输入 exe 相对路径" title="手动指定启动 exe（相对游戏根目录，如 Game.exe 或 bin/start.exe），保存后生效；清空=恢复自动候选。必须在游戏目录内">
         <button class="mini" id="btn-exe-manual" title="保存手动 exe">保存</button>
-        <button class="b-blue" id="btn-launch"><span class="ic" data-icon="ph:play-fill"></span> 启动游戏</button>
+        <button class="b-blue" id="btn-launch" title="启动后自动记录游玩时长（每 10 秒落库）；TGL 重启会自动重连仍在运行的游戏，停机时段按心跳补记，时长无缝"><span class="ic" data-icon="ph:play-fill"></span> 启动游戏</button>
         <button id="btn-open-dir" class="mini"><span class="ic" data-icon="ph:folder-open"></span> 打开目录</button>
         <button id="btn-diagnose" class="mini"><span class="ic" data-icon="ph:magnifying-glass"></span> 诊断</button>
       </div>

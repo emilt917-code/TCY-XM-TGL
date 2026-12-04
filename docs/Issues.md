@@ -5,6 +5,7 @@
 
 ## 功能需求
 
+- [P2✓] **TGL 重启自动重连运行中游戏（时长无缝）** — 已闭环（2026-12-04）：启动落运行会话 running_sessions.json（pid/exe/create_time/心跳 last_seen），重启按 PID+exe+create_time 三重校验（防 PID 复用）恢复监控，停机时段按心跳一次性补记；顺修 pop_tracked 致 is_running/409 全程失效的潜在缺陷（改为运行全程保持登记，watch 收尾 untrack）。启动按钮 title 说明。2 测试锁（launcher 恢复/app 重连补记）。127 全绿。
 > 2026-12-04 晚 TCY 验证 9 条反馈（全部闭环）：①封面按钮提示文案+确认逻辑修正（5f84e09）②误聚类根因=YYMMDD 裸日期误识别 Steam AppID（a2689d9，已实测生效）③四色块状态含义悬停说明+用法文案（b239510）⑤关联/解除幂等不再假报生效 changed=False 提示（7298db5）⑥评分 CSV 导入按行消费——同作共享码广播扩散根因，远程实证 20 组共享码/3 条误赋值，原地导入零副作用（c1b003b）⑦统计页上榜游戏名详情链接+未标记数量（8af7465）⑧状态卡根因=requirements.txt 漏 psutil→venv 未装→hiddenimports 静默跳过（4701c19）+PyInstaller 旧 Analysis 缓存复用假 Build complete（de228fb bat 清缓存+--clean），已远程重打实测数据正常。
 
 > 2026-12-03 TCY 十条反馈登记（编号 FB1~FB10，全部冻结期后处理，简单项优先闭环）。

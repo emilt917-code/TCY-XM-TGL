@@ -895,25 +895,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             oplog.log("LAUNCH", f"启动游戏 #{game_id}：{detail}")
             # 运行统计（#1）：次数+最后运行即时记；时长由轮询线程在进程退出后回填
             db.record_play(game_id)
-            proc = launcher_mod.pop_tracked(game_id)
+            # 不 pop：运行全程保持登记（409/运行中状态持续有效），watch 收尾才 untrack
+            proc = launcher_mod.get_tracked(game_id)
             if proc is not None:
-                def _watch_play(pid, pr):
-                    # Steam 式边玩边写（TCY 2026-12-01）：每周期落库，TGL 重启最多丢最后 10 秒
-                    last = time.time()
-                    while pr.poll() is None:
-                        time.sleep(PLAY_POLL_INTERVAL)
-                        now = time.time()
-                        try:
-                            db.add_play_seconds(pid, now - last)
-                            last = now
-                        except Exception:
-                            pass
-                    try:
-                        db.add_play_seconds(pid, time.time() - last)
-                    except Exception:
-                        pass
-                threading.Thread(target=_watch_play, args=(game_id, proc),
-                                 daemon=True).start()
+                _start_watch(game_id, proc)
             return jsonify({"ok": True, "message": detail})
         except launcher_mod.LaunchError as e:
             oplog.log("LAUNCH", f"启动失败 #{game_id}：{e}")
@@ -1947,6 +1932,42 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                "<text x='50%' y='50%' fill='%23777' text-anchor='middle' "
                "font-size='20'>No Cover</text></svg>")
         return Response(svg.replace("%23", "#"), mimetype="image/svg+xml")
+
+    def _start_watch(gid, pr):
+        """时长监控线程（启动/重连共用，TCY 2026-12-04 抽取）：
+        Steam 式边玩边写每周期落库+会话心跳；进程退出补尾段并清会话。"""
+        def _watch(pid, proc):
+            last = time.time()
+            while proc.poll() is None:
+                time.sleep(PLAY_POLL_INTERVAL)
+                now = time.time()
+                try:
+                    db.add_play_seconds(pid, now - last)
+                    last = now
+                    launcher_mod.touch_session(pid)
+                except Exception:
+                    pass
+            try:
+                db.add_play_seconds(pid, time.time() - last)
+            except Exception:
+                pass
+            launcher_mod.clear_session(pid)
+            launcher_mod.untrack(pid)
+        threading.Thread(target=_watch, args=(gid, pr), daemon=True).start()
+
+    # TCY 2026-12-04：TGL 重启自动重连运行中游戏——PID+exe+create_time 三重校验后
+    # 恢复时长监控；停机时段按会话心跳 last_seen 一次性补记，时长无缝。
+    for _gid, _last_seen in launcher_mod.restore_sessions():
+        try:
+            gap = max(0.0, time.time() - _last_seen)
+            if gap > 0:
+                db.add_play_seconds(_gid, gap)
+            oplog.log("RECONNECT", f"重连运行中游戏 #{_gid}，补记停机 {int(gap)}s")
+        except Exception:
+            pass
+        _proc = launcher_mod.get_tracked(_gid)
+        if _proc is not None:
+            _start_watch(_gid, _proc)
 
     return app
 

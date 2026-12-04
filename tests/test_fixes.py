@@ -1583,3 +1583,58 @@ def test_link_sibling_idempotent_hint(tmp_path):
     assert j["ok"] and j["changed"] is True
     j = c.post(f"/api/link_sibling/{gid_a}", data={"target": str(gid_b), "unlink": "1"}).get_json()
     assert j["ok"] and j["changed"] is False and "本未关联" in j["message"]
+
+
+def test_launcher_session_restore(tmp_path, monkeypatch):
+    """重连（TCY 2026-12-04）：会话持久化+重启恢复，PID/create_time 不符不恢复。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path))
+    import psutil
+    from tgl.core import launcher as lc
+    me = psutil.Process()
+    fake = type("P", (), {"pid": me.pid})()
+    lc.save_session(11, fake, me.exe())
+    got = lc.restore_sessions()
+    assert [g for g, _ in got] == [11]
+    assert lc.is_running(11)
+    proc = lc.pop_tracked(11)
+    assert proc.poll() is None
+    lc.clear_session(11)
+    assert lc.restore_sessions() == []
+    # PID 不存在：不恢复且清残留
+    lc.save_session(12, type("P", (), {"pid": 99999999})(), me.exe())
+    assert lc.restore_sessions() == []
+    assert not lc.is_running(12)
+    # create_time 篡改（防 PID 复用误判）：不恢复
+    lc.save_session(13, fake, me.exe())
+    p = tmp_path / "running_sessions.json"
+    d = json.loads(p.read_text())
+    d["13"]["create_time"] = me.create_time() - 100
+    p.write_text(json.dumps(d))
+    assert lc.restore_sessions() == []
+
+
+def test_app_reconnect_play_time(tmp_path, monkeypatch):
+    """重连后恢复监控+停机时段补记（app 启动流程，TCY 2026-12-04）。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path))
+    import psutil
+    import time as _time
+    from tgl.core import launcher as lc
+    from tgl.core.db import GameDB
+    db0 = GameDB(str(tmp_path / "db.sqlite"))
+    games = tmp_path / "games"
+    g1 = games / "[RJ01576207]a"; g1.mkdir(parents=True)
+    (g1 / "Game.exe").write_bytes(b"MZ")
+    gid = db0.upsert_from_scan(scan(str(games))[0])
+    me = psutil.Process()
+    lc.save_session(gid, type("P", (), {"pid": me.pid})(), me.exe())
+    p = tmp_path / "running_sessions.json"
+    d = json.loads(p.read_text())
+    d[str(gid)]["last_seen"] = _time.time() - 100   # 心跳拨回 100 秒前
+    p.write_text(json.dumps(d))
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    assert lc.is_running(gid)                       # 运行中状态恢复
+    assert db.get_game(gid)["play_seconds"] >= 99   # 停机时段补记
+    lc.clear_session(gid)
