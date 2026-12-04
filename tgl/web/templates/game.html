@@ -617,7 +617,7 @@ document.getElementById('btn-fetch-cover').onclick = () => {
   // TCY 2026-12-04 项1：自定义/上传封面时点抓取官方图，弹确认窗（会覆盖当前自定义封面）
   const src = '{{ cover_source }}';
   if (src === '手动上传' || src === '目录自动识别') {
-    if (!confirm('当前封面是你' + (src === '手动上传' ? '手动上传' : '自定义目录选取') + '的图片。\n\n下载官方封面会覆盖它（旧图会被清理）。\n\n确定要用官方封面替换吗？')) return;
+    if (!confirm('当前封面来源：' + src + '。\n\n下载官方封面会替换当前封面指向（改用官方图）。\n\n确定要用官方封面替换吗？')) return;
   }
   tglBusy(document.getElementById('btn-fetch-cover'), async () => {
     const msg = document.getElementById('fetch-msg');
