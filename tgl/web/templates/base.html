@@ -34,6 +34,20 @@
     btn.disabled = true;
     try { await fn(); } finally { btn.disabled = false; }
   };
+  /* 全局图片灯箱（TCY 2026-12-04 项2）：tglLightbox(src) 放大预览，点击空白/ESC 关闭 */
+  window.tglLightbox = function (src) {
+    let lb = document.getElementById('tgl-lightbox');
+    if (!lb) {
+      lb = document.createElement('div');
+      lb.id = 'tgl-lightbox';
+      lb.innerHTML = '<img id="tgl-lightbox-img" alt="预览">';
+      document.body.appendChild(lb);
+      lb.addEventListener('click', () => lb.classList.remove('show'));
+      document.addEventListener('keydown', e => { if (e.key === 'Escape') lb.classList.remove('show'); });
+    }
+    lb.querySelector('#tgl-lightbox-img').src = src;
+    lb.classList.add('show');
+  };
   </script>
 </head>
 <body>

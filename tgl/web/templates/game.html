@@ -10,7 +10,7 @@
       </a>
     </div>
     <div id="cover-drop" title="拖图片到此处，或点击下方「上传封面」。图片统一存工具 covers/ 目录（不写入游戏目录），入库存自动压缩控体积；重复拖拽生成新文件不覆盖旧图">
-      <img class="cover-big" src="{{ url_for('cover', game_id=g.id) }}" alt="">
+      <img class="cover-big" src="{{ url_for('cover', game_id=g.id) }}" alt="" style="cursor:zoom-in" title="点击放大预览" onclick="tglLightbox(this.src)">
     </div>
     <input type="file" id="cover-file" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif" hidden>
     <div class="cover-actions">
@@ -288,6 +288,8 @@ document.querySelectorAll('.pick').forEach(img => {
       tglToast('✗ 封面设置失败', false);
     }
   };
+  // 双击九宫格图片放大预览（单击=选封面，双击=放大，不冲突）
+  img.ondblclick = (e) => { e.preventDefault(); tglLightbox(img.src); };
 });
 document.getElementById('auto-cover').onclick = async () => {
   const r = await fetch(`/api/cover/${gid}`, {method: 'POST'});

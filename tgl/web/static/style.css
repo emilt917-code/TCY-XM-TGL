@@ -537,6 +537,23 @@ a.tag-link { color: #4fc3f7; }
 .jump-input::-webkit-inner-spin-button, .jump-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .jump-input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 
+/* ── 图片灯箱（TCY 2026-12-04 项2）── */
+#tgl-lightbox {
+  position: fixed; inset: 0; z-index: 9999;
+  background: rgba(0,0,0,.88);
+  display: flex; align-items: center; justify-content: center;
+  opacity: 0; visibility: hidden; transition: opacity .18s;
+  cursor: zoom-out;
+}
+#tgl-lightbox.show { opacity: 1; visibility: visible; }
+#tgl-lightbox img {
+  max-width: 94vw; max-height: 94vh;
+  object-fit: contain; border-radius: 6px;
+  box-shadow: 0 8px 40px rgba(0,0,0,.6);
+  transform: scale(.96); transition: transform .18s;
+}
+#tgl-lightbox.show img { transform: scale(1); }
+
 /* ── Iconify 图标（MG 看板同款）── */
 .ic { display: inline-flex; vertical-align: middle; width: 1em; height: 1em; color: inherit; }
 .ic svg { width: 100%; height: 100%; }
