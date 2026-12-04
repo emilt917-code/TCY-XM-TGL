@@ -500,8 +500,12 @@ async function linkSibling(unlink) {
       {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
        body: 'target=' + encodeURIComponent(target) + (unlink ? '&unlink=1' : '')});
     const j = await r.json();
-    if (j.ok) { tglToast('✓ ' + j.message); setTimeout(() => location.reload(), 1200); }
-    else { msg.textContent = j.message; tglToast('✗ ' + j.message, false); }
+    msg.textContent = j.message || '';
+    if (j.ok) {
+      // 问题5：幂等提示（已关联/本未关联）中性展示不刷新，真实变化才刷新
+      tglToast((j.changed === false ? 'ⓘ ' : '✓ ') + j.message);
+      if (j.changed !== false) setTimeout(() => location.reload(), 1200);
+    } else { tglToast('✗ ' + j.message, false); }
   });
 }
 document.getElementById('btn-link-sibling')?.addEventListener('click', () => linkSibling(false));

@@ -1558,3 +1558,28 @@ def test_rating_csv_import_code_fallback_single_target(tmp_path, monkeypatch):
     assert "番号兜底 1" in j["message"]
     assert db.get_game(gid_b)["rating"] == 5   # 导出源被回填
     assert db.get_game(gid_a)["rating"] == 0   # 同作另一版本不扩散
+
+
+def test_link_sibling_idempotent_hint(tmp_path):
+    """问题5（TCY 2026-12-04）：重复关联/解除返回 changed=False 明确提示，不再假报生效。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    games = tmp_path / "games"
+    for name in ("[RJ01576207]a", "[RJ01576208]b"):
+        d = games / name
+        d.mkdir(parents=True)
+        (d / "Game.exe").write_bytes(b"MZ")
+    entries = scan(str(games))
+    gid_a = db.upsert_from_scan(next(e for e in entries if e.folder_name.endswith("]a")))
+    gid_b = db.upsert_from_scan(next(e for e in entries if e.folder_name.endswith("]b")))
+    c = app.test_client()
+    j = c.post(f"/api/link_sibling/{gid_a}", data={"target": str(gid_b)}).get_json()
+    assert j["ok"] and j["changed"] is True
+    j = c.post(f"/api/link_sibling/{gid_a}", data={"target": str(gid_b)}).get_json()
+    assert j["ok"] and j["changed"] is False and "已是关联状态" in j["message"]
+    j = c.post(f"/api/link_sibling/{gid_a}", data={"target": str(gid_b), "unlink": "1"}).get_json()
+    assert j["ok"] and j["changed"] is True
+    j = c.post(f"/api/link_sibling/{gid_a}", data={"target": str(gid_b), "unlink": "1"}).get_json()
+    assert j["ok"] and j["changed"] is False and "本未关联" in j["message"]

@@ -1330,18 +1330,28 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError:
                 return set()
         ga, ta = _ids(g), _ids(t)
+        # TCY 2026-12-04 问题5：幂等操作不再假报生效——已关联再关联/未关联再解除
+        # 返回 changed=False + 明确提示，前端不刷新；真实变化才 changed=True。
         if unlink:
+            existed = target_id in ga or game_id in ta
+            if not existed:
+                return jsonify({"ok": True, "changed": False,
+                                "message": f"#{game_id} 与 #{target_id} 本未关联，无需解除"})
             ga.discard(target_id)
             ta.discard(game_id)
             action = "解除关联"
         else:
+            existed = target_id in ga and game_id in ta
+            if existed:
+                return jsonify({"ok": True, "changed": False,
+                                "message": f"#{game_id} 与 #{target_id} 已是关联状态，无需重复操作"})
             ga.add(target_id)
             ta.add(game_id)
             action = "关联同作"
         db._set(game_id, linked_ids=_json.dumps(sorted(ga)))
         db._set(target_id, linked_ids=_json.dumps(sorted(ta)))
         oplog.log("LINK-SIBLING", f"#{game_id} ↔ #{target_id} {action}")
-        return jsonify({"ok": True, "message": f"已{action}：#{game_id} ↔ #{target_id}"})
+        return jsonify({"ok": True, "changed": True, "message": f"已{action}：#{game_id} ↔ #{target_id}"})
 
     @app.route("/api/replace_code/<int:game_id>", methods=["POST"])
     def api_replace_code(game_id: int):
