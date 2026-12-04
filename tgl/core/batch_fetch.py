@@ -55,23 +55,25 @@ class BatchFetchRunner:
             pass
 
     def start(self, include_fetched: bool = False,
-              force: bool = False) -> bool:
+              force: bool = False, with_cover: bool = False) -> bool:
         """include_fetched=False 只抓没有元数据的游戏（断点续传语义）；
-        force=True 忽略缓存并覆盖旧元数据（新版格式全量刷新，含评分）。"""
+        force=True 忽略缓存并覆盖旧元数据（新版格式全量刷新，含评分）；
+        with_cover=True 顺带下载官方封面（TCY 2026-12-04 可选项，默认关防风控）。"""
         if self.running:
             return False
         self.cancel = False
         self.running = True
         self.thread = threading.Thread(target=self._run,
-                                       args=(include_fetched, force), daemon=True)
+                                       args=(include_fetched, force, with_cover), daemon=True)
         self.thread.start()
         return True
 
     def stop(self):
         self.cancel = True
 
-    def _run(self, include_fetched: bool, force: bool = False):
+    def _run(self, include_fetched: bool, force: bool = False, with_cover: bool = False):
         from .dlsite import fetch_with_cache, merge_meta
+        import os as _os
 
         self.running = True
         try:
@@ -108,6 +110,25 @@ class BatchFetchRunner:
                     cur = (f"✓ {codes[0]} {meta.get('circle') or '社团未知'}"
                            f" 「{title}」")
                     self._log(cur)
+                    # TCY 2026-12-04 可选项：顺带下载官方封面（默认关，勾选才下）。
+                    # 仅当当前封面不在 covers/ 内（用户上传/已有官方图不覆盖）才下载。
+                    if with_cover and meta.get("cover_url"):
+                        cur_cover = g.get("cover_path") or ""
+                        cur_in_covers = cur_cover and _os.path.realpath(cur_cover).startswith(
+                            _os.path.realpath(self.data_file_fn("covers")) + _os.sep)
+                        if not cur_in_covers:
+                            try:
+                                from . import covers as _covers
+                                from .dlsite import DLsiteFetcher
+                                cdir = self.data_file_fn("covers")
+                                _os.makedirs(cdir, exist_ok=True)
+                                save_path = _os.path.join(cdir, f"{codes[0]}.jpg")
+                                if DLsiteFetcher.download_cover(fetcher, meta["cover_url"], save_path):
+                                    _covers.compress_image_file(save_path)
+                                    self.db.set_cover(g["id"], save_path)
+                                    self._log(f"  +封面 [{codes[0]}]")
+                            except Exception as ce:
+                                self._log(f"  封面失败(不影响抓取): {ce}")
                 else:
                     failed += 1
                     cur = f"✗ {codes[0]} 抓取失败"

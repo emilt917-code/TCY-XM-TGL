@@ -1312,7 +1312,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def api_batch_start():
         runner = _get_batch_runner()
         started = runner.start(include_fetched=bool(request.form.get("all")),
-                               force=bool(request.form.get("force")))
+                               force=bool(request.form.get("force")),
+                               with_cover=bool(request.form.get("with_cover")))
         if not started:
             return jsonify({"ok": False, "message": "批量抓取已在进行"}), 400
         return jsonify({"ok": True})
