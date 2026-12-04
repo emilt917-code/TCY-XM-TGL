@@ -184,6 +184,25 @@ class GameDB:
         assert 0 <= rating <= 5
         self._set(game_id, rating=rating)
 
+    def restore_record(self, rec: dict):
+        """回收站撤销（TCY 2026-12-05）：整记录按原 id 插回（列按 PRAGMA 动态取）。"""
+        cols = [r[1] for r in self.conn.execute("PRAGMA table_info(games)").fetchall()]
+        data = {}
+        for k in cols:
+            if k not in rec:
+                continue
+            v = rec[k]
+            # get_game 返回的记录里 codes/dlsite_meta/tags 等已解析为 dict/list，
+            # 插回前必须重新 JSON 序列化（否则 sqlite ProgrammingError）
+            if isinstance(v, (dict, list)):
+                v = json.dumps(v, ensure_ascii=False)
+            data[k] = v
+        with self.conn._lock:
+            self.conn._conn.execute(
+                f"INSERT OR REPLACE INTO games ({','.join(data)}) "
+                f"VALUES ({','.join('?' * len(data))})", tuple(data.values()))
+            self.conn._conn.commit()
+
     # ------------------------------------------------ 删
     def delete_game(self, game_id: int) -> bool:
         """删除单条记录（仅库内记录，不动磁盘游戏目录）。"""

@@ -677,7 +677,7 @@ delModal.addEventListener('click', e => { if (e.target === delModal) delModal.hi
 document.getElementById('delete-confirm').onclick = () => tglBusy(
   document.getElementById('delete-confirm'), async () => {
     const delFiles = document.getElementById('delete-files-cb').checked;
-    if (delFiles && !confirm('最后确认：永久删除整个游戏目录，文件不可恢复！确定继续？')) return;
+    if (delFiles && !confirm('确认把游戏目录移入回收站？可在设置页回收站随时恢复。')) return;
     const r = await fetch(`/api/delete/${gid}`, {method: 'POST',
       headers: {'Content-Type': 'application/x-www-form-urlencoded'},
       body: 'delete_files=' + (delFiles ? '1' : '0')});
@@ -697,8 +697,8 @@ document.getElementById('delete-confirm').onclick = () => tglBusy(
     <h3>删除记录</h3>
     <p style="word-break:break-all">「{{ g.folder_name }}」</p>
     <p class="hint">只删记录：磁盘文件不动（目录仍在的话，下次扫描会重新录入；已缺失的不会）。</p>
-    <label style="display:block;margin:12px 0" title="勾选后游戏目录整体永久删除，不可恢复！">
-      <input type="checkbox" id="delete-files-cb"> 同时永久删除磁盘上的游戏目录（不可恢复）
+    <label style="display:block;margin:12px 0" title="勾选后游戏目录移入工具回收站，可在设置页恢复或彻底删除">
+      <input type="checkbox" id="delete-files-cb"> 同时删除磁盘上的游戏目录（移入回收站，可在设置页恢复）
     </label>
     <div style="display:flex;gap:10px;justify-content:flex-end">
       <button id="delete-cancel">取消</button>

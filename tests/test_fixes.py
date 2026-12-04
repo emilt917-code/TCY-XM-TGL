@@ -1640,8 +1640,9 @@ def test_app_reconnect_play_time(tmp_path, monkeypatch):
     lc.clear_session(gid)
 
 
-def test_delete_with_files_optional(tmp_path):
+def test_delete_with_files_optional(tmp_path, monkeypatch):
     """删除连带磁盘文件（TCY 2026-12-05）：勾选才删目录，根外/根本身拒绝，先删文件后删记录。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path))   # 回收站写入隔离（勿污染真实 ~/.tgl）
     from tgl.web.app import create_app
     app = create_app(db_path=str(tmp_path / "db.sqlite"),
                      settings_path=str(tmp_path / "st.json"))
@@ -1677,3 +1678,44 @@ def test_delete_with_files_optional(tmp_path):
     db._set(gid_o, path=str(games), game_root=str(games))
     r = c.post(f"/api/delete/{gid_o}", data={"delete_files": "1"})
     assert r.status_code == 400 and games.exists() and db.get_game(gid_o) is not None
+
+
+def test_delete_trash_restore(tmp_path, monkeypatch):
+    """回收站（TCY 2026-12-05）：删除→回收站可撤销（目录+库记录原样回），占用拒恢复，彻底删除真清。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path))
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["TESTING"] = True
+    db, st = app.config["DB"], app.config["SETTINGS"]
+    games = tmp_path / "games"
+    d = games / "[RJ01576207]a"
+    d.mkdir(parents=True)
+    (d / "Game.exe").write_bytes(b"MZ")
+    st.update(scan_root=str(games))
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    db.set_rating(gid, 4)
+    c = app.test_client()
+    from tgl.core import trash as trash_mod
+    r = c.post(f"/api/delete/{gid}", data={"delete_files": "1"})
+    assert r.get_json()["ok"] is True
+    assert not d.exists() and db.get_game(gid) is None
+    items = trash_mod.list_items()
+    assert len(items) == 1 and items[0]["orig_path"] == str(d)
+    # 撤销恢复：目录回原位+记录按原 id 回来（评分保留）
+    r = c.post("/api/trash_restore", data={"id": items[0]["id"]})
+    assert r.get_json()["ok"] is True
+    assert (d / "Game.exe").exists()
+    g2 = db.get_game(gid)
+    assert g2 is not None and g2["rating"] == 4
+    assert trash_mod.list_items() == []
+    # 再删一次后原路径被占用：拒绝恢复且回收站项保留
+    c.post(f"/api/delete/{gid}", data={"delete_files": "1"})
+    items = trash_mod.list_items()
+    d.mkdir(parents=True)
+    r = c.post("/api/trash_restore", data={"id": items[0]["id"]})
+    assert r.status_code == 400 and len(trash_mod.list_items()) == 1
+    # 彻底删除：文件真清
+    r = c.post("/api/trash_purge", data={"id": items[0]["id"]})
+    assert r.get_json()["ok"] is True
+    assert trash_mod.list_items() == []

@@ -16,6 +16,7 @@ from tgl.core.paths import data_file
 from tgl.core import launcher as launcher_mod
 from tgl.core import pathguard
 from tgl.core import recovery as recovery_mod
+from tgl.core import trash as trash_mod
 from tgl.core import parser as parser_mod
 from tgl.core.scan_runner import ScanRunner
 from tgl.core.scanner import scan_scope_warning
@@ -670,7 +671,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                missing_n=db.count_missing(),
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running,
-                               recovery_queue=recovery_mod.load_queue())
+                               recovery_queue=recovery_mod.load_queue(),
+                               trash_items=trash_mod.list_items())
 
     # ------------------------------------------------ 动作
     @app.route("/api/recover_confirm", methods=["POST"])
@@ -699,6 +701,30 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         recovery_mod.queue_remove(new_id)
         oplog.log("RECOVER", f"忽略待确认找回 #{new_id}")
         return jsonify({"ok": True, "message": "已忽略，该目录保持独立记录"})
+
+    @app.route("/api/trash_restore", methods=["POST"])
+    def api_trash_restore():
+        """回收站撤销（TCY 2026-12-05）：目录回原路径+库内记录按原 id 插回。"""
+        tid = request.form.get("id") or ""
+        try:
+            orig = trash_mod.restore(tid, db)
+        except ValueError as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+        oplog.log("TRASH", f"恢复 {tid} → {orig}")
+        return jsonify({"ok": True, "message": f"已恢复目录与库内记录：{orig}"})
+
+    @app.route("/api/trash_purge", methods=["POST"])
+    def api_trash_purge():
+        tid = request.form.get("id") or ""
+        trash_mod.purge(tid)
+        oplog.log("TRASH", f"彻底删除回收站项 {tid}")
+        return jsonify({"ok": True, "message": "已彻底删除（不可恢复）"})
+
+    @app.route("/api/trash_purge_all", methods=["POST"])
+    def api_trash_purge_all():
+        n = trash_mod.purge_all()
+        oplog.log("TRASH", f"清空回收站 {n} 项")
+        return jsonify({"ok": True, "message": f"已清空回收站（{n} 项，不可恢复）"})
 
     @app.route("/scan/start", methods=["POST"])
     def scan_start():
@@ -805,18 +831,17 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             if not any(pathguard.path_within(target, r) and target != r for r in roots):
                 return jsonify({"ok": False,
                                 "message": "安全拦截：目标不在扫描根内或为根本身，拒绝删除"}), 400
-            import shutil
             try:
-                shutil.rmtree(target)
+                tid = trash_mod.move_to_trash(g, target)
             except OSError as e:
                 return jsonify({"ok": False,
-                                "message": f"目录删除失败（记录已保留）：{e}"}), 500
-            oplog.log("DELETE", f"连带删除磁盘目录：{target}")
+                                "message": f"移入回收站失败（记录已保留）：{e}"}), 500
+            oplog.log("DELETE", f"移入回收站 {tid}：{target}")
         ok = db.delete_game(game_id)
         if ok:
             _cleanup_cover_file(g.get("cover_path", ""), keep_game_id=game_id)
             msg = f"已删除记录「{g['folder_name']}」"
-            msg += "（磁盘目录已一并删除）" if delete_files else "（磁盘文件未动）"
+            msg += "（磁盘目录已移入回收站，设置页可恢复）" if delete_files else "（磁盘文件未动）"
             return jsonify({"ok": True, "message": msg})
         return jsonify({"ok": False, "message": "删除失败"}), 500
 

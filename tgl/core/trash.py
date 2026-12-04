@@ -1,0 +1,92 @@
+"""删除回收站（TCY 2026-12-05：连带删除磁盘文件可撤销，防万一）。
+
+连带删除改为「移动游戏目录到工具目录 _trash/」（跨卷 shutil.move 自动 copy+delete），
+index.json 记录原路径+全字段记录备份；撤销时目录移回原路径、库内记录按原 id 插回。
+原路径已被占用时拒绝恢复（防覆盖新数据）；彻底删除/清空才真正不可恢复。
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import time
+
+from .paths import data_file
+
+
+def _dir() -> str:
+    return data_file("_trash")
+
+
+def _index_path() -> str:
+    return os.path.join(_dir(), "index.json")
+
+
+def _load() -> list:
+    try:
+        with open(_index_path(), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def _save(items: list):
+    os.makedirs(_dir(), exist_ok=True)
+    tmp = _index_path() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(items, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, _index_path())
+
+
+def list_items() -> list:
+    """回收站列表（新的在前）。"""
+    return sorted(_load(), key=lambda x: -x.get("deleted_at", 0))
+
+
+def move_to_trash(g: dict, target: str) -> str:
+    """游戏目录移入回收站，返回 trash_id；全字段记录随 index 备份。"""
+    os.makedirs(_dir(), exist_ok=True)
+    tid = f"{int(time.time() * 1000)}_{g['id']}"
+    shutil.move(target, os.path.join(_dir(), tid))
+    items = _load()
+    items.append({"id": tid, "orig_path": target,
+                  "folder_name": g.get("folder_name") or "",
+                  "deleted_at": time.time(), "record": g})
+    _save(items)
+    return tid
+
+
+def restore(tid: str, db) -> str:
+    """撤销：目录移回原路径 + 库内记录按原 id 插回。原路径被占用则拒绝。"""
+    items = _load()
+    it = next((x for x in items if x["id"] == tid), None)
+    if not it:
+        raise ValueError("回收站项不存在（可能已恢复/已清空）")
+    orig = it["orig_path"]
+    if os.path.exists(orig):
+        raise ValueError("原路径已存在同名目录，先移走再恢复（防覆盖新数据）")
+    os.makedirs(os.path.dirname(orig), exist_ok=True)
+    shutil.move(os.path.join(_dir(), tid), orig)
+    db.restore_record(it["record"])
+    _save([x for x in items if x["id"] != tid])
+    return orig
+
+
+def purge(tid: str):
+    """彻底删除单项（真正不可恢复）。"""
+    items = _load()
+    path = os.path.join(_dir(), tid)
+    if os.path.isdir(path):
+        shutil.rmtree(path, ignore_errors=True)
+    _save([x for x in items if x["id"] != tid])
+
+
+def purge_all() -> int:
+    """清空回收站，返回清理项数。"""
+    items = _load()
+    for it in items:
+        path = os.path.join(_dir(), it["id"])
+        if os.path.isdir(path):
+            shutil.rmtree(path, ignore_errors=True)
+    _save([])
+    return len(items)
