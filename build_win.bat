@@ -15,7 +15,9 @@ if not exist .venv (
 )
 .venv\Scripts\python -m pip install -i https://mirrors.aliyun.com/pypi/simple/ -r requirements.txt
 taskkill /f /im TGL.exe >nul 2>nul
-.venv\Scripts\python -m PyInstaller --onefile --windowed --name TGL --add-data "tgl\web\templates;tgl\web\templates" --add-data "tgl\web\static;tgl\web\static" --add-data "CHANGELOG.md;." run.py
+REM TCY 2026-12-04：改用 TGL.spec 打包（唯一权威，不再命令行覆盖 spec）
+REM spec 内含 psutil hiddenimports + CHANGELOG data + 无 BUNDLE，避免运行状态空/版本信息缺失
+.venv\Scripts\python -m PyInstaller TGL.spec
 if errorlevel 1 (
     echo.
     echo [ERROR] PyInstaller failed.
