@@ -51,7 +51,9 @@
   <div class="dev-grid" id="dev-grid">
     <div class="dev-card">
       <div class="dev-card-title"><span class="ic" data-icon="ph:cpu"></span> 工具进程</div>
-      <div class="dev-row"><span>版本</span><span class="dev-val" id="dev-version">—</span></div>
+      <div class="dev-row"><span>版本</span><span class="dev-val" id="dev-version">—</span>
+        <button class="b-gray btn-sm" id="btn-check-update" title="检查新版本（多渠道：GitHub直连→gh-proxy镜像，只读不自动覆盖）" style="margin-left:8px;"><span class="ic" data-icon="ph:arrow-circle-up"></span> 检查更新</button></div>
+      <div class="dev-row" id="update-result" style="display:none;"><span></span><span class="dev-val" id="update-msg"></span></div>
       <div class="dev-row"><span>PID / 运行时长</span><span class="dev-val" id="dev-uptime">—</span></div>
       <div class="dev-row"><span>CPU 占用</span><span class="dev-val" id="dev-cpu">—</span></div>
       <div class="dev-row"><span>内存占用</span><span class="dev-val" id="dev-mem">—</span></div>
@@ -275,6 +277,29 @@ async function refreshDevice() {
 }
 document.getElementById('btn-dev-refresh')?.addEventListener('click', refreshDevice);
 if (document.getElementById('dev-grid')) refreshDevice();
+// 版本检查更新（多渠道兜底，只读不自动覆盖）
+document.getElementById('btn-check-update')?.addEventListener('click', async () => {
+  const btn = document.getElementById('btn-check-update');
+  tglBusy(btn, async () => {
+    const row = document.getElementById('update-result');
+    const msg = document.getElementById('update-msg');
+    row.style.display = 'flex';
+    msg.textContent = '⏳ 检查中…';
+    try {
+      const j = await (await fetch('/api/check_update')).json();
+      if (j.ok && j.has_update) {
+        msg.innerHTML = '';
+        const a = document.createElement('a');
+        a.href = j.url; a.target = '_blank'; a.rel = 'noopener';
+        a.textContent = '🎉 ' + j.message + '，点击下载';
+        a.style.color = '#81c784';
+        msg.appendChild(a);
+      } else {
+        msg.textContent = j.message || '检查完成';
+      }
+    } catch (e) { msg.textContent = '✗ 检查失败：' + e.message; }
+  });
+});
 opsTimer = setInterval(pollOps, 1500);
 pollOps();
 {% if saved %}if (window.tglToast) tglToast('✓ 设置已保存');{% endif %}

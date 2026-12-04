@@ -1752,6 +1752,48 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                      "percent": disk["percent"], "root": disk["root"]},
         })
 
+    @app.route("/api/check_update")
+    def api_check_update():
+        """版本检查更新（TCY 2026-12-04）：多渠道兜底照顾无代理用户，只读不自动覆盖。
+        依次尝试 GitHub 直连 → gh-proxy 镜像，都失败提示手动访问。"""
+        import json as _json
+        import urllib.request
+        repo = "emilt917-code/TCY-XM-TGL"
+        api = f"https://api.github.com/repos/{repo}/releases/latest"
+        mirror = f"https://mirror.ghproxy.com/https://api.github.com/repos/{repo}/releases/latest"
+        proxy = settings.get("proxy") or ""
+        handlers = []
+        if proxy:
+            handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
+        opener = urllib.request.build_opener(*handlers)
+        opener.addheaders = [("User-Agent", "TGL-Update-Check")]
+
+        def _ver_key(tag):
+            try:
+                return [int(x) for x in tag.replace("stable-v", "").replace("v", "").split(".")]
+            except ValueError:
+                return [0]
+
+        last_err = ""
+        for url in (api, mirror):
+            try:
+                with opener.open(url, timeout=8) as r:
+                    data = _json.loads(r.read().decode("utf-8"))
+                latest = data.get("tag_name") or ""
+                cur = "stable-v" + tgl.VERSION
+                has_new = _ver_key(latest) > _ver_key(cur)
+                return jsonify({"ok": True, "current": cur, "latest": latest,
+                                "has_update": has_new,
+                                "url": data.get("html_url") or f"https://github.com/{repo}/releases",
+                                "message": (f"发现新版本 {latest}（当前 {cur}）" if has_new
+                                            else f"已是最新（{cur}）")})
+            except Exception as e:
+                last_err = str(e)
+                continue
+        return jsonify({"ok": False,
+                        "message": f"检查失败（网络受限）：请手动访问 Release 页。{last_err[:60]}",
+                        "url": f"https://github.com/{repo}/releases"})
+
     @app.route("/stats")
     def stats_page():
         stats = db.stats()
