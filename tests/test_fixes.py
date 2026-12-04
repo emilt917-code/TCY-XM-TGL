@@ -1753,3 +1753,22 @@ def test_link_sibling_excludes_auto_cluster(tmp_path):
     j = c.post(f"/api/link_sibling/{gid_a}", data={"target": str(gid_b)}).get_json()
     assert j["ok"] and j["changed"] is True
     assert "同作品其他版本（1 个".encode() in c.get(f"/game/{gid_a}").data
+
+
+def test_play_status_block_label_rendered(tmp_path):
+    """色块文字渲染（TCY 2026-12-05 实测没生效）：most_common 元组 (ps,n)，label 取 play_status_meta[ps]。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["TESTING"] = True
+    db, st = app.config["DB"], app.config["SETTINGS"]
+    games = tmp_path / "g"
+    d = games / "[RJ01576207]a"
+    d.mkdir(parents=True)
+    (d / "Game.exe").write_bytes(b"MZ")
+    st.update(scan_root=str(games))
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    db._set(gid, play_status="playing")
+    r = app.test_client().get("/")
+    assert r.status_code == 200
+    assert "ps-block-label".encode() in r.data and "在玩".encode() in r.data

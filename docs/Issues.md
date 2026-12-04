@@ -38,7 +38,7 @@
 - [P2✓] **封面图片自动压缩** — 已闭环（2026-12-04）：covers.compress_image_file（长边≤1600/JPEG82/PNG optimize），上传+抓取两路统一调用，控制全量导出体积。原则拍板：工具文件统一存 covers/ 永不写入游戏目录（写入会改 dir_mtime 误触发重扫），image_dir_manual 只读不写（读取与写入分离）。
 - [P2✓] **封面按钮悬停说明** — 已闭环（2026-12-04）：上传封面/自动选取/cover-drop 加 title 说明存储位置（covers/）+自动压缩+不覆盖旧图。
 - [P2✓] **日期排序无日期一律沉底** — 已闭环（2026-12-04 项3）：新增 _date_of()（date_manual 优先）；date 排序 key 改（有日期1/无日期0,日期串）不再回退 created_at；排序处 date 特判无日期项 desc/asc 双向稳定沉底。可发现性改由搜索命中保证（更新 test_manual_record 语义）。测试锁 test_date_sort_undated_sink。commit 67995a1。
-- [P2✓] **筛选器 UI 整理 + 状态色块** — 已闭环（2026-12-04 项4）：版本/作者社团/标签三包 fsub 折叠（默认收起，防多筛选同时展开页面滚动）；游玩状态 chips 改四色大色块 ps-grid 满宽；年份筛选改入库年份 + 新增发布年份 release_year 筛选；详情页 play-status select 按当前值上色（green/blue/gray/orange 同步 home 色块）。commit 8d3a85c。
+- [P2✓] **筛选器 UI 整理 + 状态色块** — 已闭环（2026-12-04 项4）：版本/作者社团/标签三包 fsub 折叠（默认收起，防多筛选同时展开页面滚动）；游玩状态 chips 改四色大色块 ps-grid 满宽；年份筛选改入库年份 + 新增发布年份 release_year 筛选；详情页 play-status select 按当前值上色（green/blue/gray/orange 同步 home 色块）。commit 8d3a85c。补充（2026-12-05）：色块文字没生效根因=play_status_all 是 Counter.most_common() 的 (ps,n) 元组，模板误用 meta_p.label/meta_p.n 全取空；修正为 play_status_meta[ps]+meta_p 数量，文字居中+字间距，锚点 test_play_status_block_label_rendered。扫描按钮旁加可见改名找回说明。
 - [P3✓] **官方封面按钮按封面来源管理状态** — 已闭环（2026-12-04 项1）：封面来源=抓取获取时官方封面按钮常灰 disabled（title 提示已有官方封面）；来源=手动上传/目录识别时点抓取弹确认窗（会覆盖自定义封面）。commit 8d3a85c。
 - [P2✓] **批量抓取顺带下载封面（可选项）** — 已闭环（2026-12-04）：BatchFetchRunner加with_cover参数，设置页「顺带下载封面」勾选框默认关防风控，covers/内已有封面不覆盖。commit aca62b7。
 - [P2-archived] **批量抓取顺带下载封面原始** — 批量抓取时新增「顺带下载封面」勾选项（默认关，风控考量——此前裁决批量不自动下载避风控，这次做成显式可选项）。来源：TCY 2026-12-01。状态：待排期（冻结期后）

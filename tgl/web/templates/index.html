@@ -66,7 +66,7 @@
       {% set ps_tips = {'playing': '在玩：正在游玩中', 'cleared': '通关：已通关的作品', 'on_hold': '搁置：暂时搁置，以后再玩', 'dropped': '弃坑：放弃不玩了'} %}
       <div class="ps-grid">
         {% for ps, meta_p in play_status_all %}
-        <label class="ps-block ps-block-{{ ps }} {% if ps in play_status_sel %}sel{% endif %}" title="{{ ps_tips.get(ps, ps) }}；点击筛选（可多选）"><input type="checkbox" name="play_status" value="{{ ps }}" {% if ps in play_status_sel %}checked{% endif %}><span class="ps-block-label">{{ meta_p.label }}</span><span class="ps-block-n">{{ meta_p.n }}</span></label>
+        <label class="ps-block ps-block-{{ ps }} {% if ps in play_status_sel %}sel{% endif %}" title="{{ ps_tips.get(ps, ps) }}；点击筛选（可多选）"><input type="checkbox" name="play_status" value="{{ ps }}" {% if ps in play_status_sel %}checked{% endif %}><span class="ps-block-label">{{ play_status_meta[ps] }}</span><span class="ps-block-n">{{ meta_p }}</span></label>
         {% endfor %}
       </div>
     </div>
@@ -160,6 +160,7 @@
 <div class="scanbar" id="scanbar">
   <div class="scanbar-top">
     <button class="b-green" id="scan-start" {% if scanning %}disabled{% endif %} title="重新扫描游戏目录。目录改名/移动后也点它：自动识别并绑定原记录（评分等人工数据不丢）；冲突的进设置页待确认找回"><span class="ic" data-icon="ph:arrows-clockwise"></span> 重新扫描</button>
+    <span class="hint scan-hint">目录改名/移动后也点它：自动绑定原记录，数据不丢</span>
     <label class="fenable" title="忽略增量检测，全库深度重扫（体积/引擎/exe 全部重算）"><input type="checkbox" id="scan-force">全量重扫</label>
     <button class="b-danger" id="scan-stop" {% if not scanning %}disabled{% endif %}>停止</button>
     <span id="scan-status">{% if scanning %}扫描进行中…{% else %}空闲{% endif %}</span>
