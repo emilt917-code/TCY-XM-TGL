@@ -1726,7 +1726,11 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def api_device_stats():
         """FB10 设备监控（TCY 2026-12-04 拍板）：仅工具自身进程 + 扫描根所在盘容量。
         psutil 跨平台（Windows/macOS 同 API），纯读取无网络。"""
-        import psutil
+        try:
+            import psutil
+        except ImportError:
+            return jsonify({"ok": False,
+                            "message": "psutil 未安装（旧版 exe 未打包此库，请更新到最新版）"}), 500
         p = psutil.Process(os.getpid())
         mem_total = psutil.virtual_memory().total
         proc_mem = p.memory_info().rss

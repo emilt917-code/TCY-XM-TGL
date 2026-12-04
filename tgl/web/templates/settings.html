@@ -83,7 +83,7 @@
       <label class="fenable" title="勾选后抓取成功顺带下载官方封面到 covers/（默认关防风控；用户上传/已有官方封面不覆盖，仅替换目录自动识别的图）">
         <input type="checkbox" id="batch-cover">顺带下载封面
       </label>
-      <button class="b-danger" id="btn-clear-cache" title="清空 DLsite 缓存/元数据/游戏目录内 [DLFetch] 工具产物（配合批量全量重抓）"><span class="ic" data-icon="ph:broom"></span> 清空抓取缓存</button>
+      <button class="b-danger" id="btn-clear-cache" title="清空 DLsite 缓存/元数据/游戏目录内 [DLFetch] 工具产物 + covers/ 里抓取来源的封面（手动上传的保留），配合批量全量重抓"><span class="ic" data-icon="ph:broom"></span> 清空抓取缓存</button>
       <button class="b-green" id="btn-batch" title="批量抓取所有未抓取游戏的 DLsite 元数据（限速 3 秒/请求 + 抖动）"><span class="ic" data-icon="ph:play-fill"></span> 开始批量抓取</button>
       <button class="b-danger" id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
       <span id="ops-status" class="mono">空闲</span>
@@ -255,7 +255,10 @@ function barClass(pct) { return pct >= 90 ? 'crit' : (pct >= 75 ? 'warn' : ''); 
 async function refreshDevice() {
   try {
     const j = await (await fetch('/api/device_stats')).json();
-    if (!j.ok) return;
+    if (!j.ok) {
+      document.getElementById('dev-version').textContent = j.message || 'psutil 未安装';
+      return;
+    }
     const p = j.proc, d = j.disk;
     document.getElementById('dev-version').textContent = 'v' + p.version;
     document.getElementById('dev-uptime').textContent = p.pid + ' / ' + fmtUptime(p.uptime_sec);
