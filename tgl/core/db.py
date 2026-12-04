@@ -245,6 +245,51 @@ class GameDB:
         """虚拟记录绑定本地目录：path 实体化，状态恢复 active。"""
         self._set(game_id, path=path, status="active")
 
+    def list_missing(self) -> list:
+        """全部 missing 记录（改名找回候选池）。"""
+        return [g for g in self.list_games() if g.get("status") == "missing"]
+
+    def merge_recovery(self, old_id: int, new_id: int):
+        """改名找回（TCY 2026-12-05 拍板）：旧 missing 记录人工数据并入新记录，旧记录删除。
+        人工字段迁移（新记录已有值不覆盖）；dlsite_meta 随记录走（作品元数据非目录扫描字段）；
+        play_count/seconds 累加，last_played 取大者；linked_ids 全库重指向 new_id；
+        目录内封面按 path 前缀重映射（文件不在则置空待重扫），covers/ 内封面原样保留。"""
+        old = self.get_game(old_id)
+        new = self.get_game(new_id)
+        if not old or not new:
+            return
+        fields = {}
+        for k in ("title_manual", "circle_manual", "engine_manual", "tags_manual",
+                  "version_manual", "date_manual", "image_dir_manual", "exe_override",
+                  "launch_mode", "root_override", "rating", "notes", "play_status",
+                  "dlsite_meta"):
+            v = old.get(k)
+            if v not in (None, "", 0) and not new.get(k):
+                fields[k] = v
+        fields["play_count"] = (new.get("play_count") or 0) + (old.get("play_count") or 0)
+        fields["play_seconds"] = (new.get("play_seconds") or 0) + (old.get("play_seconds") or 0)
+        fields["last_played"] = max(new.get("last_played") or 0, old.get("last_played") or 0)
+        if old.get("linked_ids"):
+            fields["linked_ids"] = old["linked_ids"]
+        cp = old.get("cover_path") or ""
+        if cp:
+            if old.get("path") and cp.startswith(old["path"]):
+                cand = new["path"] + cp[len(old["path"]):]
+                fields["cover_path"] = cand if os.path.isfile(cand) else ""
+            else:
+                fields["cover_path"] = cp
+        self._set(new_id, **fields)
+        for g in self.list_games():
+            try:
+                ids = set(json.loads(g.get("linked_ids") or "[]"))
+            except ValueError:
+                continue
+            if old_id in ids:
+                ids.discard(old_id)
+                ids.add(new_id)
+                self._set(g["id"], linked_ids=json.dumps(sorted(ids)))
+        self.delete_game(old_id)
+
     def record_play(self, game_id: int):
         """启动即记：次数 +1、最后运行时间戳（TCY 2026-12-01 运行统计）。"""
         with self.conn._lock:

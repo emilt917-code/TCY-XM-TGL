@@ -15,6 +15,7 @@ from tgl.core import dlsite as dlsite_mod
 from tgl.core.paths import data_file
 from tgl.core import launcher as launcher_mod
 from tgl.core import pathguard
+from tgl.core import recovery as recovery_mod
 from tgl.core import parser as parser_mod
 from tgl.core.scan_runner import ScanRunner
 from tgl.core.scanner import scan_scope_warning
@@ -668,9 +669,37 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                saved=request.args.get("saved"),
                                missing_n=db.count_missing(),
                                version=tgl.VERSION, author=tgl.AUTHOR,
-                               scanning=_scan_runner.running)
+                               scanning=_scan_runner.running,
+                               recovery_queue=recovery_mod.load_queue())
 
     # ------------------------------------------------ 动作
+    @app.route("/api/recover_confirm", methods=["POST"])
+    def api_recover_confirm():
+        """改名找回人工确认（TCY 2026-12-05）：选定候选 missing 记录合并进新目录记录。"""
+        try:
+            new_id = int(request.form.get("new_id") or 0)
+            old_id = int(request.form.get("old_id") or 0)
+        except ValueError:
+            return jsonify({"ok": False, "message": "id 无效"}), 400
+        if not db.get_game(new_id) or not db.get_game(old_id):
+            return jsonify({"ok": False, "message": "记录不存在（可能已处理）"}), 404
+        db.merge_recovery(old_id, new_id)
+        recovery_mod.queue_remove(new_id)
+        oplog.log("RECOVER", f"人工确认找回 #{old_id}→#{new_id}")
+        return jsonify({"ok": True,
+                        "message": f"已合并：#{old_id} → #{new_id}（人工数据已迁移，旧记录已删除）"})
+
+    @app.route("/api/recover_dismiss", methods=["POST"])
+    def api_recover_dismiss():
+        """忽略待确认项（不合并，新目录保持独立记录）。"""
+        try:
+            new_id = int(request.form.get("new_id") or 0)
+        except ValueError:
+            return jsonify({"ok": False, "message": "id 无效"}), 400
+        recovery_mod.queue_remove(new_id)
+        oplog.log("RECOVER", f"忽略待确认找回 #{new_id}")
+        return jsonify({"ok": True, "message": "已忽略，该目录保持独立记录"})
+
     @app.route("/scan/start", methods=["POST"])
     def scan_start():
         force = request.form.get("force") == "1"

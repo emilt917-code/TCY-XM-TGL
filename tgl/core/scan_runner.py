@@ -83,6 +83,7 @@ class ScanRunner:
             # 多根逐个扫描（TCY 2026-11-30：正版库等独立目录）；A1 逐根推广——
             # 某根不可读（盘没挂）只跳过该根并提示，不误伤其他根的游戏。
             nested_skip = [0]
+            new_entries = []   # 本轮新建记录的目录（改名找回候选，TCY 2026-12-05）
             for root in roots:
                 try:
                     os.listdir(root)
@@ -106,7 +107,13 @@ class ScanRunner:
                     if entry.unchanged:
                         skipped += 1
                     else:
+                        is_new = self.db.get_game_by_path(entry.path) is None
                         self.db.upsert_from_scan(entry)
+                        if is_new:
+                            # ScanEntry 是 dataclass：转 dict 供 recovery.decide（.get 访问）
+                            new_entries.append({"path": entry.path,
+                                                "folder_name": entry.folder_name,
+                                                "codes": entry.codes})
                         done += 1
             if self.cancel:
                 self.events.put({"type": "cancelled", "done": done})
@@ -118,9 +125,38 @@ class ScanRunner:
                 if any(self._under(path, r) for r in scanned_roots):
                     self.db.mark_missing_by_path(path)
                     missing += 1
-            self.events.put({"type": "done", "done": done, "skipped": skipped})
+            # 改名找回（TCY 2026-12-05 拍板，spike VALIDATED 误匹配全程 0）：
+            # 新目录 vs missing 记录三轮匹配，一对一 auto 合并迁移（旧记录人工数据保留），
+            # 冲突进待确认队列（设置页人工选）；decide 只调一次（标题键缓存）。
+            recovered = queued = 0
+            if new_entries:
+                from . import recovery
+                missing_recs = self.db.list_missing()
+                if missing_recs:
+                    by_id = {m["id"]: m for m in missing_recs}
+                    verdicts = recovery.decide(missing_recs, new_entries)
+                    for entry in new_entries:
+                        v, payload = verdicts.get(entry["path"], ("none", None))
+                        if v not in ("auto", "queue"):
+                            continue
+                        new_g = self.db.get_game_by_path(entry["path"])
+                        if not new_g:
+                            continue
+                        if v == "auto":
+                            old_folder = by_id[payload]["folder_name"] if payload in by_id else ""
+                            self.db.merge_recovery(payload, new_g["id"])
+                            recovered += 1
+                            _oplog("RECOVER", f"自动找回 #{payload}→#{new_g['id']}："
+                                   f"{old_folder} ⇒ {entry['folder_name']}")
+                        else:
+                            recovery.queue_add(new_g, [by_id[i] for i in payload if i in by_id])
+                            queued += 1
+                            _oplog("RECOVER", f"待确认找回（{len(payload)} 候选）：{entry['folder_name']}")
+            self.events.put({"type": "done", "done": done, "skipped": skipped,
+                             "recovered": recovered, "queued": queued})
             _oplog("SCAN", f"✅ 扫描完成（{len(scanned_roots)}/{len(roots)} 根）：深度处理 {done}，"
                    f"跳过未变化 {skipped}，标缺失 {missing}"
+                   + (f"，自动找回 {recovered}，待确认 {queued}" if (recovered or queued) else "")
                    + (f"，系统目录拦截 {skipped_system[0]}" if skipped_system[0] else "")
                    + (f"，嵌套根跳过 {nested_skip[0]}" if nested_skip[0] else "")
                    + (f"；不可读跳过 {len(roots) - len(scanned_roots)} 根" if len(scanned_roots) < len(roots) else "")
