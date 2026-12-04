@@ -28,7 +28,7 @@
       {% if play_stats.top_played %}
       <div class="barlist">
         {% for g in play_stats.top_played %}
-        <div class="barrow"><span class="barlabel" title="{{ g.title_manual or g.title or g.folder_name }}">#{{ loop.index }} {{ (g.title_manual or g.title or g.folder_name) | truncate(22) }}</span>
+        <div class="barrow"><a class="barlabel stat-link" href="{{ url_for('game_page', game_id=g.id) }}" title="打开详情：{{ g.title_manual or g.title or g.folder_name }}">#{{ loop.index }} {{ (g.title_manual or g.title or g.folder_name) | truncate(22) }}</a>
           <div class="bartrack"><div class="barfill alt" style="width: {{ ((g.play_seconds or 0) / play_stats.max_play_sec * 100) | round(1) }}%"></div></div>
           <span class="barnum">{{ (g.play_seconds or 0) | durationfmt }} · {{ g.play_count }}次</span></div>
         {% endfor %}
@@ -43,7 +43,7 @@
       {% if play_stats.recent_played %}
       <div class="barlist">
         {% for g in play_stats.recent_played %}
-        <div class="barrow"><span class="barlabel" title="{{ g.title_manual or g.title or g.folder_name }}">{{ (g.title_manual or g.title or g.folder_name) | truncate(26) }}</span>
+        <div class="barrow"><a class="barlabel stat-link" href="{{ url_for('game_page', game_id=g.id) }}" title="打开详情：{{ g.title_manual or g.title or g.folder_name }}">{{ (g.title_manual or g.title or g.folder_name) | truncate(26) }}</a>
           <span class="barnum" style="margin-left:auto;">{{ (g.last_played or 0) | timestampdate }} · {{ (g.play_seconds or 0) | durationfmt }}</span></div>
         {% endfor %}
       </div>
@@ -52,7 +52,7 @@
   </details>
 
   <details class="statsec">
-    <summary><span class="ic" data-icon="ph:bookmark"></span> 游玩状态分布 <span class="sum-badge">{{ play_stats.ps_dist.values() | sum }} 款已标记</span></summary>
+    <summary><span class="ic" data-icon="ph:bookmark"></span> 游玩状态分布 <span class="sum-badge">{{ play_stats.ps_dist.values() | sum }} 款已标记 · {{ stats.total - play_stats.ps_dist.values() | sum }} 款未标记</span></summary>
     <div class="statsec-body">
       <div class="barlist">
         {% for key, label, color in [('playing','在玩','#2e7d32'),('cleared','通关','#1565c0'),('on_hold','搁置','#ef6c00'),('dropped','弃坑','#616161')] %}
