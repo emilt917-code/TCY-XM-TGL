@@ -1363,25 +1363,76 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         bad = 0
         with open(path, encoding="utf-8-sig") as f:
             for row in _csv.DictReader(f):
-                code = (row.get("番号") or "").strip()
+                code_cell = (row.get("番号") or "").strip()
                 rating_raw = row.get("个人评分") if "个人评分" in row else row.get("评分")
                 try:
                     rating = int(rating_raw or 0)
                 except ValueError:
                     bad += 1
                     continue
-                if code and 0 < rating <= 5:
-                    rating_by_code[code] = rating
-        updated = 0
+                # TCY 2026-12-04 根因修复：导出把多番号游戏的 dlsite 码 ",".join() 成单串
+                # （如 "RJ123,RJ456"），导入读整串导致多番号游戏永不命中。
+                # 按逗号拆回列表，逐个注册评分。
+                codes_in_row = [c.strip() for c in code_cell.split(",") if c.strip()]
+                if codes_in_row and 0 < rating <= 5:
+                    for c in codes_in_row:
+                        rating_by_code[c] = rating
+        # 干跑匹配：统计会更新哪些游戏 + 预览变更（TCY 2026-12-04 导入确认+可回滚）
+        preview = request.form.get("preview") == "1"
+        changes = []   # (game_id, 标题, 旧评分, 新评分)
         for g in db.list_games():
             for code in (g.get("codes") or {}).get("dlsite", []):
                 if code in rating_by_code:
-                    db.set_rating(g["id"], rating_by_code[code])
-                    updated += 1
+                    new_r = rating_by_code[code]
+                    old_r = g["rating"]
+                    if new_r != old_r:
+                        changes.append((g["id"],
+                                        g.get("title_manual") or g.get("title") or g["folder_name"],
+                                        old_r, new_r))
                     break
-        oplog.log("RATING-IMPORT", f"导入更新 {updated} 条（文件 {len(rating_by_code)} 条有效）")
+        if preview:
+            # 预览模式：只返回变更清单不落库
+            return jsonify({"ok": True, "preview": True,
+                            "changes": [{"title": t, "old": o, "new": n}
+                                        for _id, t, o, n in changes],
+                            "count": len(changes),
+                            "valid": len(rating_by_code),
+                            "message": f"预览：将更新 {len(changes)} 条评分（文件有效 {len(rating_by_code)} 条）"})
+        # 执行模式：先备份当前评分（可回滚），再落库
+        import json as _json
+        backup = {str(g["id"]): g["rating"] for g in db.list_games()}
+        backup_path = data_file("TGL评分导入备份.json")
+        with open(backup_path, "w", encoding="utf-8") as bf:
+            _json.dump(backup, bf)
+        updated = 0
+        for gid, _t, _o, new_r in changes:
+            db.set_rating(gid, new_r)
+            updated += 1
+        oplog.log("RATING-IMPORT", f"导入更新 {updated} 条（文件 {len(rating_by_code)} 条有效，备份→{backup_path}）")
         return jsonify({"ok": True,
-                        "message": f"导入完成：更新 {updated} 条评分（文件有效 {len(rating_by_code)} 条）"})
+                        "message": f"导入完成：更新 {updated} 条评分（文件有效 {len(rating_by_code)} 条；已备份可回滚）"})
+
+    @app.route("/api/import_ratings_rollback", methods=["POST"])
+    def api_import_ratings_rollback():
+        """评分导入回滚：从 TGL评分导入备份.json 恢复导入前的评分。"""
+        import json as _json
+        backup_path = data_file("TGL评分导入备份.json")
+        if not os.path.isfile(backup_path):
+            return jsonify({"ok": False, "message": "没有导入备份，无法回滚"}), 400
+        with open(backup_path, encoding="utf-8") as bf:
+            backup = _json.load(bf)
+        restored = 0
+        for gid_s, rating in backup.items():
+            try:
+                gid = int(gid_s)
+                g = db.get_game(gid)
+                if g and g["rating"] != rating:
+                    db.set_rating(gid, rating)
+                    restored += 1
+            except (ValueError, TypeError):
+                continue
+        oplog.log("RATING-ROLLBACK", f"回滚恢复 {restored} 条评分")
+        return jsonify({"ok": True, "message": f"已回滚：恢复 {restored} 条评分到导入前"})
 
     _FULL_EXPORT = "TGL全量导出.zip"
     _FULL_EXPORT_JSON = "TGL全量导出.json"

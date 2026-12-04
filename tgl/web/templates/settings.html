@@ -142,8 +142,43 @@ document.getElementById('btn-export')?.addEventListener('click', async () => {
   pollOps();
 });
 document.getElementById('btn-import')?.addEventListener('click', async () => {
-  const j = await (await fetch('/api/import_ratings', {method: 'POST'})).json();
-  setAction((j.ok ? '✓ ' : '✗ ') + (j.message || ''));
+  // TCY 2026-12-04：导入两步流程（预览→确认），防误覆盖
+  const btn = document.getElementById('btn-import');
+  tglBusy(btn, async () => {
+    setAction('⏳ 正在读取导出文件并匹配…');
+    const pj = await (await fetch('/api/import_ratings', {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: 'preview=1'})).json();
+    if (!pj.ok) { setAction('✗ ' + (pj.message || '读取失败')); return; }
+    if (pj.count === 0) {
+      setAction('✓ 没有需要变更的评分（文件有效 ' + pj.valid + ' 条，全部与当前一致）');
+      return;
+    }
+    // 预览变更清单（前 10 条示例）
+    const lines = pj.changes.slice(0, 10).map(c => '  ' + c.title + '：' + c.old + '星 → ' + c.new + '星');
+    const more = pj.count > 10 ? '\n  … 还有 ' + (pj.count - 10) + ' 条' : '';
+    if (!confirm('预览：将更新 ' + pj.count + ' 条评分（文件有效 ' + pj.valid + ' 条）：\n\n' +
+                 lines.join('\n') + more + '\n\n确认导入？（会自动备份，可回滚）')) {
+      setAction('已取消导入');
+      return;
+    }
+    const j = await (await fetch('/api/import_ratings', {method: 'POST'})).json();
+    setAction((j.ok ? '✓ ' : '✗ ') + (j.message || ''));
+    if (j.ok) {
+      // 回滚入口（追加按钮）
+      const rb = document.createElement('button');
+      rb.className = 'b-gray btn-sm'; rb.textContent = '↩ 回滚刚才的导入';
+      rb.style.marginLeft = '10px';
+      rb.onclick = async () => {
+        const rj = await (await fetch('/api/import_ratings_rollback', {method: 'POST'})).json();
+        setAction((rj.ok ? '✓ ' : '✗ ') + (rj.message || ''));
+        rb.remove();
+      };
+      const am = document.getElementById('action-msg');
+      am?.parentElement?.querySelector('button[data-rb]')?.remove();
+      rb.setAttribute('data-rb', '1');
+      am?.parentElement?.appendChild(rb);
+    }
+  });
 });
 document.getElementById('btn-full-export')?.addEventListener('click', async () => {
   const cred = document.getElementById('include-cred')?.checked ? 'include_credentials=1' : '';
