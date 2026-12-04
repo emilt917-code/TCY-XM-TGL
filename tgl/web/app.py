@@ -52,11 +52,16 @@ _PLAY_STATUS_META = {
     "playing": "在玩", "cleared": "已通关", "dropped": "弃坑", "on_hold": "搁置",
 }
 
+def _date_of(g):
+    """有效下载日期：手写优先，其次扫描值（与详情页/筛选一致）。"""
+    return (g.get("date_manual") or g.get("date") or "").strip()
+
+
 _SORT_FIELDS = {
-    # date 排序回退 created_at（手动创建记录无日期——否则沉底 20+ 页找不到，TCY 实测）
+    # date 排序：有日期按日期、无日期一律沉底（不再回退 created_at，TCY 2026-12-04 项3）
+    # key 返回 (有日期1/无日期0, 日期字符串)，排序处对 date 特判把无日期稳定沉底（双向都沉底）
     "date": ("日期", "calendar-blank",
-             lambda g: g.get("date") or time.strftime(
-                 "%Y-%m-%d", time.localtime(g.get("created_at") or 0)), "desc"),
+             lambda g: (1 if _date_of(g) else 0, _date_of(g)), "desc"),
     "last_played": ("最近运行", "joystick", lambda g: g.get("last_played") or 0, "desc"),
     "play_count": ("运行次数", "arrows-clockwise", lambda g: g.get("play_count") or 0, "desc"),
     "rating": ("个人评分", "star-fill", lambda g: g.get("rating") or 0, "desc"),
@@ -391,6 +396,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         _lbl, _ic, key_fn, _defdir = _SORT_FIELDS[sort_field]
         try:
             games = sorted(games, key=key_fn, reverse=(sort_dir == "desc"))
+            # date 特判：无日期项无论升/降序都稳定沉底（TCY 2026-12-04 项3）
+            if sort_field == "date":
+                games = [g for g in games if _date_of(g)] + [g for g in games if not _date_of(g)]
         except TypeError:
             games = sorted(games, key=lambda g: 0)
 

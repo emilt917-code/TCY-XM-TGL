@@ -1186,27 +1186,55 @@ def test_full_export_zip_covers_and_import(tmp_path, monkeypatch):
 
 
 def test_manual_record_visible_after_create(tmp_path):
-    """手动创建后可发现性：搜索命中 + 日期排序回退 created_at 不沉底（TCY 实测反馈）。"""
+    """手动创建后可发现性：搜索命中（TCY 实测反馈）。
+    注：日期排序行为 2026-12-04 项3 改为「无日期一律沉底」（不再回退 created_at 排前），
+    可发现性由「搜索命中」保证，排序位置见 test_date_sort_undated_sink。"""
     import re as _re
-    from tgl.web.app import create_app, _SORT_FIELDS
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    c = app.test_client()
+    r = c.post("/api/create_manual", data={"name": "11"})
+    gid = r.get_json()["id"]
+    # 搜索命中（可发现性核心保证）
+    html = c.get("/?q=11").data.decode()
+    assert str(gid) in set(_re.findall(r"/game/(\d+)", html)), "搜索 q=11 应命中"
+    # 空结果提示存在
+    html = c.get("/?q=不存在关键词zzz").data.decode()
+    assert "empty-hint" in html and "清除筛选" in html
+
+
+def test_date_sort_undated_sink(tmp_path):
+    """日期排序「无日期一律沉底」（TCY 2026-12-04 项3）：desc/asc 双向无日期都在最后。"""
+    from tgl.web.app import create_app, _SORT_FIELDS, _date_of
+    from tgl.core.scanner import scan
     app = create_app(db_path=str(tmp_path / "db.sqlite"),
                      settings_path=str(tmp_path / "st.json"))
     db = app.config["DB"]
     c = app.test_client()
-    r = c.post("/api/create_manual", data={"name": "11"})
-    gid = r.get_json()["id"]
-    # 搜索命中
-    html = c.get("/?q=11").data.decode()
-    assert str(gid) in set(_re.findall(r"/game/(\d+)", html)), "搜索 q=11 应命中"
-    # 日期排序：手动记录（无 date）回退 created_at，新记录排最前
-    games = db.list_games(order="id")
+    # 造两条扫描记录（显式 set_date_manual 控制日期）+ 一条无日期（手动创建）
+    g = tmp_path / "g"
+    (g / "[RJ00000001]新作").mkdir(parents=True)
+    (g / "[RJ00000001]新作" / "a.exe").write_bytes(b"MZ")
+    (g / "[RJ00000002]旧作").mkdir(parents=True)
+    (g / "[RJ00000002]旧作" / "b.exe").write_bytes(b"MZ")
+    ids = [db.upsert_from_scan(rec) for rec in scan(str(g))]
+    db.set_date_manual(ids[0], "2024-05-01")
+    db.set_date_manual(ids[1], "2018-01-01")
+    r = c.post("/api/create_manual", data={"name": "无日期记录"})
+    manual_id = r.get_json()["id"]
+
     key = _SORT_FIELDS["date"][2]
-    key = _SORT_FIELDS["date"][2]
-    sorted_games = sorted(games, key=key, reverse=True)
-    assert sorted_games[0]["id"] == gid, "新手动记录应排最前（created_at 回退）"
-    # 空结果提示存在
-    html = c.get("/?q=不存在关键词zzz").data.decode()
-    assert "empty-hint" in html and "清除筛选" in html
+    for direction in ("desc", "asc"):
+        games = sorted(db.list_games(order="id"), key=key, reverse=(direction == "desc"))
+        # 模拟路由里的沉底特判
+        games = [x for x in games if _date_of(x)] + [x for x in games if not _date_of(x)]
+        assert games[-1]["id"] == manual_id, f"{direction}: 无日期记录应沉底"
+        assert all(_date_of(x) for x in games[:-1]), f"{direction}: 前面都应有日期"
+    # desc 时最新日期在前
+    games = sorted(db.list_games(order="id"), key=key, reverse=True)
+    games = [x for x in games if _date_of(x)] + [x for x in games if not _date_of(x)]
+    assert _date_of(games[0]) == "2024-05-01", "desc 最新日期在前"
 
 
 def test_detail_page_js_survives_regular_game(tmp_path):
