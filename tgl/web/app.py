@@ -57,6 +57,27 @@ def _date_of(g):
     return (g.get("date_manual") or g.get("date") or "").strip()
 
 
+def _cover_source(g):
+    """封面来源标注（TCY 2026-12-04 项4）：目录自动识别 / 手动上传 / 抓取获取。
+    判断依据 cover_path 位置与命名约定：
+    - 工具 covers/ 内含 _up{ts} → 手动上传
+    - 工具 covers/ 内其他（{code}.jpg）→ 抓取获取
+    - 非 covers/（游戏目录/自定义图片目录）→ 目录自动识别
+    """
+    cp = (g.get("cover_path") or "").strip()
+    if not cp:
+        return ""
+    try:
+        cover_dir = os.path.realpath(data_file("covers"))
+        real = os.path.realpath(cp)
+        if os.path.dirname(real) == cover_dir:
+            base = os.path.basename(real)
+            return "手动上传" if "_up" in base else "抓取获取"
+    except (OSError, ValueError):
+        pass
+    return "目录自动识别"
+
+
 _SORT_FIELDS = {
     # date 排序：有日期按日期、无日期一律沉底（不再回退 created_at，TCY 2026-12-04 项3）
     # key 返回 (有日期1/无日期0, 日期字符串)，排序处对 date 特判把无日期稳定沉底（双向都沉底）
@@ -503,6 +524,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                               circle=circle, circle_src=circle_src,
                               siblings=siblings, running_now=running_now, virtual=virtual,
                               dl_rating=dl_rating, dl_rating_count=dl_rating_count, g=g, images=imgs,
+                              cover_source=_cover_source(g),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/settings", methods=["GET", "POST"])

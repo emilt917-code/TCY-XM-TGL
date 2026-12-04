@@ -537,6 +537,8 @@ a.tag-link { color: #4fc3f7; }
 .jump-input::-webkit-inner-spin-button, .jump-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 .jump-input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 
+.cover-source { font-size: 11px; color: var(--muted); text-align: center; margin-top: 4px; }
+
 /* ── 图片灯箱（TCY 2026-12-04 项2）── */
 #tgl-lightbox {
   position: fixed; inset: 0; z-index: 9999;

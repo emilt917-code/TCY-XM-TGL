@@ -13,6 +13,7 @@
       <img class="cover-big" src="{{ url_for('cover', game_id=g.id) }}" alt="" style="cursor:zoom-in" title="点击放大预览" onclick="tglLightbox(this.src)">
     </div>
     <input type="file" id="cover-file" accept=".jpg,.jpeg,.png,.webp,.bmp,.gif" hidden>
+    {% if cover_source %}<div class="cover-source" title="封面图片来源">来源：{{ cover_source }}</div>{% endif %}
     <div class="cover-actions">
       <button class="b-blue" id="btn-upload-cover" title="上传图片设为封面，统一存工具 covers/ 目录（不写入游戏目录），入库存自动压缩（长边≤1600/JPEG82）；重复上传生成新文件不覆盖旧图"><span class="ic" data-icon="ph:upload-simple"></span> 上传封面</button>
       <button class="b-blue" id="auto-cover" title="从游戏目录/自定义图片目录中自动挑选一张作为封面（文件名含 cover 优先，否则取最大体积图）"><span class="ic" data-icon="ph:crosshair"></span> 自动选取</button>
