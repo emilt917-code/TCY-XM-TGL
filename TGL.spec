@@ -5,7 +5,7 @@ a = Analysis(
     ['run.py'],
     pathex=[],
     binaries=[],
-    datas=[('tgl/web/templates', 'tgl/web/templates'), ('tgl/web/static', 'tgl/web/static')],
+    datas=[('tgl/web/templates', 'tgl/web/templates'), ('tgl/web/static', 'tgl/web/static'), ('CHANGELOG.md', '.')],
     hiddenimports=['psutil'],
     hookspath=[],
     hooksconfig={},
@@ -35,10 +35,4 @@ exe = EXE(
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,
-)
-app = BUNDLE(
-    exe,
-    name='TGL.app',
-    icon=None,
-    bundle_identifier=None,
 )
