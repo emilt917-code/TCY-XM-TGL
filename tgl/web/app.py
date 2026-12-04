@@ -1426,7 +1426,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not os.path.isfile(path):
             return jsonify({"ok": False,
                             "message": "工具目录没有 TGL评分导出.csv，请先导出"}), 400
-        rating_by_code = {}
+        rows_in = []   # (codes:[...], path:str, rating:int) 每行一条评分
         bad = 0
         with open(path, encoding="utf-8-sig") as f:
             for row in _csv.DictReader(f):
@@ -1441,30 +1441,56 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 # （如 "RJ123,RJ456"），导入读整串导致多番号游戏永不命中。
                 # 按逗号拆回列表，逐个注册评分。
                 codes_in_row = [c.strip() for c in code_cell.split(",") if c.strip()]
-                if codes_in_row and 0 < rating <= 5:
-                    for c in codes_in_row:
-                        rating_by_code[c] = rating
+                row_path = (row.get("路径") or "").strip()
+                if 0 < rating <= 5 and (codes_in_row or row_path):
+                    rows_in.append((codes_in_row, row_path, rating))
         # 干跑匹配：统计会更新哪些游戏 + 预览变更（TCY 2026-12-04 导入确认+可回滚）
         preview = request.form.get("preview") == "1"
         changes = []   # (game_id, 标题, 旧评分, 新评分)
-        for g in db.list_games():
+        # TCY 2026-12-04 问题6 根因：旧逻辑「每个游戏独立查码命中即更新」，
+        # 同作不同版本共享番号时评分被广播到未评分版本（原地导出再导入评分+N，实测 20 组共享码）。
+        # 改为「按行消费」：每行评分只回填一款游戏——路径精确优先（原地零副作用），
+        # 路径不中再番号兜底（迁移场景），兜底优先导出源（同评分持有者）避免扩散。
+        games = db.list_games()
+        by_path = {g["path"]: g for g in games if g.get("path")}
+        code_holders = {}
+        for g in games:
             for code in (g.get("codes") or {}).get("dlsite", []):
-                if code in rating_by_code:
-                    new_r = rating_by_code[code]
-                    old_r = g["rating"]
-                    if new_r != old_r:
-                        changes.append((g["id"],
-                                        g.get("title_manual") or g.get("title") or g["folder_name"],
-                                        old_r, new_r))
-                    break
+                code_holders.setdefault(code, []).append(g)
+        n_path = n_code = 0
+        for codes_in_row, row_path, rating in rows_in:
+            g = by_path.get(row_path) if row_path else None
+            via = "path" if g else ""
+            if not g:
+                cands, seen = [], set()
+                for c in codes_in_row:
+                    for h in code_holders.get(c, []):
+                        if h["id"] not in seen:
+                            seen.add(h["id"])
+                            cands.append(h)
+                if cands:
+                    g = (next((h for h in cands if h["rating"] == rating), None)
+                         or next((h for h in cands if h["rating"] > 0), None)
+                         or cands[0])
+                    via = "code"
+            if not g:
+                continue
+            if via == "path":
+                n_path += 1
+            else:
+                n_code += 1
+            if g["rating"] != rating:
+                changes.append((g["id"],
+                                g.get("title_manual") or g.get("title") or g["folder_name"],
+                                g["rating"], rating))
         if preview:
             # 预览模式：只返回变更清单不落库
             return jsonify({"ok": True, "preview": True,
                             "changes": [{"title": t, "old": o, "new": n}
                                         for _id, t, o, n in changes],
                             "count": len(changes),
-                            "valid": len(rating_by_code),
-                            "message": f"预览：将更新 {len(changes)} 条评分（文件有效 {len(rating_by_code)} 条）"})
+                            "valid": len(rows_in),
+                            "message": f"预览：将更新 {len(changes)} 条评分（文件有效 {len(rows_in)} 条；路径匹配 {n_path}/番号兜底 {n_code}）"})
         # 执行模式：先备份当前评分（可回滚），再落库
         import json as _json
         backup = {str(g["id"]): g["rating"] for g in db.list_games()}
@@ -1475,9 +1501,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         for gid, _t, _o, new_r in changes:
             db.set_rating(gid, new_r)
             updated += 1
-        oplog.log("RATING-IMPORT", f"导入更新 {updated} 条（文件 {len(rating_by_code)} 条有效，备份→{backup_path}）")
+        oplog.log("RATING-IMPORT", f"导入更新 {updated} 条（文件 {len(rows_in)} 条有效，路径 {n_path}/番号 {n_code}，备份→{backup_path}）")
         return jsonify({"ok": True,
-                        "message": f"导入完成：更新 {updated} 条评分（文件有效 {len(rating_by_code)} 条；已备份可回滚）"})
+                        "message": f"导入完成：更新 {updated} 条评分（文件有效 {len(rows_in)} 条；路径匹配 {n_path}/番号兜底 {n_code}；已备份可回滚）"})
 
     @app.route("/api/import_ratings_rollback", methods=["POST"])
     def api_import_ratings_rollback():

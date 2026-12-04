@@ -1506,3 +1506,55 @@ def test_fb8_image_dir_manual(tmp_path):
     r = c.post(f"/api/image_dir/{gid}", data={"image_dir": ""})
     assert r.get_json()["ok"] is True
     assert db.get_game(gid)["image_dir_manual"] == ""
+
+
+def _mk_shared_code_pair(db, games):
+    """问题6 公共布景：同作两版本共享 RJ01228382，返回 (体験版gid, 正式版gid)。"""
+    for name in ("[2024-4-26][RJ01228382]某游戏 体験版",
+                 "[2026-2-25][RJ01228382]某游戏 正式版"):
+        d = games / name
+        d.mkdir(parents=True)
+        (d / "Game.exe").write_bytes(b"MZ")
+    entries = scan(str(games))
+    gid_a = db.upsert_from_scan(next(e for e in entries if "体験版" in e.folder_name))
+    gid_b = db.upsert_from_scan(next(e for e in entries if "正式版" in e.folder_name))
+    return gid_a, gid_b
+
+
+def test_rating_csv_import_no_spill(tmp_path, monkeypatch):
+    """问题6（TCY 2026-12-04）：同作共享番号，CSV评分导入按行消费——原地导出再导入零扩散。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path))
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid_a, gid_b = _mk_shared_code_pair(db, tmp_path / "games")
+    db.set_rating(gid_b, 5)   # 只有正式版有评分
+    c = app.test_client()
+    assert c.post("/api/export_ratings").get_json()["ok"] is True
+    j = c.post("/api/import_ratings").get_json()
+    assert j["ok"] is True
+    assert db.get_game(gid_a)["rating"] == 0   # 体験版不被连带
+    assert db.get_game(gid_b)["rating"] == 5
+    assert "路径匹配 1" in j["message"]
+
+
+def test_rating_csv_import_code_fallback_single_target(tmp_path, monkeypatch):
+    """问题6：迁移（路径全变）番号兜底每行只回填一款（导出源优先），不扩散。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path))
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    db = app.config["DB"]
+    gid_a, gid_b = _mk_shared_code_pair(db, tmp_path / "games")
+    db.set_rating(gid_b, 5)
+    c = app.test_client()
+    assert c.post("/api/export_ratings").get_json()["ok"] is True
+    # 模拟迁移：路径全变 + 新库评分清零
+    db._set(gid_a, path="Z:/moved/A", rating=0)
+    db._set(gid_b, path="Z:/moved/B", rating=0)
+    j = c.post("/api/import_ratings").get_json()
+    assert j["ok"] is True
+    assert "番号兜底 1" in j["message"]
+    assert db.get_game(gid_b)["rating"] == 5   # 导出源被回填
+    assert db.get_game(gid_a)["rating"] == 0   # 同作另一版本不扩散
