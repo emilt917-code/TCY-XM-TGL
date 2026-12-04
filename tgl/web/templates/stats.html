@@ -43,7 +43,7 @@
       {% if play_stats.recent_played %}
       <div class="barlist">
         {% for g in play_stats.recent_played %}
-        <div class="barrow"><a class="barlabel stat-link" href="{{ url_for('game_page', game_id=g.id) }}" title="打开详情：{{ g.title_manual or g.title or g.folder_name }}">{{ (g.title_manual or g.title or g.folder_name) | truncate(26) }}</a>
+        <div class="barrow recent-row"><a class="barlabel stat-link" href="{{ url_for('game_page', game_id=g.id) }}" title="打开详情：{{ g.title_manual or g.title or g.folder_name }}">{{ (g.title_manual or g.title or g.folder_name) | truncate(26) }}</a>
           <span class="barnum" style="margin-left:auto;">{{ (g.last_played or 0) | timestampdate }} · {{ (g.play_seconds or 0) | durationfmt }}</span></div>
         {% endfor %}
       </div>

@@ -662,3 +662,10 @@ button.b-danger { border-left-color: #b71c1c; }
 /* 问题7（TCY 2026-12-04）：统计页上榜游戏名详情链接 */
 .stat-link { color: inherit; text-decoration: none; border-bottom: 1px dashed rgba(255,255,255,.35); }
 .stat-link:hover { color: var(--accent); border-bottom-style: solid; }
+
+/* 最近游玩排版（TCY 2026-12-05：名字左对齐占主宽，日期跟随不再挤右竖排） */
+.recent-row .barlabel { width: auto; flex: 1; min-width: 0; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent-row .barnum { width: auto; flex-shrink: 0; margin-left: 0 !important; text-align: right; }
+/* 游玩状态色块文字居中+字间距（TCY 2026-12-05） */
+.ps-block-label { font-size: 14px; letter-spacing: 3px; }
+.ps-block-n { letter-spacing: 1px; }
