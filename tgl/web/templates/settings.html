@@ -147,10 +147,18 @@ document.getElementById('btn-import')?.addEventListener('click', async () => {
 });
 document.getElementById('btn-full-export')?.addEventListener('click', async () => {
   const cred = document.getElementById('include-cred')?.checked ? 'include_credentials=1' : '';
-  const j = await (await fetch('/api/export_full', {method: 'POST',
-    headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: cred})).json();
-  setAction((j.ok ? '✓ ' : '✗ ') + (j.message || '') +
-         (cred ? '（已含凭据，导出文件请勿外传）' : '（不含凭据）'));
+  const btn = document.getElementById('btn-full-export');
+  tglBusy(btn, async () => {   // 防连点 + 打包中提示（TCY 2026-12-04 项2 附加）
+    setAction('⏳ 正在打包全量数据 + 封面，请稍候…');
+    try {
+      const j = await (await fetch('/api/export_full', {method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: cred})).json();
+      setAction((j.ok ? '✓ ' : '✗ ') + (j.message || '') +
+             (cred ? '（已含凭据，导出文件请勿外传）' : '（不含凭据）'));
+    } catch (e) {
+      setAction('✗ 导出请求失败：' + e.message);
+    }
+  });
 });
 document.getElementById('btn-cleanup-missing')?.addEventListener('click', async () => {
   if (!confirm('将批量删除全部「目录已删除」的库内记录（磁盘文件不动），继续？')) return;

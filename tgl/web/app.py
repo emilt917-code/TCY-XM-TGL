@@ -1411,8 +1411,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             rec["dlsite_meta"] = (json.loads(g.get("dlsite_meta") or "{}")
                                   if g.get("dlsite_meta") else {})
             cp = g.get("cover_path") or ""
+            # TCY 2026-12-04 项2 拍板 A：导出只打包「工具 covers/ 目录内」的封面资产，
+            # 游戏目录内的图（目录自动识别的 CG/纹理/动图）不打包——它们是用户原始文件，
+            # 迁移后重新扫描自动识别即可，打进 zip 会膨胀到数百 MB（实测 539MB 根因）。
             if cp and os.path.isfile(cp):
-                cover_bundles.setdefault(os.path.basename(cp), cp)
+                if os.path.dirname(os.path.realpath(cp)) == os.path.realpath(data_file("covers")):
+                    cover_bundles.setdefault(os.path.basename(cp), cp)
             payload["games"].append(rec)
         # A 方案（TCY 2026-12-01）：zip 打包 = JSON + covers/ 封面，真全量可迁移
         import zipfile
