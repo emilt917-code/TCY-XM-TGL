@@ -101,6 +101,8 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN play_status TEXT DEFAULT ''")  # 游玩状态（playing/cleared/dropped/on_hold）
         if "image_dir_manual" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN image_dir_manual TEXT DEFAULT ''")  # 手写图片目录（重扫不覆盖，TCY 2026-12-03 FB8）
+        if "linked_ids" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN linked_ids TEXT DEFAULT '[]'")  # 手动关联同作 id 列表（FB5-B 双向绑定，TCY 2026-12-04）
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close

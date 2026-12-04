@@ -151,9 +151,14 @@
     </div>
 
     <div class="dsection">
-      {% if siblings %}
-      <details class="imgbasket versions-basket">
+      <details class="imgbasket versions-basket" {% if siblings %}open{% endif %}>
         <summary>📚 同作品其他版本（{{ siblings | length }} 个，按版本号排序）</summary>
+        <div class="link-sibling-bar" style="margin:8px 0;display:flex;gap:6px;align-items:center;">
+          <input type="number" id="link-target" placeholder="对方游戏ID" min="1" style="width:110px;padding:4px 8px;" title="输入要关联为同作的游戏ID（详情页URL /game/N 的 N）。双向绑定，用于码和标题都匹配不上的情况（FB5-B人工兑底）">
+          <button class="b-green btn-sm" id="btn-link-sibling" title="与输入ID的游戏双向绑定为同作"><span class="ic" data-icon="ph:link"></span> 关联同作</button>
+          <button class="b-gray btn-sm" id="btn-unlink-sibling" title="解除与输入ID游戏的关联"><span class="ic" data-icon="ph:link-break"></span> 解除</button>
+          <span id="link-msg" class="hint"></span>
+        </div>
         <div class="sibling-list">
           {% for x in siblings %}
           <a class="sibling-row {% if x.status == 'missing' %}sibling-missing{% endif %}" href="/game/{{ x.id }}">
@@ -167,7 +172,6 @@
           {% endfor %}
         </div>
       </details>
-      {% endif %}
       <h3><span class="ic" data-icon="ph:play-fill"></span> 启动</h3>
       {% if virtual %}
       <p class="hint">虚拟记录未绑定本地目录——绑定后解锁启动/目录/诊断功能</p>
@@ -484,6 +488,24 @@ document.getElementById('btn-set-code').onclick = () => tglBusy(
       tglToast('✗ ' + j.message, false);
     }
   });
+
+/* ── FB5-B 手动关联同作（双向绑定） ── */
+async function linkSibling(unlink) {
+  const target = document.getElementById('link-target').value.trim();
+  const msg = document.getElementById('link-msg');
+  if (!target) { msg.textContent = '请输入对方游戏ID'; return; }
+  const btn = document.getElementById(unlink ? 'btn-unlink-sibling' : 'btn-link-sibling');
+  tglBusy(btn, async () => {
+    const r = await fetch(`/api/link_sibling/${gid}`,
+      {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+       body: 'target=' + encodeURIComponent(target) + (unlink ? '&unlink=1' : '')});
+    const j = await r.json();
+    if (j.ok) { tglToast('✓ ' + j.message); setTimeout(() => location.reload(), 1200); }
+    else { msg.textContent = j.message; tglToast('✗ ' + j.message, false); }
+  });
+}
+document.getElementById('btn-link-sibling')?.addEventListener('click', () => linkSibling(false));
+document.getElementById('btn-unlink-sibling')?.addEventListener('click', () => linkSibling(true));
 
 /* ── 启动区 ── */
 if (document.getElementById('root-select')) {

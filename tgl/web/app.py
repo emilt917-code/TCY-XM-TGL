@@ -162,6 +162,7 @@ _FULL_GAME_FIELDS = [
     ("exe_override", "exe_override", None),
     ("root_override", "root_override", None),
     ("image_dir_manual", "image_dir_manual", None),  # TCY 2026-12-03 FB8 手写图片目录
+    ("linked_ids", "linked_ids", None),  # TCY 2026-12-04 FB5-B 手动关联同作 id 列表
     ("dlsite_meta", "dlsite_meta", "dlsite_meta"),
     ("version", "version_manual", None),
     ("date", "date_manual", None),
@@ -573,8 +574,16 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         from tgl.core.parser import normalize_title_for_cluster
         g_title_key = normalize_title_for_cluster(
             g.get("title_manual") or g.get("title") or g["folder_name"])
+        # FB5-B：手动关联的同作 id（双向绑定，最高优先级）
+        try:
+            manual_linked = set(json.loads(g.get("linked_ids") or "[]"))
+        except ValueError:
+            manual_linked = set()
         for x in db.list_games():
             if x["id"] == g["id"]:
+                continue
+            if x["id"] in manual_linked:
+                siblings.append(x)   # ③手动绑定（FB5-B 人工兑底）
                 continue
             matched = bool(g_codes & _all_codes(x))   # ①码集合交集（对称）
             if not matched and g_title_key:
@@ -1296,6 +1305,43 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         eff = date or g.get("date") or ""
         return jsonify({"ok": True,
                         "message": f"✓ 下载日期已设为 {eff}" + ("（手写）" if date else "（恢复目录名日期）")})
+
+    @app.route("/api/link_sibling/<int:game_id>", methods=["POST"])
+    def api_link_sibling(game_id: int):
+        """FB5-B（TCY 2026-12-04）：手动关联同作，双向绑定。
+        target 为对方游戏 id；unlink=1 时解除双向绑定。"""
+        import json as _json
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        try:
+            target_id = int(request.form.get("target") or 0)
+        except ValueError:
+            return jsonify({"ok": False, "message": "目标 id 无效"}), 400
+        t = db.get_game(target_id)
+        if not t:
+            return jsonify({"ok": False, "message": f"目标游戏 #{target_id} 不存在"}), 404
+        if target_id == game_id:
+            return jsonify({"ok": False, "message": "不能关联自己"}), 400
+        unlink = request.form.get("unlink") == "1"
+        def _ids(rec):
+            try:
+                return set(_json.loads(rec.get("linked_ids") or "[]"))
+            except ValueError:
+                return set()
+        ga, ta = _ids(g), _ids(t)
+        if unlink:
+            ga.discard(target_id)
+            ta.discard(game_id)
+            action = "解除关联"
+        else:
+            ga.add(target_id)
+            ta.add(game_id)
+            action = "关联同作"
+        db._set(game_id, linked_ids=_json.dumps(sorted(ga)))
+        db._set(target_id, linked_ids=_json.dumps(sorted(ta)))
+        oplog.log("LINK-SIBLING", f"#{game_id} ↔ #{target_id} {action}")
+        return jsonify({"ok": True, "message": f"已{action}：#{game_id} ↔ #{target_id}"})
 
     @app.route("/api/replace_code/<int:game_id>", methods=["POST"])
     def api_replace_code(game_id: int):
