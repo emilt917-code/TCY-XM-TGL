@@ -210,3 +210,26 @@ def parse_name(name: str) -> ParsedName:
     if not parsed.title:
         parsed.title = leftovers[0] if leftovers else stem.strip()
     return parsed
+
+
+def normalize_title_for_cluster(name: str) -> str:
+    """FB5-A（TCY 2026-12-04）：标题归一化聚类键。
+    剥版本号/日期/体积/语言 tag 后的核心标题，用于同作不同番号的二次匹配。
+    例：「脳筋巫女カンナ 忍の里の危機 2026-02-25 ver1.02 官中」→「脳筋巫女カンナ忍の里の危機」
+    """
+    if not name:
+        return ""
+    # 先复用 parse_name 拿到去括号标题（已剥日期/体积/类型标签/番号/社团）
+    title = parse_name(name).title or name
+    # 去版本号：ver1.02 / v2.0 / Ver.1.1 / 1.02 等
+    title = re.sub(r"(?i)\bver(?:sion)?[.\s]*\d[\d.]*", " ", title)
+    title = re.sub(r"(?i)\bv\d[\d.]*\b", " ", title)
+    # 去残留日期段（2026-02-25 / 2024.04.26 等）
+    title = re.sub(r"20\d{2}[-./年]\d{1,2}[-./月]\d{1,2}日?", " ", title)
+    # 去体积段（303M / 1.25GB / 917M 等）
+    title = re.sub(r"\d+(?:\.\d+)?\s*(GB|G|MB|M)\b", " ", title, flags=re.IGNORECASE)
+    # 去常见语言/汉化 tag
+    title = re.sub(r"(?i)(官中|官繁|汉化|漢化|中文|日文|英文|简体|繁体|機翻|云翻|GPT|MTool|内置|外挂)", " ", title)
+    # 去符号/空白/中英文括号，统一小写比较
+    title = re.sub(r"[\s\-_·・.。、,，~～!！?？:：;；()（）\[\]【】]+", "", title)
+    return title.strip().lower()

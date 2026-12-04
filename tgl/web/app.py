@@ -568,12 +568,23 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     out.add(c.strip().upper())
             return out
         g_codes = _all_codes(g)
-        if g_codes:
-            for x in db.list_games():
-                if x["id"] == g["id"]:
-                    continue
-                if g_codes & _all_codes(x):   # 交集非空即同作（对称）
-                    siblings.append(x)
+        # FB5-A（TCY 2026-12-04）：标题归一化二次匹配——同作不同番号时靠核心标题聚类。
+        # 仅在双方都有非空归一化标题时启用，且要求标题完全一致（保守防误聚类）。
+        from tgl.core.parser import normalize_title_for_cluster
+        g_title_key = normalize_title_for_cluster(
+            g.get("title_manual") or g.get("title") or g["folder_name"])
+        for x in db.list_games():
+            if x["id"] == g["id"]:
+                continue
+            matched = bool(g_codes & _all_codes(x))   # ①码集合交集（对称）
+            if not matched and g_title_key:
+                x_title_key = normalize_title_for_cluster(
+                    x.get("title_manual") or x.get("title") or x["folder_name"])
+                # ②标题归一化完全一致（同作不同番号兑底）
+                if x_title_key and x_title_key == g_title_key:
+                    matched = True
+            if matched:
+                siblings.append(x)
         siblings.sort(key=lambda x: _vkey(x.get("version_manual") or x.get("version") or "0"),
                       reverse=True)
         try:
