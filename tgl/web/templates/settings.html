@@ -77,6 +77,10 @@
       <button class="b-danger" id="btn-cleanup-missing" title="批量删除全部『目录已删除』的库内记录（磁盘文件不动，孤立封面一并清理）"><span class="ic" data-icon="ph:broom"></span> 清理缺失记录（{{ missing_n }}）</button>
     </div>
     <div class="opsrow">
+      <span class="opsgroup-label">无引用封面：</span>
+      <button class="b-danger" id="btn-cleanup-orphan" title="扫描工具 covers/ 目录，删除没被任何游戏记录引用的封面文件（换封面/删记录残留）。游戏目录和自定义图片目录的原始图不动。点击先预览数量，确认后删除"><span class="ic" data-icon="ph:broom"></span> 清理无引用封面</button>
+    </div>
+    <div class="opsrow">
       <span class="opsgroup-label">评分 CSV：</span>
       <button class="b-green" id="btn-export" title="导出全部评分 CSV 到工具目录（TGL.exe 旁）"><span class="ic" data-icon="ph:upload-simple"></span> 导出</button>
       <button class="b-green" id="btn-import" title="按番号匹配回填评分（读取工具目录的导出文件，用于迁移/恢复）"><span class="ic" data-icon="ph:download-simple"></span> 导入</button>
@@ -153,6 +157,16 @@ document.getElementById('btn-cleanup-missing')?.addEventListener('click', async 
   const j = await (await fetch('/api/cleanup_missing', {method: 'POST'})).json();
   setAction((j.ok ? '✓ ' : '✗ ') + (j.message || ''));
   if (j.ok) setTimeout(() => location.reload(), 1500);
+});
+// 清理无引用封面（TCY 2026-12-04 项3）：先预览数量+体积，确认后删除
+document.getElementById('btn-cleanup-orphan')?.addEventListener('click', async () => {
+  const p = await (await fetch('/api/orphan_covers')).json();
+  if (!p.ok) { setAction('✗ 预览失败'); return; }
+  if (p.count === 0) { setAction('✓ 没有无引用封面，covers/ 目录很干净'); return; }
+  const mb = (p.bytes / 1048576).toFixed(1);
+  if (!confirm(`发现 ${p.count} 个无引用封面（共 ${mb}MB）。\n\n这些是换封面/删记录后残留、没被任何游戏引用的文件，删除不影响现有封面。\n游戏目录和自定义图片目录的原始图不动。\n\n确认删除？`)) return;
+  const j = await (await fetch('/api/orphan_covers/clean', {method: 'POST'})).json();
+  setAction((j.ok ? '✓ ' : '✗ ') + (j.message || ''));
 });
 document.getElementById('btn-full-import')?.addEventListener('click', async () => {
   if (!confirm('将按路径匹配回填个人数据（评分/备注/标签等），继续？')) return;

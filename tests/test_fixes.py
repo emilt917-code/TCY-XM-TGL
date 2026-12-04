@@ -1204,46 +1204,41 @@ def test_manual_record_visible_after_create(tmp_path):
     assert "empty-hint" in html and "清除筛选" in html
 
 
-def test_date_sort_undated_sink(tmp_path):
-    """入库日期排序（TCY 2026-12-04 项2 拍板）：
-    - 老扫描记录未标注入库日期（date/date_manual 均空）→ desc/asc 双向沉底
-    - 新建记录自动填今天（date_manual=今天）→ 有日期天然排前
-    - desc 时有日期的最新在前"""
+def test_entry_date_fallback_chain(tmp_path):
+    """入库日期取值链（TCY 2026-12-04 项1 最终拍板）：
+    手写 > 文件夹名标注日期 > 文件夹创建时间(落盘日) > created_at(入工具库)。
+    - 未标注的真实目录 → 用文件夹创建时间（落盘日），不是扫描日
+    - 手写覆盖一切
+    - 新建虚拟记录自动填今天"""
+    import os as _os
     import time as _time
-    from tgl.web.app import create_app, _SORT_FIELDS, _date_of
+    from tgl.web.app import create_app, _date_of, _dir_ctime
     from tgl.core.scanner import scan
     app = create_app(db_path=str(tmp_path / "db.sqlite"),
                      settings_path=str(tmp_path / "st.json"))
     db = app.config["DB"]
     c = app.test_client()
     g = tmp_path / "g"
-    (g / "[RJ00000001]新作").mkdir(parents=True)
-    (g / "[RJ00000001]新作" / "a.exe").write_bytes(b"MZ")
-    (g / "[RJ00000002]旧作").mkdir(parents=True)
-    (g / "[RJ00000002]旧作" / "b.exe").write_bytes(b"MZ")
-    (g / "[RJ00000003]无日期老游戏").mkdir(parents=True)
-    (g / "[RJ00000003]无日期老游戏" / "c.exe").write_bytes(b"MZ")
+    (g / "[RJ00000001]未标注游戏").mkdir(parents=True)
+    (g / "[RJ00000001]未标注游戏" / "a.exe").write_bytes(b"MZ")
     ids = [db.upsert_from_scan(rec) for rec in scan(str(g))]
-    db.set_date_manual(ids[0], "2024-05-01")
-    db.set_date_manual(ids[1], "2018-01-01")
-    undated_id = ids[2]  # 不 set 日期 → 真正无入库日期的老记录
-    # 新建记录自动填今天
-    r = c.post("/api/create_manual", data={"name": "新建记录"})
-    manual_id = r.get_json()["id"]
+    gid = ids[0]
+    rec = db.get_game(gid)
+    # 未标注 → 用文件夹创建时间（落盘日），等于目录 birthtime 转日期
+    ct = _dir_ctime(rec)
+    assert ct is not None, "真实目录应能取到创建时间"
+    expect = _time.strftime("%Y-%m-%d", _time.localtime(ct))
+    assert _date_of(rec) == expect, "未标注真实目录用文件夹创建时间"
+    # 手写覆盖
+    db.set_date_manual(gid, "2018-01-01")
+    assert _date_of(db.get_game(gid)) == "2018-01-01", "手写优先于创建时间"
+    # 新建虚拟记录自动填今天
+    r = c.post("/api/create_manual", data={"name": "新建"})
+    mid = r.get_json()["id"]
     today = _time.strftime("%Y-%m-%d")
-    assert _date_of(db.get_game(manual_id)) == today, "新建记录应自动填今天入库日期"
-
-    key = _SORT_FIELDS["date"][2]
-    for direction in ("desc", "asc"):
-        games = sorted(db.list_games(order="id"), key=key, reverse=(direction == "desc"))
-        # 模拟路由里的沉底特判
-        games = [x for x in games if _date_of(x)] + [x for x in games if not _date_of(x)]
-        assert games[-1]["id"] == undated_id, f"{direction}: 无日期老记录应沉底"
-        assert all(_date_of(x) for x in games[:-1]), f"{direction}: 前面都应有日期"
-    # desc 时新建记录（今天）排最前
-    games = sorted(db.list_games(order="id"), key=key, reverse=True)
-    games = [x for x in games if _date_of(x)] + [x for x in games if not _date_of(x)]
-    assert _date_of(games[0]) == today, "desc 新建记录（今天）排最前"
+    assert _date_of(db.get_game(mid)) == today, "新建虚拟记录自动填今天"
+    # 虚拟记录无真实目录 → _dir_ctime 返回 None（走 created_at）
+    assert _dir_ctime(db.get_game(mid)) is None, "虚拟记录无目录创建时间"
 
 
 def test_detail_page_js_survives_regular_game(tmp_path):

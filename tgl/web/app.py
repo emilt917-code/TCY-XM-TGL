@@ -52,9 +52,41 @@ _PLAY_STATUS_META = {
     "playing": "在玩", "cleared": "已通关", "dropped": "弃坑", "on_hold": "搁置",
 }
 
+def _dir_ctime(g):
+    """文件夹创建时间（落盘日期最佳近似，TCY 2026-12-04 项1 拍板主锚点）。
+    解压/下载到本地那天≈创建时间，比 created_at（入工具库扫描日）更接近真入库日。
+    虚拟记录（manual: 路径）无真实目录返回 None；读取失败返回 None。"""
+    p = (g.get("path") or "").strip()
+    if not p or p.startswith("manual:") or not os.path.isdir(p):
+        return None
+    try:
+        st = os.stat(p)
+        # Windows: st_ctime=创建时间；macOS: st_birthtime=创建时间（st_ctime 是元数据变更时间）
+        ct = getattr(st, "st_birthtime", None)
+        if ct is None:
+            ct = st.st_ctime
+        return ct
+    except (OSError, ValueError):
+        return None
+
+
 def _date_of(g):
-    """有效入库日期：手写优先，其次扫描值（文件夹名标注的日期；新建记录=新建当天）。"""
-    return (g.get("date_manual") or g.get("date") or "").strip()
+    """有效入库日期（TCY 2026-12-04 项1 拍板取值链）：
+    手写(date_manual) > 文件夹名标注日期(date) > 文件夹创建时间(落盘日) > created_at(入工具库)。
+    入库日期=游戏首次落到本地磁盘的日期，不是被 TGL 扫描到的日期。
+    详情页「入库日期」显示与排序/筛选统一走这里。"""
+    d = (g.get("date_manual") or g.get("date") or "").strip()
+    if d:
+        return d
+    ct = _dir_ctime(g)
+    if ct is None:
+        ct = g.get("created_at")
+    if ct:
+        try:
+            return time.strftime("%Y-%m-%d", time.localtime(ct))
+        except (ValueError, OSError, OverflowError):
+            return ""
+    return ""
 
 
 def _release_date_of(g):
@@ -550,6 +582,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                               dl_rating=dl_rating, dl_rating_count=dl_rating_count, g=g, images=imgs,
                               cover_source=_cover_source(g),
                               release_date=_release_date_of(g),
+                              entry_date=_date_of(g),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/settings", methods=["GET", "POST"])
@@ -655,7 +688,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             out.write(blob)
         # TCY 2026-12-04：入 covers/ 自动压缩（长边≤1600/JPEG82），控制导出体积
         covers.compress_image_file(save_path)
-        db.set_cover(game_id, save_path)
+        _replace_cover(game_id, save_path)  # 换封面即清理旧图（项3 B 模型）
         oplog.log("COVER-UP", f"#{game_id} 上传封面 {len(blob)}B → {save_path}")
         return jsonify({"ok": True, "cover": save_path,
                         "message": "✓ 封面已上传并设置"})
@@ -679,6 +712,17 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 os.remove(real)
             except OSError:
                 pass
+
+    def _replace_cover(game_id: int, new_path: str):
+        """换封面即清理旧图（TCY 2026-12-04 项3 拍板 B 单一封面模型）：
+        设置新封面后，删除 covers/ 内不再被引用的旧封面文件，防无限累积。
+        游戏目录/自定义目录的原始图不动（那是用户文件）；只清理工具 covers/ 孤儿。"""
+        old = db.get_game(game_id)
+        old_path = (old.get("cover_path") or "") if old else ""
+        db.set_cover(game_id, new_path)
+        # 旧路径与新路径不同才清理（同路径覆盖写不删）
+        if old_path and os.path.realpath(old_path) != os.path.realpath(new_path):
+            _cleanup_cover_file(old_path, keep_game_id=game_id)
 
     @app.route("/api/delete/<int:game_id>", methods=["POST"])
     def api_delete(game_id: int):
@@ -717,6 +761,47 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                  + (f"；孤儿封面 {removed} 个" if removed else ""))
         return jsonify({"ok": True,
                         "message": f"已清理 {n} 条缺失记录" + (f"，删除孤立封面 {removed} 个" if removed else "")})
+
+    def _orphan_covers():
+        """扫描工具 covers/ 目录，返回未被任何游戏记录引用的封面文件路径列表（绝对路径）。"""
+        cover_dir = os.path.realpath(data_file("covers"))
+        if not os.path.isdir(cover_dir):
+            return []
+        used = {os.path.realpath(g["cover_path"]) for g in db.list_games()
+                if g.get("cover_path")}
+        out = []
+        for fn in os.listdir(cover_dir):
+            fp = os.path.join(cover_dir, fn)
+            if not os.path.isfile(fp):
+                continue
+            if os.path.realpath(fp) not in used:
+                out.append(fp)
+        return out
+
+    @app.route("/api/orphan_covers", methods=["GET"])
+    def api_orphan_covers_preview():
+        """预览无引用封面（TCY 2026-12-04 项3）：列出数量+总大小，供确认后清理。"""
+        files = _orphan_covers()
+        total = sum(os.path.getsize(f) for f in files if os.path.isfile(f))
+        return jsonify({"ok": True, "count": len(files),
+                        "bytes": total,
+                        "names": [os.path.basename(f) for f in files][:50]})
+
+    @app.route("/api/orphan_covers/clean", methods=["POST"])
+    def api_orphan_covers_clean():
+        """清理无引用封面（TCY 2026-12-04 项3）：删工具 covers/ 内没被任何记录引用的文件。"""
+        files = _orphan_covers()
+        removed, freed = 0, 0
+        for f in files:
+            try:
+                freed += os.path.getsize(f)
+                os.remove(f)
+                removed += 1
+            except OSError:
+                pass
+        oplog.log("CLEANUP-ORPHAN-COVER", f"清理无引用封面 {removed} 个，释放 {freed}B")
+        return jsonify({"ok": True, "count": removed, "bytes": freed,
+                        "message": f"已清理 {removed} 个无引用封面，释放 {freed // 1048576}MB"})
 
     @app.route("/scan/events")
     def scan_events():
@@ -930,7 +1015,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         save_path = os.path.join(cover_dir, f"{code}.jpg")
         if dlsite_mod.DLsiteFetcher.download_cover(fetcher, url, save_path):
             covers.compress_image_file(save_path)  # TCY 2026-12-04：入 covers/ 自动压缩控体积
-            db.set_cover(game_id, save_path)
+            _replace_cover(game_id, save_path)  # 换封面即清理旧图（项3 B 模型）
             oplog.log("COVER-DL", f"封面已存游戏目录 [{code}]：{save_path}")
             return jsonify({"ok": True, "cover": save_path})
         oplog.log("COVER-DL", f"下载失败 [{code}]")
@@ -1005,7 +1090,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 save_path = os.path.join(cdir, f"{codes[0]}.jpg")
                 if dlsite_mod.DLsiteFetcher.download_cover(fetcher, cover_url, save_path):
                     covers.compress_image_file(save_path)  # TCY 2026-12-04：入 covers/ 自动压缩控体积
-                    db.set_cover(game_id, save_path)
+                    _replace_cover(game_id, save_path)  # 换封面即清理旧图（项3 B 模型）
                     oplog.log("COVER-AUTO", f"#{game_id} 抓取后自动下载官方封面 [{codes[0]}]")
             except Exception as e:
                 oplog.log("COVER-AUTO", f"#{game_id} 自动封面失败（不影响抓取）：{e}")
@@ -1527,13 +1612,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 return jsonify({"ok": False, "message": "封面必须来自游戏目录内"}), 400
             if os.path.splitext(os.path.realpath(chosen))[1].lower() not in covers.IMAGE_EXTS:
                 return jsonify({"ok": False, "message": "封面必须是图片文件"}), 400
-            db.set_cover(game_id, chosen)
+            _replace_cover(game_id, chosen)  # 换封面即清理旧图（项3 B 模型）
             return jsonify({"ok": True, "cover": chosen})
         auto = covers.pick_default_cover(g["path"])
         if not auto:
             return jsonify({"ok": False,
                             "message": "目录内没有图片文件（可拖图上传或先抓取官方封面）"}), 400
-        db.set_cover(game_id, auto)
+        _replace_cover(game_id, auto)  # 换封面即清理旧图（项3 B 模型）
         return jsonify({"ok": True, "cover": auto})
 
     @app.route("/cover/<int:game_id>")

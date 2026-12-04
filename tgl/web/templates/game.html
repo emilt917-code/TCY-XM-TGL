@@ -81,8 +81,8 @@
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
-        <tr><th title="入库日期：你收进库的日期（文件夹名标注的日期；工具新建的记录=新建当天）">入库日期</th><td>
-          <span class="val">{% set _date = g.date_manual or g.date %}{% if _date %}<a class="circle-link" href="{{ url_for('index', date_exact=_date) }}" title="筛选同一天（{{ _date }}）入库的游戏">{{ _date }}</a>{% else %}—{% endif %}{% if g.date_manual %} <span class="hint">（手写）</span>{% endif %}</span>
+        <tr><th title="入库日期：你收进库的日期。取值优先：手写 > 文件夹名标注日期 > 首次入库时间（created_at，重扫不覆盖不漂移）">入库日期</th><td>
+          <span class="val">{% if entry_date %}<a class="circle-link" href="{{ url_for('index', date_exact=entry_date) }}" title="筛选同一天（{{ entry_date }}）入库的游戏">{{ entry_date }}</a>{% else %}—{% endif %}{% if g.date_manual %} <span class="hint">（手写）</span>{% elif not g.date and entry_date %} <span class="hint" title="未标注文件夹名日期，以文件夹创建时间（落盘日）为准">（自动）</span>{% endif %}</span>
           <button class="mini edit-btn" data-edit="date" title="手写入库日期（重扫不覆盖）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-date" hidden>
             <input type="text" id="date-input" class="fnum" value="{{ g.date_manual or g.date or '' }}" placeholder="YYYY-MM-DD" title="手写入库日期（重扫不覆盖）；清空保存=恢复目录名日期">
