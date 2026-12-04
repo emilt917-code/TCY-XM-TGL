@@ -1669,9 +1669,27 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     dfetch_cleaned += 1
             if (g.get("cover_path") or "").startswith(os.path.join(g["path"], "[DLFetch]")):
                 db._set(g["id"], cover_path="")
-        oplog.log("CACHE-CLEAR", f"缓存删除={removed}，清空 {n} 款元数据，清理 [DLFetch] {dfetch_cleaned} 个")
+        # TCY 2026-12-04 问题1修复：清空缓存需同步清 covers/ 里「抓取来源」的封面，
+        # 否则重抓时 cur_in_covers=True 永不重下，官方换封面拿不到+旧图成孤儿。
+        # 仅清抓取来源（{RJ码}.jpg 等），手动上传的 _up{ts} 文件保留。
+        covers_cleaned = 0
+        cdir = os.path.realpath(data_file("covers"))
+        for g in db.list_games():
+            cp = g.get("cover_path") or ""
+            if not cp or not os.path.isfile(cp):
+                continue
+            if os.path.dirname(os.path.realpath(cp)) == cdir:
+                bn = os.path.basename(cp)
+                if "_up" not in bn:   # 抓取来源（无 _up 时间戳标记）
+                    try:
+                        os.remove(cp)
+                        covers_cleaned += 1
+                    except OSError:
+                        pass
+                    db._set(g["id"], cover_path="")
+        oplog.log("CACHE-CLEAR", f"缓存删除={removed}，清空 {n} 款元数据，清理 [DLFetch] {dfetch_cleaned} 个，抓取封面 {covers_cleaned} 张")
         return jsonify({"ok": True,
-                        "message": f"已清空缓存与 {n} 款元数据，清理 [DLFetch] {dfetch_cleaned} 个——点「开始批量抓取」即按新版格式全量重抓（含 DLsite 评分）"})
+                        "message": f"已清空缓存与 {n} 款元数据，清理 [DLFetch] {dfetch_cleaned} 个 + 抓取封面 {covers_cleaned} 张（手动上传保留）——点「开始批量抓取」即全量重抓"})
 
     _batch_runner: BatchFetchRunner | None = None
 
