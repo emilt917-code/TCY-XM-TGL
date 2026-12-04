@@ -47,6 +47,29 @@
 </div>
 
 <div class="glass page-card">
+  <h2 class="sec"><span class="ic" data-icon="ph:monitor"></span> 运行状态 <button class="b-gray btn-sm" id="btn-dev-refresh" title="手动刷新工具运行状态（不自动轮询，省资源）" style="margin-left:auto;"><span class="ic" data-icon="ph:arrows-clockwise"></span> 刷新</button></h2>
+  <div class="dev-grid" id="dev-grid">
+    <div class="dev-card">
+      <div class="dev-card-title"><span class="ic" data-icon="ph:cpu"></span> 工具进程</div>
+      <div class="dev-row"><span>版本</span><span class="dev-val" id="dev-version">—</span></div>
+      <div class="dev-row"><span>PID / 运行时长</span><span class="dev-val" id="dev-uptime">—</span></div>
+      <div class="dev-row"><span>CPU 占用</span><span class="dev-val" id="dev-cpu">—</span></div>
+      <div class="dev-row"><span>内存占用</span><span class="dev-val" id="dev-mem">—</span></div>
+      <div class="dev-bar"><div class="dev-bar-fill" id="dev-mem-bar" style="width:0"></div></div>
+      <div class="dev-bar-label" id="dev-mem-label">内存占比 —</div>
+    </div>
+    <div class="dev-card">
+      <div class="dev-card-title"><span class="ic" data-icon="ph:hard-drives"></span> 扫描根磁盘</div>
+      <div class="dev-row"><span>所在盘</span><span class="dev-val" id="dev-disk-root" style="font-size:11px;">—</span></div>
+      <div class="dev-row"><span>总容量</span><span class="dev-val" id="dev-disk-total">—</span></div>
+      <div class="dev-row"><span>已用 / 可用</span><span class="dev-val" id="dev-disk-used">—</span></div>
+      <div class="dev-bar"><div class="dev-bar-fill disk" id="dev-disk-bar" style="width:0"></div></div>
+      <div class="dev-bar-label" id="dev-disk-label">已用 —</div>
+    </div>
+  </div>
+</div>
+
+<div class="glass page-card">
   <h2 class="sec"><span class="ic" data-icon="ph:wrench"></span> 库操作</h2>
 
   <div class="opsgroup">
@@ -216,6 +239,37 @@ document.getElementById('btn-full-import')?.addEventListener('click', async () =
   const j = await (await fetch('/api/import_full', {method: 'POST'})).json();
   setAction((j.ok ? '✓ ' : '✗ ') + (j.message || ''));
 });
+// FB10 设备监控（手动刷新，不自动轮询）
+function fmtUptime(sec) {
+  const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
+  return h > 0 ? h + '小时' + m + '分钟' : m + '分钟';
+}
+function barClass(pct) { return pct >= 90 ? 'crit' : (pct >= 75 ? 'warn' : ''); }
+async function refreshDevice() {
+  try {
+    const j = await (await fetch('/api/device_stats')).json();
+    if (!j.ok) return;
+    const p = j.proc, d = j.disk;
+    document.getElementById('dev-version').textContent = 'v' + p.version;
+    document.getElementById('dev-uptime').textContent = p.pid + ' / ' + fmtUptime(p.uptime_sec);
+    document.getElementById('dev-cpu').textContent = p.cpu_percent.toFixed(1) + '%';
+    document.getElementById('dev-mem').textContent = p.mem_mb + ' MB';
+    const mb = document.getElementById('dev-mem-bar');
+    mb.style.width = Math.min(p.mem_percent, 100) + '%';
+    mb.className = 'dev-bar-fill ' + barClass(p.mem_percent);
+    document.getElementById('dev-mem-label').textContent = '内存占比 ' + p.mem_percent.toFixed(2) + '%（物理内存）';
+    document.getElementById('dev-disk-root').textContent = d.root;
+    document.getElementById('dev-disk-root').title = d.root;
+    document.getElementById('dev-disk-total').textContent = d.total_gb + ' GB';
+    document.getElementById('dev-disk-used').textContent = d.used_gb + ' / ' + d.free_gb + ' GB';
+    const db = document.getElementById('dev-disk-bar');
+    db.style.width = d.percent + '%';
+    db.className = 'dev-bar-fill disk ' + barClass(d.percent);
+    document.getElementById('dev-disk-label').textContent = '已用 ' + d.percent + '%';
+  } catch (e) { /* 静默失败，不影响其他功能 */ }
+}
+document.getElementById('btn-dev-refresh')?.addEventListener('click', refreshDevice);
+if (document.getElementById('dev-grid')) refreshDevice();
 opsTimer = setInterval(pollOps, 1500);
 pollOps();
 {% if saved %}if (window.tglToast) tglToast('✓ 设置已保存');{% endif %}

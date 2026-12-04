@@ -643,3 +643,18 @@ button.b-danger { border-left-color: #b71c1c; }
 /* 搜索/筛选空结果提示（TCY 反馈：手动创建后找不到） */
 .empty-hint { padding: 28px 16px; text-align: center; color: var(--muted, #8a93a6); }
 .empty-hint .hint { font-size: 13px; margin-top: 6px; opacity: 0.85; }
+
+/* FB10 设备监控卡片（TCY 2026-12-04：仅工具自身进程 + 扫描根磁盘，发光进度条） */
+.dev-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 700px) { .dev-grid { grid-template-columns: 1fr; } }
+.dev-card { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 14px 16px; }
+.dev-card-title { font-weight: 700; font-size: 14px; margin-bottom: 10px; display: flex; align-items: center; gap: 6px; color: #9ad; }
+.dev-row { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; font-size: 12px; color: #aab; }
+.dev-val { color: #dde; font-weight: 600; font-variant-numeric: tabular-nums; }
+.dev-bar { height: 8px; background: rgba(255,255,255,0.06); border-radius: 99px; overflow: hidden; margin-top: 10px; }
+.dev-bar-fill { height: 100%; border-radius: 99px; width: 0; transition: width 0.5s ease, background 0.3s;
+  background: linear-gradient(90deg, #2e7d32, #4caf50); box-shadow: 0 0 8px rgba(76,175,80,0.6); }
+.dev-bar-fill.disk { background: linear-gradient(90deg, #1565c0, #42a5f5); box-shadow: 0 0 8px rgba(66,165,245,0.6); }
+.dev-bar-fill.warn { background: linear-gradient(90deg, #ef6c00, #ffa726) !important; box-shadow: 0 0 8px rgba(255,167,38,0.6) !important; }
+.dev-bar-fill.crit { background: linear-gradient(90deg, #c62828, #ef5350) !important; box-shadow: 0 0 8px rgba(239,83,80,0.7) !important; }
+.dev-bar-label { font-size: 11px; color: #889; margin-top: 5px; text-align: right; }

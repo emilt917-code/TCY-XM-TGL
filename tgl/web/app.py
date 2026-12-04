@@ -1646,6 +1646,36 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             n = 100
         return jsonify({"path": oplog.log_path(), "lines": oplog.tail(n)})
 
+    @app.route("/api/device_stats")
+    def api_device_stats():
+        """FB10 设备监控（TCY 2026-12-04 拍板）：仅工具自身进程 + 扫描根所在盘容量。
+        psutil 跨平台（Windows/macOS 同 API），纯读取无网络。"""
+        import psutil
+        p = psutil.Process(os.getpid())
+        mem_total = psutil.virtual_memory().total
+        proc_mem = p.memory_info().rss
+        # 磁盘：扫描根所在盘（多根取第一个存在的）
+        roots = settings.get("scan_roots") or []
+        scan_root = next((r for r in roots if r and os.path.isdir(r)), roots[0] if roots else "/")
+        try:
+            du = psutil.disk_usage(scan_root)
+            disk = {"total": du.total, "used": du.used, "free": du.free,
+                    "percent": du.percent, "root": scan_root}
+        except OSError:
+            disk = {"total": 0, "used": 0, "free": 0, "percent": 0, "root": scan_root}
+        return jsonify({
+            "ok": True,
+            "proc": {"pid": p.pid, "mem_mb": round(proc_mem / 1048576, 1),
+                     "mem_percent": round(proc_mem / mem_total * 100, 2) if mem_total else 0,
+                     "cpu_percent": p.cpu_percent(interval=0.05),
+                     "uptime_sec": int(time.time() - p.create_time()),
+                     "version": tgl.VERSION},
+            "disk": {"total_gb": round(disk["total"] / 1073741824, 1),
+                     "used_gb": round(disk["used"] / 1073741824, 1),
+                     "free_gb": round(disk["free"] / 1073741824, 1),
+                     "percent": disk["percent"], "root": disk["root"]},
+        })
+
     @app.route("/stats")
     def stats_page():
         stats = db.stats()
