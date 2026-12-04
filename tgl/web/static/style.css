@@ -669,3 +669,6 @@ button.b-danger { border-left-color: #b71c1c; }
 /* 游玩状态色块文字居中+字间距（TCY 2026-12-05） */
 .ps-block-label { font-size: 14px; letter-spacing: 3px; }
 .ps-block-n { letter-spacing: 1px; }
+
+/* 官方有新版徽标（TCY 2026-12-05：DLsite 最終更新日 > 入库日期） */
+.update-badge { background: #ef6c00; color: #fff; font-size: 11px; padding: 1px 6px; border-radius: 4px; margin-left: 4px; }

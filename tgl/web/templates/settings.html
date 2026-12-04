@@ -55,7 +55,7 @@
         <button class="b-gray btn-sm" id="btn-check-update" title="检查新版本（多渠道：GitHub直连→gh-proxy镜像，只读不自动覆盖）" style="margin-left:8px;"><span class="ic" data-icon="ph:arrow-circle-up"></span> 检查更新</button></div>
       <div class="dev-row" id="update-result" style="display:none;"><span></span><span class="dev-val" id="update-msg"></span></div>
       <div class="dev-row"><span>PID / 运行时长</span><span class="dev-val" id="dev-uptime">—</span></div>
-      <div class="dev-row"><span>CPU 占用</span><span class="dev-val" id="dev-cpu">—</span></div>
+      <div class="dev-row" title="多核制：100%=占满1核，130%≈1.3核（扫描/抓取时偏高正常），0%=刷新间隔内空闲"><span>CPU 占用（多核制）</span><span class="dev-val" id="dev-cpu">—</span></div>
       <div class="dev-row"><span>内存占用</span><span class="dev-val" id="dev-mem">—</span></div>
       <div class="dev-bar"><div class="dev-bar-fill" id="dev-mem-bar" style="width:0"></div></div>
       <div class="dev-bar-label" id="dev-mem-label">内存占比 —</div>

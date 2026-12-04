@@ -91,15 +91,10 @@ def _date_of(g):
     return ""
 
 
-def _release_date_of(g):
-    """发布日期（DLsite 販売日，TCY 2026-12-04 项1）：从 dlsite_meta.release_date 取并归一化。
-    支持 2024/05/01、2024-05-01、2024年5月1日 → 统一 YYYY-MM-DD；取不到返回空串。"""
+def _norm_meta_date(raw):
+    """DLsite 日期归一化（2024/05/01、2024-05-01、2024年5月1日 → YYYY-MM-DD）。"""
     import re as _re
-    try:
-        meta = json.loads(g.get("dlsite_meta") or "{}")
-    except ValueError:
-        return ""
-    raw = (meta.get("release_date") or "").strip()
+    raw = (raw or "").strip()
     if not raw:
         return ""
     m = _re.search(r"(20\d{2})[年/\-.](\d{1,2})[月/\-.](\d{1,2})", raw)
@@ -107,6 +102,25 @@ def _release_date_of(g):
         y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
         return f"{y:04d}-{mo:02d}-{d:02d}"
     return ""
+
+
+def _release_date_of(g):
+    """发布日期（DLsite 販売日，TCY 2026-12-04 项1）：从 dlsite_meta.release_date 取并归一化。"""
+    try:
+        meta = json.loads(g.get("dlsite_meta") or "{}")
+    except ValueError:
+        return ""
+    return _norm_meta_date(meta.get("release_date"))
+
+
+def _update_date_of(g):
+    """官方更新日（DLsite 最終更新日，TCY 2026-12-05）：从 dlsite_meta.update_date 取并归一化。
+    >本地入库日期即「官方有新版」（详情页提示+首页角标）。"""
+    try:
+        meta = json.loads(g.get("dlsite_meta") or "{}")
+    except ValueError:
+        return ""
+    return _norm_meta_date(meta.get("update_date"))
 
 
 def _cover_source(g):
@@ -138,6 +152,8 @@ _SORT_FIELDS = {
     # 发布日期排序（TCY 2026-12-04 项1：DLsite 販売日，从 dlsite_meta 取归一化）
     "release_date": ("发布日期", "calendar-check",
                      lambda g: (1 if _release_date_of(g) else 0, _release_date_of(g)), "desc"),
+    "update_date": ("官方更新", "calendar-plus",
+                    lambda g: (1 if _update_date_of(g) else 0, _update_date_of(g)), "desc"),
     "last_played": ("最近运行", "joystick", lambda g: g.get("last_played") or 0, "desc"),
     "play_count": ("运行次数", "arrows-clockwise", lambda g: g.get("play_count") or 0, "desc"),
     "rating": ("个人评分", "star-fill", lambda g: g.get("rating") or 0, "desc"),
@@ -494,6 +510,11 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         page = min(page, max(total_pages, 1))
         if page_size > 0:
             games = games[(page - 1) * page_size: page * page_size]
+        # 官方有新版角标（TCY 2026-12-05：DLsite 最終更新日 > 入库日期）
+        for g in games:
+            ud = _update_date_of(g)
+            g["_ud"] = ud
+            g["has_update"] = bool(ud and _date_of(g) and ud > _date_of(g))
         pager_qs = {k: v for k, v in request.args.to_dict().items() if k != "page"}
         page_info = {"page": page, "total_pages": total_pages, "total": total,
                      "page_size": page_size}
@@ -618,9 +639,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             if not circle:
                 circle = parser_mod.extract_circle(g["folder_name"])
                 circle_src = "目录名" if circle else ""
+        update_date = _update_date_of(g)
+        has_update = bool(update_date and _date_of(g) and update_date > _date_of(g))
         return render_template("game.html", root_cands=root_cands,
                               circle=circle, circle_src=circle_src,
                               siblings=siblings, running_now=running_now, virtual=virtual,
+                              update_date=update_date, has_update=has_update,
                               dl_rating=dl_rating, dl_rating_count=dl_rating_count, g=g, images=imgs,
                               cover_source=_cover_source(g),
                               release_date=_release_date_of(g),

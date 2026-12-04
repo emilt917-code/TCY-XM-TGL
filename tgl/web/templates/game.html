@@ -27,7 +27,7 @@
       <button class="mini" id="btn-set-image-dir" style="margin-top:4px;">保存图片目录</button>
     </div>
     <details class="imgbasket">
-      <summary><span class="ic" data-icon="ph:image"></span> 本目录图片（{{ images | length }} 张，单击放大 · 双击设为封面）{% if g.image_dir_manual %} <span class="hint">（自定义目录）</span>{% endif %}</summary>
+      <summary><span class="basket-title">本目录图片（{{ images | length }} 张）</span><br><span class="hint basket-sub">单击放大 · 双击设为封面{% if g.image_dir_manual %} · 自定义目录{% endif %}</span></summary>
       <div class="imggrid">
     {% for img in images %}
       <img class="pick {% if img == g.cover_path %}cur{% endif %}"
@@ -40,6 +40,9 @@
 
   <!-- ── 右列：信息/启动/抓取/备注 ── -->
   <div class="info-col">
+    {% if g.status == 'missing' %}
+    <p class="hint warn-hint" style="margin:0 0 10px">该目录已缺失。若只是改了目录名/移动了位置，回首页点「重新扫描」会自动找回并保留评分等人工数据；冲突的进设置页「待确认找回」。</p>
+    {% endif %}
     <h1 class="detail-title"><span class="val">{{ g.title_manual or g.title or g.folder_name }}</span>
       <button class="mini edit-btn" data-edit="title" title="编辑标题">✏️</button>
       <span class="editbox" id="edit-title" hidden>
@@ -233,6 +236,9 @@
         <button class="b-green" id="btn-fetch-cover" {% if cover_source == '抓取获取' %}disabled title="当前已是官方抓取封面，无需重复下载{% else %}title="从 DLsite 下载官方封面（会覆盖当前封面）{% endif %}"><span class="ic" data-icon="ph:image"></span> 官方封面下载</button>
       </div>
       <span id="fetch-msg" class="mono"></span>
+      {% if update_date %}
+      <p class="hint">官方更新日：{{ update_date }}{% if has_update %} <span class="update-badge">有新版</span> <a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="去 DLsite 下载最新版">去下载新版</a>{% endif %}</p>
+      {% endif %}
       {% if g.dlsite_meta %}
       <details class="metadetails">
         <summary>原始元数据 JSON（点开查看）</summary>

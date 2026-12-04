@@ -159,7 +159,7 @@
 
 <div class="scanbar" id="scanbar">
   <div class="scanbar-top">
-    <button class="b-green" id="scan-start" {% if scanning %}disabled{% endif %}><span class="ic" data-icon="ph:arrows-clockwise"></span> 重新扫描</button>
+    <button class="b-green" id="scan-start" {% if scanning %}disabled{% endif %} title="重新扫描游戏目录。目录改名/移动后也点它：自动识别并绑定原记录（评分等人工数据不丢）；冲突的进设置页待确认找回"><span class="ic" data-icon="ph:arrows-clockwise"></span> 重新扫描</button>
     <label class="fenable" title="忽略增量检测，全库深度重扫（体积/引擎/exe 全部重算）"><input type="checkbox" id="scan-force">全量重扫</label>
     <button class="b-danger" id="scan-stop" {% if not scanning %}disabled{% endif %}>停止</button>
     <span id="scan-status">{% if scanning %}扫描进行中…{% else %}空闲{% endif %}</span>
@@ -183,6 +183,7 @@
     <img loading="lazy" src="{{ url_for('cover', game_id=g.id) }}" alt="">
     {% if g.status == 'missing' %}<span class="missing-badge" title="目录已删除，可到设置页批量清理">目录已删除</span>{% endif %}
     {% if g.play_status %}<span class="ps-badge ps-{{ g.play_status }}">{{ play_status_meta[g.play_status] }}</span>{% endif %}
+    {% if g.has_update %}<span class="update-badge" title="DLsite 官方有更新（{{ g._ud }}），点进详情页可去下载新版">有新版</span>{% endif %}
     <div class="card-body">
       <div class="rating">{% for i in range(5) %}{{ '★' if i < g.rating else '☆' }}{% endfor %}</div>
       <div class="title" title="{{ g.folder_name }}">{{ g.title_manual or g.title or g.folder_name }}</div>

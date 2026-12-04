@@ -101,3 +101,24 @@ def test_merge_meta():
     assert tags == ["RPG", "石刻", "魔法"]
     out2 = dl.merge_meta(tags, None)
     assert out2["tags_added"] == []
+
+
+def test_parse_update_date():
+    """官方更新日（TCY 2026-12-05）：最終更新日解析，旧文本+新 SPA dt/dd 双路径。"""
+    html_old = '<html><body>最終更新日 2026年4月1日</body></html>'
+    assert dl.parse_work_page(html_old)["update_date"] == "2026年4月1日"
+    html_spa = ('<dt class="c-productInfo__key">最終更新日</dt>'
+                '<dd class="c-productInfo__value"><a>2026/04/01</a></dd>')
+    assert dl.parse_work_page(html_spa)["update_date"] == "2026/04/01"
+
+
+def test_update_date_norm():
+    """_update_date_of 归一化 YYYY-MM-DD；>入库日期即官方有新版。"""
+    from tgl.web.app import _update_date_of, _date_of
+    g = {"dlsite_meta": json.dumps({"update_date": "2026/04/01"}), "date": "2024-01-01"}
+    assert _update_date_of(g) == "2026-04-01"
+    assert _update_date_of(g) > _date_of(g)
+    g2 = {"dlsite_meta": json.dumps({"update_date": "2026年4月1日"}), "date": "2024-01-01"}
+    assert _update_date_of(g2) == "2026-04-01"
+    g3 = {"dlsite_meta": "{}", "date": "2024-01-01"}
+    assert _update_date_of(g3) == ""

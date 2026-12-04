@@ -98,6 +98,20 @@ def parse_work_page(html: str) -> dict:
                  re.search(r'(20\d{2})-(\d{2})-(\d{2})', seg)
             if dm:
                 meta["release_date"] = f"{dm.group(1)}/{int(dm.group(2)):02d}/{int(dm.group(3)):02d}"
+    # 官方更新日（TCY 2026-12-05：新资源比对用——>本地入库日期即提示官方有新版）
+    if "update_date" not in meta:
+        m = re.search(r'最終更新日[^0-9]{0,20}(20\d{2}年\d{1,2}月\d{1,2}日|\d{4}-\d{2}-\d{2}|\d{4}[／/]\d{1,2}[／/]\d{1,2})', html)
+        if m:
+            meta["update_date"] = m.group(1)
+    if "update_date" not in meta:
+        m = re.search(r'<dt[^>]*>最終更新日</dt>\s*<dd[^>]*>(.*?)</dd>', html, re.S)
+        if m:
+            seg = m.group(1)
+            dm = re.search(r'(20\d{2})年(\d{1,2})月(\d{1,2})日', seg) or \
+                 re.search(r'(20\d{2})[／/](\d{1,2})[／/](\d{1,2})', seg) or \
+                 re.search(r'(20\d{2})-(\d{2})-(\d{2})', seg)
+            if dm:
+                meta["update_date"] = f"{dm.group(1)}/{int(dm.group(2)):02d}/{int(dm.group(3)):02d}"
     # DLsite 评分（SPA 壳页也带 schema.org 微数据）："ratingValue":"4.54" / "ratingCount":"6204"
     m = re.search(r'"ratingValue"\s*:\s*"?([\d.]+)"?', html) or \
         re.search(r'itemprop="ratingValue"[^>]*>\s*([\d.]+)', html)
