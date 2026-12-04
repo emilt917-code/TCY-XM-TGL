@@ -5,6 +5,8 @@
 
 ## 功能需求
 
+> 2026-12-04 晚 TCY 验证 9 条反馈（全部闭环）：①封面按钮提示文案+确认逻辑修正（5f84e09）②误聚类根因=YYMMDD 裸日期误识别 Steam AppID（a2689d9，已实测生效）③四色块状态含义悬停说明+用法文案（b239510）⑤关联/解除幂等不再假报生效 changed=False 提示（7298db5）⑥评分 CSV 导入按行消费——同作共享码广播扩散根因，远程实证 20 组共享码/3 条误赋值，原地导入零副作用（c1b003b）⑦统计页上榜游戏名详情链接+未标记数量（8af7465）⑧状态卡根因=requirements.txt 漏 psutil→venv 未装→hiddenimports 静默跳过（4701c19）+PyInstaller 旧 Analysis 缓存复用假 Build complete（de228fb bat 清缓存+--clean），已远程重打实测数据正常。
+
 > 2026-12-03 TCY 十条反馈登记（编号 FB1~FB10，全部冻结期后处理，简单项优先闭环）。
 
 - [P1✓] **FB2 下载日期支持多格式** — 已闭环（2026-12-03）：新增 `normalize_date_input`（parser.py），支持 YYYY-MM-DD/YYYY-M-D/点/斜杠/8位紧凑/中文/YYMMDD + 全角数字转半角 + 不可见字符(LRM/BOM/零宽)容错。目录名解析 `_norm_date` 与手写输入 `api_set_date` 统一复用。测试锁 test_normalize_date_input_multi_format（含 TCY 实测含 LRM 的 `‎2018‎0‎8‎‎31` 样例）+ test_a2 斜杠断言更新。120 测试全绿。
