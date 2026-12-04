@@ -1,6 +1,18 @@
 {% extends "base.html" %}
 {% block title %}封面墙{% endblock %}
 {% block content %}
+{% macro pager_macro(with_jump=false) %}
+  {% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}
+  <div class="pager">
+    <a class="pager-btn" href="{{ url_for('index', page=page_info.page - 1, **pager_qs) }}" style="{% if page_info.page <= 1 %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-left"></span> 上一页</a>
+    <span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} 款</span>
+    {% if with_jump %}
+    <span class="pager-jump">跳至 <input type="number" class="jump-input" min="1" max="{{ page_info.total_pages }}" value="{{ page_info.page }}" data-total="{{ page_info.total_pages }}" aria-label="跳转到第 N 页"> 页</span>
+    {% endif %}
+    <a class="pager-btn" href="{{ url_for('index', page=page_info.page + 1, **pager_qs) }}" style="{% if page_info.page >= page_info.total_pages %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-right"></span> 下一页</a>
+  </div>
+  {% endif %}
+{% endmacro %}
 <div class="statsbar">
   <span>共 {{ stats.total }} 款</span>
   <span>{{ stats.total_bytes | sizefmt }}</span>
@@ -144,13 +156,7 @@
   <div class="scanbar-track">
     <div id="scan-fill" class="fill {% if scanning %}animating{% endif %}"></div>
   </div>
-    {% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}
-    <div class="pager">
-      <a class="pager-btn" href="{{ url_for('index', page=page_info.page - 1, **pager_qs) }}" style="{% if page_info.page <= 1 %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-left"></span> 上一页</a>
-      <span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} 款</span>
-      <a class="pager-btn" href="{{ url_for('index', page=page_info.page + 1, **pager_qs) }}" style="{% if page_info.page >= page_info.total_pages %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-right"></span> 下一页</a>
-    </div>
-    {% endif %}
+    {{ pager_macro() }}
 
 </div>
 
@@ -176,6 +182,8 @@
   {% endfor %}
 </div>
 {% if not games %}<p class="empty">{% if active_count or q %}没有符合筛选条件的游戏 —— 试试放宽条件或清除筛选。{% else %}库是空的 —— 去 <a href="{{ url_for('settings_page') }}">设置</a> 配置扫描目录，然后点「重新扫描」。{% endif %}</p>{% endif %}
+
+<div class="pager-bottom">{{ pager_macro(with_jump=true) }}</div>
 
 <script>
 // 滑块与输入联动
@@ -309,6 +317,21 @@ document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').
   if (saved && saved.length > 1) {
     location.replace(location.pathname + saved);
   }
+})();
+// 底部分页跳页输入（TCY 2026-12-04 项1）：回车跳第 N 页，保留筛选参数，越界钳制
+(function () {
+  document.querySelectorAll('.jump-input').forEach(inp => {
+    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
+    inp.addEventListener('change', () => {
+      const total = parseInt(inp.dataset.total || '1', 10);
+      let p = parseInt(inp.value || '1', 10);
+      if (isNaN(p)) p = 1;
+      p = Math.max(1, Math.min(p, total));
+      const params = new URLSearchParams(location.search);
+      params.set('page', String(p));
+      location.href = location.pathname + '?' + params.toString();
+    });
+  });
 })();
 // 体积输入回车/失焦提交
 document.querySelectorAll('#chipsForm input[type=number]').forEach(el => {

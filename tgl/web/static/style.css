@@ -527,6 +527,15 @@ a.tag-link { color: #4fc3f7; }
 }
 .pager-btn:hover { background: var(--hover); }
 .pager-info { font-size: 12.5px; color: var(--muted); }
+.pager-bottom { margin: 18px 0 8px; }
+.pager-jump { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.jump-input {
+  width: 56px; padding: 4px 6px; border-radius: 6px; text-align: center;
+  background: var(--card-bg2); border: 1px solid var(--border); color: var(--text); font-size: 12.5px;
+}
+.jump-input:focus { outline: none; border-color: var(--accent); }
+.jump-input::-webkit-inner-spin-button, .jump-input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.jump-input[type=number] { -moz-appearance: textfield; appearance: textfield; }
 
 /* ── Iconify 图标（MG 看板同款）── */
 .ic { display: inline-flex; vertical-align: middle; width: 1em; height: 1em; color: inherit; }
