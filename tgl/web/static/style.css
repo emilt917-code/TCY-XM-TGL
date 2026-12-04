@@ -79,6 +79,11 @@ select option { background: #1a1a2e; color: #e0e0e0; }
 button { cursor: pointer; transition: transform 0.15s, background 0.2s; border-left: 3px solid transparent; }
 button:hover { transform: translateY(-1px); background: var(--hover); }
 button:active { transform: translateY(0); }
+/* 防重复点击反馈（TCY 2026-12-04 项6）：tglBusy 禁用期间明确变灰+不可点 */
+button:disabled, button:disabled:hover {
+  opacity: 0.45; cursor: not-allowed; transform: none;
+  background: var(--card-bg2); filter: grayscale(0.6);
+}
 textarea { width: 100%; max-width: 640px; }
 
 /* ── 封面墙 ── */

@@ -225,11 +225,13 @@ class GameDB:
         import uuid as _uuid
         p = path if path else f"manual:{_uuid.uuid4().hex[:12]}"
         now = time.time()
+        # TCY 2026-12-04 项2：新建记录自动填「入库日期」= 今天（date_manual），天然排前可发现
+        today = time.strftime("%Y-%m-%d", time.localtime(now))
         codes = {"dlsite": [code] if code else [], "pro": [], "steam": []}
         cur = self.conn.execute(
             "INSERT INTO games(path, folder_name, title, codes, primary_code, "
-            "status, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?)",
-            (p, name, name, json.dumps(codes), code or None, "active", now, now))
+            "status, created_at, updated_at, date_manual) VALUES(?,?,?,?,?,?,?,?,?)",
+            (p, name, name, json.dumps(codes), code or None, "active", now, now, today))
         self.conn.commit()
         return cur.lastrowid
 

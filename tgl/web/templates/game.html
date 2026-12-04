@@ -27,7 +27,7 @@
       <button class="mini" id="btn-set-image-dir" style="margin-top:4px;">保存图片目录</button>
     </div>
     <details class="imgbasket">
-      <summary><span class="ic" data-icon="ph:image"></span> 本目录图片（{{ images | length }} 张，点击设为封面）{% if g.image_dir_manual %} <span class="hint">（自定义目录）</span>{% endif %}</summary>
+      <summary><span class="ic" data-icon="ph:image"></span> 本目录图片（{{ images | length }} 张，单击放大 · 双击设为封面）{% if g.image_dir_manual %} <span class="hint">（自定义目录）</span>{% endif %}</summary>
       <div class="imggrid">
     {% for img in images %}
       <img class="pick {% if img == g.cover_path %}cur{% endif %}"
@@ -81,14 +81,17 @@
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
-        <tr><th>下载日期</th><td>
-          <span class="val">{% set _date = g.date_manual or g.date %}{% if _date %}<a class="circle-link" href="{{ url_for('index', date_exact=_date) }}" title="筛选同一天（{{ _date }}）下载的游戏">{{ _date }}</a>{% else %}—{% endif %}{% if g.date_manual %} <span class="hint">（手写）</span>{% endif %}</span>
-          <button class="mini edit-btn" data-edit="date" title="手写日期（重扫不覆盖）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
+        <tr><th title="入库日期：你收进库的日期（文件夹名标注的日期；工具新建的记录=新建当天）">入库日期</th><td>
+          <span class="val">{% set _date = g.date_manual or g.date %}{% if _date %}<a class="circle-link" href="{{ url_for('index', date_exact=_date) }}" title="筛选同一天（{{ _date }}）入库的游戏">{{ _date }}</a>{% else %}—{% endif %}{% if g.date_manual %} <span class="hint">（手写）</span>{% endif %}</span>
+          <button class="mini edit-btn" data-edit="date" title="手写入库日期（重扫不覆盖）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-date" hidden>
-            <input type="text" id="date-input" class="fnum" value="{{ g.date_manual or g.date or '' }}" placeholder="YYYY-MM-DD" title="手写下载日期（重扫不覆盖）；清空保存=恢复目录名日期">
+            <input type="text" id="date-input" class="fnum" value="{{ g.date_manual or g.date or '' }}" placeholder="YYYY-MM-DD" title="手写入库日期（重扫不覆盖）；清空保存=恢复目录名日期">
             <button class="mini b-blue" id="btn-set-date">保存</button>
             <button class="mini" data-cancel>取消</button>
           </span>
+        </td></tr>
+        <tr><th title="发布日期：作品在 DLsite 的发售日（販売日），抓取 DLsite 信息自动获取">发布日期</th><td>
+          <span class="val">{% if release_date %}{{ release_date }}{% else %}—{% endif %}</span>
         </td></tr>
         <tr><th>引擎</th><td>
           <span class="val">{% if g.engine %}<a class="circle-link" href="{{ url_for('index', engine=g.engine) }}" title="筛选 {{ g.engine }} 引擎的游戏">{{ g.engine }}</a>{% else %}—{% endif %}{% if g.engine_manual %} <span class="hint">（手写）</span>{% endif %}</span>
@@ -274,9 +277,18 @@ function closeEdit(name) {
     const btn = td && td.querySelector('.edit-btn'); if (btn) btn.style.display = ''; }
 }
 
-/* ── 封面：点选/拖拽/上传/自动 ── */
+/* ── 封面：点选/拖拽/上传/自动 ──
+   九宫格交互（TCY 2026-12-04 项4 拍板）：单击=放大预览，双击=设为封面。
+   单击延迟 ~260ms 待发，若双击则取消单击放大，避免「双击设封面时先弹出放大」。 */
 document.querySelectorAll('.pick').forEach(img => {
-  img.onclick = async () => {
+  let clickTimer = null;
+  img.onclick = () => {
+    if (clickTimer) clearTimeout(clickTimer);
+    clickTimer = setTimeout(() => { tglLightbox(img.src); clickTimer = null; }, 260);
+  };
+  img.ondblclick = async (e) => {
+    e.preventDefault();
+    if (clickTimer) { clearTimeout(clickTimer); clickTimer = null; }  // 取消单击放大
     const r = await fetch(`/api/cover/${gid}`, {method: 'POST',
       headers: {'Content-Type': 'application/x-www-form-urlencoded'},
       body: 'image=' + encodeURIComponent(img.dataset.path)});
@@ -289,8 +301,6 @@ document.querySelectorAll('.pick').forEach(img => {
       tglToast('✗ 封面设置失败', false);
     }
   };
-  // 双击九宫格图片放大预览（单击=选封面，双击=放大，不冲突）
-  img.ondblclick = (e) => { e.preventDefault(); tglLightbox(img.src); };
 });
 document.getElementById('auto-cover').onclick = async () => {
   const r = await fetch(`/api/cover/${gid}`, {method: 'POST'});

@@ -1205,36 +1205,45 @@ def test_manual_record_visible_after_create(tmp_path):
 
 
 def test_date_sort_undated_sink(tmp_path):
-    """日期排序「无日期一律沉底」（TCY 2026-12-04 项3）：desc/asc 双向无日期都在最后。"""
+    """入库日期排序（TCY 2026-12-04 项2 拍板）：
+    - 老扫描记录未标注入库日期（date/date_manual 均空）→ desc/asc 双向沉底
+    - 新建记录自动填今天（date_manual=今天）→ 有日期天然排前
+    - desc 时有日期的最新在前"""
+    import time as _time
     from tgl.web.app import create_app, _SORT_FIELDS, _date_of
     from tgl.core.scanner import scan
     app = create_app(db_path=str(tmp_path / "db.sqlite"),
                      settings_path=str(tmp_path / "st.json"))
     db = app.config["DB"]
     c = app.test_client()
-    # 造两条扫描记录（显式 set_date_manual 控制日期）+ 一条无日期（手动创建）
     g = tmp_path / "g"
     (g / "[RJ00000001]新作").mkdir(parents=True)
     (g / "[RJ00000001]新作" / "a.exe").write_bytes(b"MZ")
     (g / "[RJ00000002]旧作").mkdir(parents=True)
     (g / "[RJ00000002]旧作" / "b.exe").write_bytes(b"MZ")
+    (g / "[RJ00000003]无日期老游戏").mkdir(parents=True)
+    (g / "[RJ00000003]无日期老游戏" / "c.exe").write_bytes(b"MZ")
     ids = [db.upsert_from_scan(rec) for rec in scan(str(g))]
     db.set_date_manual(ids[0], "2024-05-01")
     db.set_date_manual(ids[1], "2018-01-01")
-    r = c.post("/api/create_manual", data={"name": "无日期记录"})
+    undated_id = ids[2]  # 不 set 日期 → 真正无入库日期的老记录
+    # 新建记录自动填今天
+    r = c.post("/api/create_manual", data={"name": "新建记录"})
     manual_id = r.get_json()["id"]
+    today = _time.strftime("%Y-%m-%d")
+    assert _date_of(db.get_game(manual_id)) == today, "新建记录应自动填今天入库日期"
 
     key = _SORT_FIELDS["date"][2]
     for direction in ("desc", "asc"):
         games = sorted(db.list_games(order="id"), key=key, reverse=(direction == "desc"))
         # 模拟路由里的沉底特判
         games = [x for x in games if _date_of(x)] + [x for x in games if not _date_of(x)]
-        assert games[-1]["id"] == manual_id, f"{direction}: 无日期记录应沉底"
+        assert games[-1]["id"] == undated_id, f"{direction}: 无日期老记录应沉底"
         assert all(_date_of(x) for x in games[:-1]), f"{direction}: 前面都应有日期"
-    # desc 时最新日期在前
+    # desc 时新建记录（今天）排最前
     games = sorted(db.list_games(order="id"), key=key, reverse=True)
     games = [x for x in games if _date_of(x)] + [x for x in games if not _date_of(x)]
-    assert _date_of(games[0]) == "2024-05-01", "desc 最新日期在前"
+    assert _date_of(games[0]) == today, "desc 新建记录（今天）排最前"
 
 
 def test_detail_page_js_survives_regular_game(tmp_path):

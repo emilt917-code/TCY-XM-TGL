@@ -53,8 +53,26 @@ _PLAY_STATUS_META = {
 }
 
 def _date_of(g):
-    """有效下载日期：手写优先，其次扫描值（与详情页/筛选一致）。"""
+    """有效入库日期：手写优先，其次扫描值（文件夹名标注的日期；新建记录=新建当天）。"""
     return (g.get("date_manual") or g.get("date") or "").strip()
+
+
+def _release_date_of(g):
+    """发布日期（DLsite 販売日，TCY 2026-12-04 项1）：从 dlsite_meta.release_date 取并归一化。
+    支持 2024/05/01、2024-05-01、2024年5月1日 → 统一 YYYY-MM-DD；取不到返回空串。"""
+    import re as _re
+    try:
+        meta = json.loads(g.get("dlsite_meta") or "{}")
+    except ValueError:
+        return ""
+    raw = (meta.get("release_date") or "").strip()
+    if not raw:
+        return ""
+    m = _re.search(r"(20\d{2})[年/\-.](\d{1,2})[月/\-.](\d{1,2})", raw)
+    if m:
+        y, mo, d = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        return f"{y:04d}-{mo:02d}-{d:02d}"
+    return ""
 
 
 def _cover_source(g):
@@ -79,10 +97,13 @@ def _cover_source(g):
 
 
 _SORT_FIELDS = {
-    # date 排序：有日期按日期、无日期一律沉底（不再回退 created_at，TCY 2026-12-04 项3）
+    # 入库日期排序（TCY 2026-12-04 项2 拍板改名）：新建记录自动填今天天然排前，老文件没标注入库日期不明的沉底
     # key 返回 (有日期1/无日期0, 日期字符串)，排序处对 date 特判把无日期稳定沉底（双向都沉底）
-    "date": ("日期", "calendar-blank",
+    "date": ("入库日期", "calendar-blank",
              lambda g: (1 if _date_of(g) else 0, _date_of(g)), "desc"),
+    # 发布日期排序（TCY 2026-12-04 项1：DLsite 販売日，从 dlsite_meta 取归一化）
+    "release_date": ("发布日期", "calendar-check",
+                     lambda g: (1 if _release_date_of(g) else 0, _release_date_of(g)), "desc"),
     "last_played": ("最近运行", "joystick", lambda g: g.get("last_played") or 0, "desc"),
     "play_count": ("运行次数", "arrows-clockwise", lambda g: g.get("play_count") or 0, "desc"),
     "rating": ("个人评分", "star-fill", lambda g: g.get("rating") or 0, "desc"),
@@ -417,9 +438,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         _lbl, _ic, key_fn, _defdir = _SORT_FIELDS[sort_field]
         try:
             games = sorted(games, key=key_fn, reverse=(sort_dir == "desc"))
-            # date 特判：无日期项无论升/降序都稳定沉底（TCY 2026-12-04 项3）
+            # date/release_date 特判：无日期项无论升/降序都稳定沉底（TCY 2026-12-04 项2/项1）
             if sort_field == "date":
                 games = [g for g in games if _date_of(g)] + [g for g in games if not _date_of(g)]
+            elif sort_field == "release_date":
+                games = ([g for g in games if _release_date_of(g)]
+                         + [g for g in games if not _release_date_of(g)])
         except TypeError:
             games = sorted(games, key=lambda g: 0)
 
@@ -525,6 +549,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                               siblings=siblings, running_now=running_now, virtual=virtual,
                               dl_rating=dl_rating, dl_rating_count=dl_rating_count, g=g, images=imgs,
                               cover_source=_cover_source(g),
+                              release_date=_release_date_of(g),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/settings", methods=["GET", "POST"])
