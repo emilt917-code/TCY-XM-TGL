@@ -1638,3 +1638,42 @@ def test_app_reconnect_play_time(tmp_path, monkeypatch):
     assert lc.is_running(gid)                       # 运行中状态恢复
     assert db.get_game(gid)["play_seconds"] >= 99   # 停机时段补记
     lc.clear_session(gid)
+
+
+def test_delete_with_files_optional(tmp_path):
+    """删除连带磁盘文件（TCY 2026-12-05）：勾选才删目录，根外/根本身拒绝，先删文件后删记录。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["TESTING"] = True
+    db, st = app.config["DB"], app.config["SETTINGS"]
+    games = tmp_path / "games"
+    for name in ("[RJ01576207]a", "[RJ01576208]b"):
+        d = games / name
+        d.mkdir(parents=True)
+        (d / "Game.exe").write_bytes(b"MZ")
+    st.update(scan_root=str(games))
+    entries = scan(str(games))
+    gid_a = db.upsert_from_scan(next(e for e in entries if "01576207" in e.folder_name))
+    gid_b = db.upsert_from_scan(next(e for e in entries if "01576208" in e.folder_name))
+    c = app.test_client()
+    # 默认不勾：只删记录文件不动
+    r = c.post(f"/api/delete/{gid_a}", data={"delete_files": "0"})
+    assert r.get_json()["ok"] is True
+    assert (games / "[RJ01576207]a").exists() and db.get_game(gid_a) is None
+    # 勾选：目录+记录同删
+    r = c.post(f"/api/delete/{gid_b}", data={"delete_files": "1"})
+    assert r.get_json()["ok"] is True
+    assert not (games / "[RJ01576208]b").exists() and db.get_game(gid_b) is None
+    # 根外目录：拒绝且目录/记录保留
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "Game.exe").write_bytes(b"MZ")
+    gid_o = db.upsert_from_scan(next(e for e in scan(str(tmp_path))
+                                     if e.folder_name == "outside"))
+    r = c.post(f"/api/delete/{gid_o}", data={"delete_files": "1"})
+    assert r.status_code == 400 and outside.exists() and db.get_game(gid_o) is not None
+    # 根本身：拒绝
+    db._set(gid_o, path=str(games), game_root=str(games))
+    r = c.post(f"/api/delete/{gid_o}", data={"delete_files": "1"})
+    assert r.status_code == 400 and games.exists() and db.get_game(gid_o) is not None

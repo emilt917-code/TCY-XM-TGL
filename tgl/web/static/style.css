@@ -628,16 +628,16 @@ button.b-danger { border-left-color: #b71c1c; }
 .ps-dot-on_hold { background: #ef6c00; box-shadow: 0 0 4px rgba(239,108,0,0.6); }
 
 /* 手动添加模态框（TCY 2026-12-01） */
-#manual-modal {
+#manual-modal, #delete-modal {
   position: fixed; inset: 0; z-index: 500; background: rgba(0,0,0,0.55);
   display: flex; align-items: center; justify-content: center;
 }
-#manual-modal[hidden] { display: none; }
-#manual-modal .modal-box {
+#manual-modal[hidden], #delete-modal[hidden] { display: none; }
+#manual-modal .modal-box, #delete-modal .modal-box {
   width: min(480px, 92vw); background: var(--bg); border: 1px solid var(--border);
   border-radius: 12px; padding: 20px; box-shadow: 0 8px 40px rgba(0,0,0,0.5);
 }
-#manual-modal h3 { color: #4fc3f7; margin-bottom: 14px; }
+#manual-modal h3, #delete-modal h3 { color: #4fc3f7; margin-bottom: 14px; }
 #manual-modal .field input { width: 100%; }
 
 /* 搜索/筛选空结果提示（TCY 反馈：手动创建后找不到） */

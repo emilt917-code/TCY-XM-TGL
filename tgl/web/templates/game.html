@@ -669,17 +669,41 @@ document.getElementById('save-notes').onclick = () => tglBusy(
     const j = await r.json();
     tglToast(j.ok ? '✓ 备注已保存' : '✗ ' + (j.message || '备注保存失败'), j.ok);
   });
-document.getElementById('btn-delete').onclick = () => tglBusy(
-  document.getElementById('btn-delete'), async () => {
-    if (!confirm('确认删除该条库内记录？\n只删记录，磁盘游戏文件不动。\n注意：若游戏目录仍在，下次扫描会重新录入；目录已删除的（缺失记录）不会被重新录入。')) return;
-    const r = await fetch(`/api/delete/${gid}`, {method: 'POST'});
+// 删除记录（TCY 2026-12-05：弹窗可勾选连带永久删除磁盘目录，默认不勾+二次确认）
+const delModal = document.getElementById('delete-modal');
+document.getElementById('btn-delete').onclick = () => { delModal.hidden = false; };
+document.getElementById('delete-cancel').onclick = () => { delModal.hidden = true; };
+delModal.addEventListener('click', e => { if (e.target === delModal) delModal.hidden = true; });
+document.getElementById('delete-confirm').onclick = () => tglBusy(
+  document.getElementById('delete-confirm'), async () => {
+    const delFiles = document.getElementById('delete-files-cb').checked;
+    if (delFiles && !confirm('最后确认：永久删除整个游戏目录，文件不可恢复！确定继续？')) return;
+    const r = await fetch(`/api/delete/${gid}`, {method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: 'delete_files=' + (delFiles ? '1' : '0')});
     const j = await r.json();
     if (j.ok) {
       tglToast('✓ ' + j.message);
       setTimeout(() => { location.href = '/'; }, 1000);
     } else {
-      tglToast('✗ ' + (j.message || '删除失败'), false);
+      tglToast('✗ ' + (j.message || '删除失败'), false, 10000);
+      delModal.hidden = true;
     }
   });
 </script>
+
+<div id="delete-modal" hidden>
+  <div class="modal-box">
+    <h3>删除记录</h3>
+    <p style="word-break:break-all">「{{ g.folder_name }}」</p>
+    <p class="hint">只删记录：磁盘文件不动（目录仍在的话，下次扫描会重新录入；已缺失的不会）。</p>
+    <label style="display:block;margin:12px 0" title="勾选后游戏目录整体永久删除，不可恢复！">
+      <input type="checkbox" id="delete-files-cb"> 同时永久删除磁盘上的游戏目录（不可恢复）
+    </label>
+    <div style="display:flex;gap:10px;justify-content:flex-end">
+      <button id="delete-cancel">取消</button>
+      <button class="b-danger" id="delete-confirm">确认删除</button>
+    </div>
+  </div>
+</div>
 {% endblock %}

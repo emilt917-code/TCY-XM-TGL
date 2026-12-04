@@ -793,11 +793,31 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         g = db.get_game(game_id)
         if not g:
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        # TCY 2026-12-05：可选连带删除磁盘游戏目录（默认不勾，高危险）。
+        # 安全边界：仅生效扫描根内、非根本身、真实存在的目录；先删文件成功才删记录。
+        delete_files = request.form.get("delete_files") == "1"
+        if delete_files:
+            target = os.path.realpath(launcher_mod._effective_root(g))
+            roots = [os.path.realpath(r) for r in _scan_runner._roots()]
+            if not os.path.isdir(target):
+                return jsonify({"ok": False,
+                                "message": "目录不存在（虚拟/已缺失记录），无法连带删文件，请改用只删记录"}), 400
+            if not any(pathguard.path_within(target, r) and target != r for r in roots):
+                return jsonify({"ok": False,
+                                "message": "安全拦截：目标不在扫描根内或为根本身，拒绝删除"}), 400
+            import shutil
+            try:
+                shutil.rmtree(target)
+            except OSError as e:
+                return jsonify({"ok": False,
+                                "message": f"目录删除失败（记录已保留）：{e}"}), 500
+            oplog.log("DELETE", f"连带删除磁盘目录：{target}")
         ok = db.delete_game(game_id)
         if ok:
             _cleanup_cover_file(g.get("cover_path", ""), keep_game_id=game_id)
-            return jsonify({"ok": True,
-                            "message": f"已删除记录「{g['folder_name']}」（磁盘文件未动）"})
+            msg = f"已删除记录「{g['folder_name']}」"
+            msg += "（磁盘目录已一并删除）" if delete_files else "（磁盘文件未动）"
+            return jsonify({"ok": True, "message": msg})
         return jsonify({"ok": False, "message": "删除失败"}), 500
 
     @app.route("/api/cleanup_missing", methods=["POST"])
