@@ -112,7 +112,7 @@
           </span>
         </td></tr>
         <tr><th>游玩状态</th><td>
-          <select id="play-status" class="fctl" title="标记游玩状态（选择即保存）">
+          <select id="play-status" class="fctl ps-select" title="标记游玩状态（选择即保存，颜色区分：绿在玩/蓝通关/灰弃坑/橙搁置）">
             <option value="" {% if not g.play_status %}selected{% endif %}>未标记</option>
             <option value="playing" {% if g.play_status == 'playing' %}selected{% endif %}>在玩</option>
             <option value="cleared" {% if g.play_status == 'cleared' %}selected{% endif %}>已通关</option>
@@ -226,7 +226,7 @@
         <label class="fenable" title="勾选后忽略本地缓存强制重抓（元数据功能升级后用，如补 DLsite 评分）">
           <input type="checkbox" id="force-fetch">强制重抓
         </label>
-        <button class="b-green" id="btn-fetch-cover"><span class="ic" data-icon="ph:image"></span> 官方封面下载</button>
+        <button class="b-green" id="btn-fetch-cover" {% if cover_source == '抓取获取' %}disabled title="当前已是官方抓取封面，无需重复下载{% else %}title="从 DLsite 下载官方封面（会覆盖当前封面）{% endif %}"><span class="ic" data-icon="ph:image"></span> 官方封面下载</button>
       </div>
       <span id="fetch-msg" class="mono"></span>
       {% if g.dlsite_meta %}
@@ -352,6 +352,18 @@ document.querySelectorAll('.star').forEach(star => {
 });
 
 /* ── 元数据编辑保存 ── */
+// 游玩状态 select 颜色区分（TCY 2026-12-04 项4 附加）：按当前值给 select 上色
+function paintPlayStatus() {
+  const s = document.getElementById('play-status');
+  if (!s) return;
+  const map = {playing: '#2e7d32', cleared: '#1565c0', dropped: '#616161', on_hold: '#ef6c00'};
+  const c = map[s.value];
+  s.style.background = c || '';
+  s.style.color = c ? '#fff' : '';
+  s.style.borderColor = c || '';
+}
+paintPlayStatus();
+document.getElementById('play-status').addEventListener('change', paintPlayStatus);
 document.getElementById('play-status').addEventListener('change', async () => {
   const v = document.getElementById('play-status').value;
   const r = await fetch(`/api/edit_meta/${gid}`, {method: 'POST',
@@ -579,8 +591,13 @@ document.getElementById('btn-diagnose').onclick = () => tglBusy(
 })();
 
 /* ── DLsite 区 ── */
-document.getElementById('btn-fetch-cover').onclick = () => tglBusy(
-  document.getElementById('btn-fetch-cover'), async () => {
+document.getElementById('btn-fetch-cover').onclick = () => {
+  // TCY 2026-12-04 项1：自定义/上传封面时点抓取官方图，弹确认窗（会覆盖当前自定义封面）
+  const src = '{{ cover_source }}';
+  if (src === '手动上传' || src === '目录自动识别') {
+    if (!confirm('当前封面是你' + (src === '手动上传' ? '手动上传' : '自定义目录选取') + '的图片。\n\n下载官方封面会覆盖它（旧图会被清理）。\n\n确定要用官方封面替换吗？')) return;
+  }
+  tglBusy(document.getElementById('btn-fetch-cover'), async () => {
     const msg = document.getElementById('fetch-msg');
     msg.textContent = '下载官方封面…';
     const r = await fetch(`/api/cover_from_dlsite/${gid}`, {method: 'POST'});
@@ -594,6 +611,7 @@ document.getElementById('btn-fetch-cover').onclick = () => tglBusy(
       tglToast('✗ ' + (j.message || '封面下载失败'), false);
     }
   });
+};
 document.getElementById('btn-fetch').onclick = () => tglBusy(
   document.getElementById('btn-fetch'), async () => {
     const msg = document.getElementById('fetch-msg');

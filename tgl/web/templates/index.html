@@ -63,9 +63,9 @@
 
     {% if play_status_all %}
     <div class="fgroup"><div class="flabel">🎯 游玩状态</div>
-      <div class="chips">
+      <div class="ps-grid">
         {% for ps, meta_p in play_status_all %}
-        <label class="chip chip-ps"><input type="checkbox" name="play_status" value="{{ ps }}" {% if ps in play_status_sel %}checked{% endif %}><span><i class="ps-dot ps-dot-{{ ps }}"></i>{{ meta_p.label }} <em>{{ meta_p.n }}</em></span></label>
+        <label class="ps-block ps-block-{{ ps }} {% if ps in play_status_sel %}sel{% endif %}"><input type="checkbox" name="play_status" value="{{ ps }}" {% if ps in play_status_sel %}checked{% endif %}><span class="ps-block-label">{{ meta_p.label }}</span><span class="ps-block-n">{{ meta_p.n }}</span></label>
         {% endfor %}
       </div>
     </div>
@@ -79,33 +79,36 @@
     </div>
 
     {% if versions_all %}
-    <div class="fgroup"><div class="flabel"><span class="ic" data-icon="ph:game-controller"></span> 版本 <span class="flabel-note">来自目录名自动提取，详情页可手写覆盖</span></div>
+    <details class="fsub">
+      <summary class="flabel"><span class="ic" data-icon="ph:game-controller"></span> 版本 <span class="flabel-note">来自目录名自动提取，详情页可手写覆盖</span></summary>
       <div class="chips scrollarea">
         {% for v in versions_all %}
         {% set n = versions_count[v] %}
         <label class="chip"><input type="checkbox" name="version" value="{{ v }}" {% if v in versions_sel %}checked{% endif %}><span>v{{ v }} <em>{{ n }}</em></span></label>
         {% endfor %}
       </div>
-    </div>
+    </details>
     {% endif %}
 
     {% if circles_all %}
-    <div class="fgroup"><div class="flabel"><span class="ic" data-icon="ph:buildings"></span> 作者/社团 <span class="flabel-note">提取规则：DLsite 元数据优先 → 目录名括号段启发式（含日文假名/纯拉丁的段优先，跳过日期、番号、体裁词、体积、版本号段）。未抓取且命名不规范的游戏可能缺失或误提，抓取后以元数据为准</span></div>
+    <details class="fsub">
+      <summary class="flabel"><span class="ic" data-icon="ph:buildings"></span> 作者/社团 <span class="flabel-note">DLsite 元数据优先 → 目录名括号段启发式提取，抓取后以元数据为准</span></summary>
       <div class="chips scrollarea">
         {% for c, n in circles_all %}
         <label class="chip"><input type="checkbox" name="circle" value="{{ c }}" {% if c in circles_sel %}checked{% endif %}><span>{{ c }} <em>{{ n }}</em></span></label>
         {% endfor %}
       </div>
-    </div>
+    </details>
     {% endif %}
 
-    <div class="fgroup"><div class="flabel"><span class="ic" data-icon="ph:tag"></span> 标签 <span class="flabel-note">多选 = 任一命中即显示</span></div>
+    <details class="fsub">
+      <summary class="flabel"><span class="ic" data-icon="ph:tag"></span> 标签 <span class="flabel-note">多选 = 任一命中即显示</span></summary>
       <div class="chips scrollarea">
         {% for t, n in tags_all %}
         <label class="chip"><input type="checkbox" name="tag" value="{{ t }}" {% if t in tags_sel %}checked{% endif %}><span>{{ t }} <em>{{ n }}</em></span></label>
         {% endfor %}
       </div>
-    </div>
+    </details>
 
     <div class="fgroup frange">
       <div class="frow">
@@ -123,7 +126,7 @@
         </select>
       </div>
       <div class="frow">
-        <span class="flabel"><span class="ic" data-icon="ph:calendar-blank"></span> 年份</span>
+        <span class="flabel"><span class="ic" data-icon="ph:calendar-blank"></span> 入库年份</span>
         <div class="sliderunit">
           <b class="fval" id="yearFromVal">{{ year_from or '不限' }}</b>
           <input type="range" name="year_from" class="fslider" min="{{ years_all[0] if years_all else 2000 }}" max="{{ years_all[-1] if years_all else 2030 }}" step="1" value="{{ year_from or (years_all[0] if years_all else 2000) }}" title="起始年份（拖到最左=不限）">
@@ -131,6 +134,13 @@
           <input type="range" name="year_to" class="fslider" min="{{ years_all[0] if years_all else 2000 }}" max="{{ years_all[-1] if years_all else 2030 }}" step="1" value="{{ year_to or (years_all[-1] if years_all else 2030) }}" title="截止年份（拖到最右=不限）">
           <b class="fval" id="yearToVal">{{ year_to or '不限' }}</b>
         </div>
+      </div>
+      <div class="frow">
+        <span class="flabel" title="发布日期=DLsite 販売日，需先抓取元数据"><span class="ic" data-icon="ph:calendar-check"></span> 发布年份</span>
+        <select name="release_year" class="fctl" title="按发布日期（DLsite 販売日）的年份筛选，需先抓取元数据">
+          <option value="">不限</option>
+          {% for y in release_years_all %}<option value="{{ y }}" {% if release_year == y %}selected{% endif %}>{{ y }} 年</option>{% endfor %}
+        </select>
       </div>
       <div class="frow">
         <span class="flabel"><span class="ic" data-icon="ph:hard-drives"></span> 体积 GB</span>

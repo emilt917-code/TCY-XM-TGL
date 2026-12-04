@@ -379,8 +379,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         year_from = request.args.get("year_from", "", type=str).strip()
         year_to = request.args.get("year_to", "", type=str).strip()
         date_exact = request.args.get("date_exact", "", type=str).strip()  # TCY 2026-12-04：详情页点日期→同一天精确筛选
+        release_year = request.args.get("release_year", "", type=str).strip()  # TCY 2026-12-04 项4：发布日期年份筛选
 
         all_games = db.list_games(order="id")
+        release_years_all = sorted({_release_date_of(g)[:4] for g in all_games if _release_date_of(g)}, reverse=True)
 
         # ── 筛选器候选项（基于全量库）──
         engines_all = sorted(Counter(g["engine"] for g in all_games).items(),
@@ -457,6 +459,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         # 同一天精确筛选（详情页点下载日期跳转；date_manual 优先于扫描 date）
         if date_exact:
             games = [g for g in games if (g.get("date_manual") or g.get("date") or "") == date_exact]
+        # 发布日期年份筛选（TCY 2026-12-04 项4：DLsite 販売日，从 meta 归一化取年份）
+        if release_year:
+            games = [g for g in games if _release_date_of(g)[:4] == release_year]
 
         # 滑块默认停在极值=未启用，不计入生效数也不参与过滤
         year_used = bool(year_from and (not years_all or year_from > years_all[0])) \
@@ -464,7 +469,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         size_used = bool(size_min or size_max)
         active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
                                              versions_sel, play_status_sel,
-                                             rating_min, year_used, size_used, date_exact))
+                                             rating_min, year_used, size_used, date_exact, release_year))
 
         # ── 排序（#2：字段字典 + 点击切向）──
         _lbl, _ic, key_fn, _defdir = _SORT_FIELDS[sort_field]
@@ -519,6 +524,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                engines_sel=engines_sel, circles_sel=circles_sel,
                                tags_sel=tags_sel, rating_min=rating_min,
                                size_min=size_min, size_max=size_max,
+                               release_year=release_year, release_years_all=release_years_all,
                                year_from=year_from, year_to=year_to,
                                year_used=year_used, size_used=size_used,
                                dl_rating_min=dl_rating_min,

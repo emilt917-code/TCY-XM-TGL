@@ -544,6 +544,37 @@ a.tag-link { color: #4fc3f7; }
 
 .cover-source { font-size: 11px; color: var(--muted); text-align: center; margin-top: 4px; }
 
+/* ── 筛选器子折叠（TCY 2026-12-04 项4：版本/作者社团/标签默认收起，防滚动干扰）── */
+details.fsub { border: none; }
+details.fsub > summary.flabel {
+  cursor: pointer; list-style: none; user-select: none;
+  display: flex; align-items: center; gap: 4px;
+}
+details.fsub > summary.flabel::-webkit-details-marker { display: none; }
+details.fsub > summary.flabel::before {
+  content: '▸'; color: var(--muted); font-size: 11px; transition: transform .15s;
+}
+details.fsub[open] > summary.flabel::before { content: '▾'; }
+details.fsub > summary.flabel:hover { color: var(--accent); }
+
+/* ── 游玩状态色块（TCY 2026-12-04 项4：大色块满宽，取代小圆点 chips）── */
+.ps-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 4px; }
+.ps-block {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 10px 4px; border-radius: 8px; cursor: pointer; gap: 2px;
+  border: 1.5px solid transparent; transition: transform .12s, box-shadow .12s, border-color .12s;
+  color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.25);
+}
+.ps-block input { position: absolute; opacity: 0; pointer-events: none; }
+.ps-block-label { font-size: 13px; font-weight: 600; }
+.ps-block-n { font-size: 11px; opacity: .85; }
+.ps-block:hover { transform: translateY(-1px); }
+.ps-block-playing { background: #2e7d32; }
+.ps-block-cleared { background: #1565c0; }
+.ps-block-dropped { background: #616161; }
+.ps-block-on_hold { background: #ef6c00; }
+.ps-block.sel { border-color: #fff; box-shadow: 0 0 0 2px var(--accent), 0 2px 10px rgba(0,0,0,.3); }
+
 /* ── 图片灯箱（TCY 2026-12-04 项2）── */
 #tgl-lightbox {
   position: fixed; inset: 0; z-index: 9999;
