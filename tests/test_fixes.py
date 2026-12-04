@@ -1772,3 +1772,27 @@ def test_play_status_block_label_rendered(tmp_path):
     r = app.test_client().get("/")
     assert r.status_code == 200
     assert "ps-block-label".encode() in r.data and "在玩".encode() in r.data
+
+
+def test_filter_group_auto_open_when_selected(tmp_path):
+    """筛选分组折叠：默认折叠，有选中值的分组自动展开（TCY 2026-12-05 反馈）。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["TESTING"] = True
+    db, st = app.config["DB"], app.config["SETTINGS"]
+    games = tmp_path / "g"
+    d = games / "[RJ01576207]a"
+    d.mkdir(parents=True)
+    (d / "Game.exe").write_bytes(b"MZ")
+    st.update(scan_root=str(games))
+    db.upsert_from_scan(scan(str(games))[0])
+    import re as _re
+    c = app.test_client()
+    html = c.get("/").data.decode()
+    # 默认：分组折叠（无 open 属性；Jinja 空属性留尾空格）
+    tags = _re.findall(r'<details class="fsub"[^>]*>', html)
+    assert tags and all("open" not in t for t in tags)
+    # 选中标签后：标签分组自动展开
+    html = c.get("/?tag=ADV").data.decode()
+    assert '<details class="fsub" open>' in html

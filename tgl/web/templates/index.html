@@ -80,8 +80,8 @@
     </div>
 
     {% if versions_all %}
-    <details class="fsub">
-      <summary class="flabel"><span class="ic" data-icon="ph:game-controller"></span> 版本 <span class="flabel-note">来自目录名自动提取，详情页可手写覆盖</span></summary>
+    <details class="fsub" {% if versions_sel %}open{% endif %}>
+      <summary class="flabel"><span class="ic" data-icon="ph:game-controller"></span> 版本 <span class="flabel-note">来自目录名自动提取，详情页可手写覆盖；有选中值时自动展开</span></summary>
       <div class="chips scrollarea">
         {% for v in versions_all %}
         {% set n = versions_count[v] %}
@@ -92,8 +92,8 @@
     {% endif %}
 
     {% if circles_all %}
-    <details class="fsub">
-      <summary class="flabel"><span class="ic" data-icon="ph:buildings"></span> 作者/社团 <span class="flabel-note">DLsite 元数据优先 → 目录名括号段启发式提取，抓取后以元数据为准</span></summary>
+    <details class="fsub" {% if circles_sel %}open{% endif %}>
+      <summary class="flabel"><span class="ic" data-icon="ph:buildings"></span> 作者/社团 <span class="flabel-note">DLsite 元数据优先 → 目录名括号段启发式提取，抓取后以元数据为准；有选中值时自动展开</span></summary>
       <div class="chips scrollarea">
         {% for c, n in circles_all %}
         <label class="chip"><input type="checkbox" name="circle" value="{{ c }}" {% if c in circles_sel %}checked{% endif %}><span>{{ c }} <em>{{ n }}</em></span></label>
@@ -102,8 +102,8 @@
     </details>
     {% endif %}
 
-    <details class="fsub">
-      <summary class="flabel"><span class="ic" data-icon="ph:tag"></span> 标签 <span class="flabel-note">多选 = 任一命中即显示</span></summary>
+    <details class="fsub" {% if tags_sel %}open{% endif %}>
+      <summary class="flabel"><span class="ic" data-icon="ph:tag"></span> 标签 <span class="flabel-note">多选 = 任一命中即显示；有选中值时自动展开</span></summary>
       <div class="chips scrollarea">
         {% for t, n in tags_all %}
         <label class="chip"><input type="checkbox" name="tag" value="{{ t }}" {% if t in tags_sel %}checked{% endif %}><span>{{ t }} <em>{{ n }}</em></span></label>
