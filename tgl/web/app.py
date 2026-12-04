@@ -1663,8 +1663,35 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     latest = g["date"]
         top_tags = sorted(tags.items(), key=lambda kv: -kv[1])[:10]
         top_engines = sorted(stats["engines"].items(), key=lambda kv: -kv[1])
+        # 游玩统计（TCY 2026-12-04：数据已采集 play_count/play_seconds/last_played，只差呈现）
+        all_games = db.list_games()
+        played = [g for g in all_games if (g.get("play_count") or 0) > 0]
+        total_seconds = sum(g.get("play_seconds") or 0 for g in all_games)
+        total_plays = sum(g.get("play_count") or 0 for g in all_games)
+        # 最常玩 Top10（按总时长）
+        top_played = sorted(played, key=lambda g: -(g.get("play_seconds") or 0))[:10]
+        max_play_sec = (top_played[0].get("play_seconds") or 1) if top_played else 1
+        # 最近游玩 Top5（按 last_played）
+        recent_played = sorted([g for g in played if g.get("last_played")],
+                               key=lambda g: g["last_played"], reverse=True)[:5]
+        # 游玩状态分布
+        ps_dist = {}
+        for g in all_games:
+            ps = g.get("play_status") or ""
+            if ps:
+                ps_dist[ps] = ps_dist.get(ps, 0) + 1
+        play_stats = {
+            "played_count": len(played),
+            "total_seconds": total_seconds,
+            "total_plays": total_plays,
+            "avg_seconds": (total_seconds // total_plays) if total_plays else 0,
+            "top_played": top_played,
+            "max_play_sec": max_play_sec,
+            "recent_played": recent_played,
+            "ps_dist": ps_dist,
+        }
         return render_template("stats.html", stats=stats,
-                               top_tags=top_tags,
+                               top_tags=top_tags, play_stats=play_stats,
                                top_engines=top_engines, tag_count=len(tags), ratings=ratings,
                                max_year_count=max(years.values()) if years else 1,
                                years=sorted(years.items()), latest=latest, version=tgl.VERSION, author=tgl.AUTHOR)

@@ -14,6 +14,59 @@
 </div>
 
 <div class="glass page-card">
+  <h2 class="sec"><span class="ic" data-icon="ph:game-controller"></span> 游玩统计 <span class="sum-badge">玩过 {{ play_stats.played_count }} / {{ stats.total }} 款 · 共 {{ play_stats.total_plays }} 次</span></h2>
+  <div class="stat-grid">
+    <div class="stat-item"><div class="stat-num" style="font-size:22px;">{{ play_stats.total_seconds | durationfmt }}</div><div class="stat-label">总游玩时长</div></div>
+    <div class="stat-item"><div class="stat-num">{{ play_stats.total_plays }}</div><div class="stat-label">总启动次数</div></div>
+    <div class="stat-item"><div class="stat-num" style="font-size:22px;">{{ play_stats.avg_seconds | durationfmt }}</div><div class="stat-label">平均单次时长</div></div>
+    <div class="stat-item"><div class="stat-num">{{ play_stats.played_count }}</div><div class="stat-label">玩过的游戏</div></div>
+  </div>
+
+  <details class="statsec" open>
+    <summary><span class="ic" data-icon="ph:trophy"></span> 最常玩 TOP10 <span class="sum-badge">按总时长排序</span></summary>
+    <div class="statsec-body">
+      {% if play_stats.top_played %}
+      <div class="barlist">
+        {% for g in play_stats.top_played %}
+        <div class="barrow"><span class="barlabel" title="{{ g.title_manual or g.title or g.folder_name }}">#{{ loop.index }} {{ (g.title_manual or g.title or g.folder_name) | truncate(22) }}</span>
+          <div class="bartrack"><div class="barfill alt" style="width: {{ ((g.play_seconds or 0) / play_stats.max_play_sec * 100) | round(1) }}%"></div></div>
+          <span class="barnum">{{ (g.play_seconds or 0) | durationfmt }} · {{ g.play_count }}次</span></div>
+        {% endfor %}
+      </div>
+      {% else %}<div class="empty-tip">还没有游玩记录，启动游戏后自动统计</div>{% endif %}
+    </div>
+  </details>
+
+  <details class="statsec">
+    <summary><span class="ic" data-icon="ph:clock-counter-clockwise"></span> 最近游玩 <span class="sum-badge">最近 {{ play_stats.recent_played | length }} 款</span></summary>
+    <div class="statsec-body">
+      {% if play_stats.recent_played %}
+      <div class="barlist">
+        {% for g in play_stats.recent_played %}
+        <div class="barrow"><span class="barlabel" title="{{ g.title_manual or g.title or g.folder_name }}">{{ (g.title_manual or g.title or g.folder_name) | truncate(26) }}</span>
+          <span class="barnum" style="margin-left:auto;">{{ (g.last_played or 0) | timestampdate }} · {{ (g.play_seconds or 0) | durationfmt }}</span></div>
+        {% endfor %}
+      </div>
+      {% else %}<div class="empty-tip">暂无最近游玩记录</div>{% endif %}
+    </div>
+  </details>
+
+  <details class="statsec">
+    <summary><span class="ic" data-icon="ph:bookmark"></span> 游玩状态分布 <span class="sum-badge">{{ play_stats.ps_dist.values() | sum }} 款已标记</span></summary>
+    <div class="statsec-body">
+      <div class="barlist">
+        {% for key, label, color in [('playing','在玩','#2e7d32'),('cleared','通关','#1565c0'),('on_hold','搁置','#ef6c00'),('dropped','弃坑','#616161')] %}
+        {% set n = play_stats.ps_dist.get(key, 0) %}
+        <div class="barrow"><span class="barlabel"><i class="ps-dot" style="background:{{color}};box-shadow:0 0 6px {{color}};"></i> {{ label }}</span>
+          <div class="bartrack"><div class="barfill" style="width: {{ (n / (play_stats.ps_dist.values() | sum or 1) * 100) | round(1) }}%;background:{{color}};"></div></div>
+          <span class="barnum">{{ n }}</span></div>
+        {% endfor %}
+      </div>
+    </div>
+  </details>
+</div>
+
+<div class="glass page-card">
   <h2 class="sec">分布明细</h2>
 
   <details class="statsec" open>
