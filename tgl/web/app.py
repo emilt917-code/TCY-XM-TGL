@@ -165,6 +165,7 @@ _FULL_GAME_FIELDS = [
     ("root_override", "root_override", None),
     ("image_dir_manual", "image_dir_manual", None),  # TCY 2026-12-03 FB8 手写图片目录
     ("linked_ids", "linked_ids", None),  # TCY 2026-12-04 FB5-B 手动关联同作 id 列表
+    ("excluded_ids", "excluded_ids", None),  # TCY 2026-12-05 人工排除同作名单（解除连自动聚类也屏蔽）
     ("dlsite_meta", "dlsite_meta", "dlsite_meta"),
     ("version", "version_manual", None),
     ("date", "date_manual", None),
@@ -581,9 +582,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             manual_linked = set(json.loads(g.get("linked_ids") or "[]"))
         except ValueError:
             manual_linked = set()
+        try:
+            manual_excluded = set(json.loads(g.get("excluded_ids") or "[]"))
+        except ValueError:
+            manual_excluded = set()
         for x in db.list_games():
-            if x["id"] == g["id"]:
-                continue
+            if x["id"] == g["id"] or x["id"] in manual_excluded:
+                continue   # 人工排除（TCY 2026-12-05：解除关联连自动聚类也屏蔽）
             if x["id"] in manual_linked:
                 siblings.append(x)   # ③手动绑定（FB5-B 人工兑底）
                 continue
@@ -1389,15 +1394,27 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError:
                 return set()
         ga, ta = _ids(g), _ids(t)
+
+        def _ex(rec):
+            try:
+                return set(_json.loads(rec.get("excluded_ids") or "[]"))
+            except ValueError:
+                return set()
+        gx, tx = _ex(g), _ex(t)
         # TCY 2026-12-04 问题5：幂等操作不再假报生效——已关联再关联/未关联再解除
         # 返回 changed=False + 明确提示，前端不刷新；真实变化才 changed=True。
         if unlink:
-            existed = target_id in ga or game_id in ta
+            existed = (target_id in ga or game_id in ta
+                       or target_id not in gx or game_id not in tx)
             if not existed:
                 return jsonify({"ok": True, "changed": False,
                                 "message": f"#{game_id} 与 #{target_id} 本未关联，无需解除"})
             ga.discard(target_id)
             ta.discard(game_id)
+            # TCY 2026-12-05 实测：真同款（码交集/标题归一化自动聚类）解除不了——
+            # 解除时双方 excluded_ids 互记，自动聚类也被人工屏蔽；重新关联时移除。
+            gx.add(target_id)
+            tx.add(game_id)
             action = "解除关联"
         else:
             existed = target_id in ga and game_id in ta
@@ -1406,9 +1423,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                 "message": f"#{game_id} 与 #{target_id} 已是关联状态，无需重复操作"})
             ga.add(target_id)
             ta.add(game_id)
+            gx.discard(target_id)
+            tx.discard(game_id)
             action = "关联同作"
-        db._set(game_id, linked_ids=_json.dumps(sorted(ga)))
-        db._set(target_id, linked_ids=_json.dumps(sorted(ta)))
+        db._set(game_id, linked_ids=_json.dumps(sorted(ga)),
+                excluded_ids=_json.dumps(sorted(gx)))
+        db._set(target_id, linked_ids=_json.dumps(sorted(ta)),
+                excluded_ids=_json.dumps(sorted(tx)))
         oplog.log("LINK-SIBLING", f"#{game_id} ↔ #{target_id} {action}")
         return jsonify({"ok": True, "changed": True, "message": f"已{action}：#{game_id} ↔ #{target_id}"})
 

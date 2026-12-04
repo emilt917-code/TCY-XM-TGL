@@ -103,6 +103,8 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN image_dir_manual TEXT DEFAULT ''")  # 手写图片目录（重扫不覆盖，TCY 2026-12-03 FB8）
         if "linked_ids" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN linked_ids TEXT DEFAULT '[]'")  # 手动关联同作 id 列表（FB5-B 双向绑定，TCY 2026-12-04）
+        if "excluded_ids" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN excluded_ids TEXT DEFAULT '[]'")  # 人工排除同作名单（解除关联连自动聚类也屏蔽，TCY 2026-12-05）
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close
@@ -290,6 +292,8 @@ class GameDB:
         fields["last_played"] = max(new.get("last_played") or 0, old.get("last_played") or 0)
         if old.get("linked_ids"):
             fields["linked_ids"] = old["linked_ids"]
+        if old.get("excluded_ids"):
+            fields["excluded_ids"] = old["excluded_ids"]
         cp = old.get("cover_path") or ""
         if cp:
             if old.get("path") and cp.startswith(old["path"]):
@@ -299,14 +303,15 @@ class GameDB:
                 fields["cover_path"] = cp
         self._set(new_id, **fields)
         for g in self.list_games():
-            try:
-                ids = set(json.loads(g.get("linked_ids") or "[]"))
-            except ValueError:
-                continue
-            if old_id in ids:
-                ids.discard(old_id)
-                ids.add(new_id)
-                self._set(g["id"], linked_ids=json.dumps(sorted(ids)))
+            for field in ("linked_ids", "excluded_ids"):
+                try:
+                    ids = set(json.loads(g.get(field) or "[]"))
+                except ValueError:
+                    continue
+                if old_id in ids:
+                    ids.discard(old_id)
+                    ids.add(new_id)
+                    self._set(g["id"], **{field: json.dumps(sorted(ids))})
         self.delete_game(old_id)
 
     def record_play(self, game_id: int):

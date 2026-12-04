@@ -1719,3 +1719,37 @@ def test_delete_trash_restore(tmp_path, monkeypatch):
     r = c.post("/api/trash_purge", data={"id": items[0]["id"]})
     assert r.get_json()["ok"] is True
     assert trash_mod.list_items() == []
+
+
+def test_link_sibling_excludes_auto_cluster(tmp_path):
+    """真同款解除（TCY 2026-12-05 实测）：excluded_ids 屏蔽自动聚类，重新关联恢复。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["TESTING"] = True
+    db = app.config["DB"]
+    games = tmp_path / "g"
+    for name in ("[RJ01083328]ナーテイル A", "[RJ01083328]ナーテイル B"):
+        d = games / name
+        d.mkdir(parents=True)
+        (d / "Game.exe").write_bytes(b"MZ")
+    entries = scan(str(games))
+    gid_a = db.upsert_from_scan(next(e for e in entries if e.folder_name.endswith("A")))
+    gid_b = db.upsert_from_scan(next(e for e in entries if e.folder_name.endswith("B")))
+    c = app.test_client()
+    # 同码自动聚类：A 页显示 1 个同作（siblings 列表只渲版本/日期/体积，以数量断言）
+    assert "同作品其他版本（1 个".encode() in c.get(f"/game/{gid_a}").data
+    # 解除 → excluded_ids 双方互记，自动聚类被屏蔽
+    j = c.post(f"/api/link_sibling/{gid_a}",
+               data={"target": str(gid_b), "unlink": "1"}).get_json()
+    assert j["ok"] and j["changed"] is True
+    assert "同作品其他版本（0 个".encode() in c.get(f"/game/{gid_a}").data
+    assert "同作品其他版本（0 个".encode() in c.get(f"/game/{gid_b}").data
+    # 重复解除 → 本未关联（幂等提示）
+    j = c.post(f"/api/link_sibling/{gid_a}",
+               data={"target": str(gid_b), "unlink": "1"}).get_json()
+    assert j["changed"] is False and "本未关联" in j["message"]
+    # 重新关联 → excluded 移除，恢复显示
+    j = c.post(f"/api/link_sibling/{gid_a}", data={"target": str(gid_b)}).get_json()
+    assert j["ok"] and j["changed"] is True
+    assert "同作品其他版本（1 个".encode() in c.get(f"/game/{gid_a}").data
