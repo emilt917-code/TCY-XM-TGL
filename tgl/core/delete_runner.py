@@ -41,8 +41,44 @@ class DeleteRunner:
         for t in self._tasks.values():
             if t.get("state") in ("pending", "running"):
                 t["state"] = "interrupted"
-                t["message"] = self._diagnose_interrupt(t)
+                repaired = self._repair_trash_index(t)
+                t["message"] = ("已自动补登回收站记录，可到设置页回收站直接恢复（目录完整）"
+                                if repaired else self._diagnose_interrupt(t))
         self._save()
+
+    def _repair_trash_index(self, t: dict):
+        """T3 场景修复（TCY 2026-12-05 全场景实测）：同盘 rename 完成、index 未写时，
+        回收站目录完整但列表不可见。任务文件里有 target+game 记录，补写 index → 可正常恢复。
+        跨盘 copy 半途（目录不完整）不补——保持 orphan 仅可清理。"""
+        try:
+            target = t.get("target") or ""
+            if os.path.isdir(target):
+                return False  # 源目录还在 = 没 move 成功（跨盘半途），无需修
+            tid_guess = None
+            trash_dir = trash_mod._dir()
+            gid = t.get("game_id")
+            for name in os.listdir(trash_dir):
+                if name.endswith(f"_{gid}") and os.path.isdir(os.path.join(trash_dir, name)):
+                    tid_guess = name
+                    break
+            if not tid_guess:
+                return False
+            full_dir = os.path.join(trash_dir, tid_guess)
+            items = trash_mod._load()
+            if any(x["id"] == tid_guess for x in items):
+                return False  # 已有记录（T4 场景）
+            if not any(os.scandir(full_dir)):
+                return False  # 空目录不补
+            items.append({"id": tid_guess, "orig_path": target,
+                          "folder_name": t.get("folder_name") or "",
+                          "deleted_at": t.get("started_at") or time.time(),
+                          "record": t.get("game") or {"id": gid,
+                                                       "folder_name": t.get("folder_name") or ""}})
+            trash_mod._save(items)
+            _oplog("DELETE", f"中断修复：回收站记录已补登，可正常恢复 — {t.get('folder_name')}")
+            return True
+        except OSError:
+            return False
 
     @staticmethod
     def _diagnose_interrupt(t: dict) -> str:
@@ -74,7 +110,8 @@ class DeleteRunner:
                 "folder_name": game.get("folder_name") or "",
                 "state": "pending", "message": "等待删除…",
                 "started_at": time.time(), "finished_at": 0,
-                "trash_id": "", "size_bytes": game.get("size_bytes") or 0}
+                "trash_id": "", "size_bytes": game.get("size_bytes") or 0,
+                "game": game}  # 全字段记录：中断修复补登 index 后 restore_record 要用
         with self._lock:
             self._tasks[tid] = task
             self._save()

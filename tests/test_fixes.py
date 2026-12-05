@@ -2019,3 +2019,45 @@ def test_interrupt_diagnose_source_intact(tmp_path, monkeypatch):
     assert "完整未丢数据" in m1 and "重新删除" in m1
     m2 = DeleteRunner._diagnose_interrupt({"target": str(tmp_path / "gone")})
     assert "已不存在" in m2
+
+
+def test_interrupt_t3_repair_recoverable(tmp_path, monkeypatch):
+    """T3 场景（TCY 2026-12-05 实测命中）：同盘 rename 完成 index 未写 →
+    重启自动补登 index（任务文件有 target+game 全字段），回收站可正常恢复，不再 orphan。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "data"))
+    from tgl.core import trash as trash_mod
+    from tgl.core.delete_runner import DeleteRunner, _tasks_file
+    from tgl.core.db import GameDB
+    db = GameDB(str(tmp_path / "db.sqlite"))
+    # 造 T3 现场：回收站里有完整目录，index.json 无记录，任务文件 running 残留
+    trash_dir = tmp_path / "data" / "_trash"
+    partial = trash_dir / "1796454101536_1"
+    partial.mkdir(parents=True)
+    (partial / "Game.exe").write_bytes(b"MZ")
+    (partial / "data.bin").write_bytes(b"x" * 100)
+    orig = tmp_path / "games" / "[RJ276037]大学の乱闘"  # 原路径已不存在（rename 走了）
+    import json
+    task = {"del_1_1": {"id": "del_1_1", "game_id": 1, "state": "running",
+                        "target": str(orig), "folder_name": "[RJ276037]大学の乱闘",
+                        "started_at": 1796454101.536,
+                        "game": {"id": 1, "folder_name": "[RJ276037]大学の乱闘",
+                                 "path": str(orig), "rating": 4}}}
+    import os as _os
+    _os.makedirs(_os.path.dirname(_tasks_file()), exist_ok=True)
+    with open(_tasks_file(), "w", encoding="utf-8") as f:
+        f.write(json.dumps(task))
+    # 重启 → 自动补登
+    runner = DeleteRunner(db)
+    latest = runner.latest()
+    assert latest["state"] == "interrupted"
+    assert "已自动补登" in latest["message"]
+    # 回收站列表：正常记录非 orphan
+    items = trash_mod.list_items()
+    assert len(items) == 1 and not items[0].get("orphan")
+    assert items[0]["orig_path"] == str(orig)
+    # 可正常恢复：目录回原位 + 记录插回（评分保留）
+    restored = trash_mod.restore(items[0]["id"], db)
+    assert restored == str(orig)
+    assert (orig / "Game.exe").exists()
+    g = db.get_game(1)
+    assert g is not None and g["rating"] == 4
