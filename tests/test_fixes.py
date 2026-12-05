@@ -2147,3 +2147,33 @@ def test_repair_source_shell_only_images(tmp_path, monkeypatch):
     assert "已自动补登" in r.latest()["message"]
     items = trash_mod.list_items()
     assert len(items) == 1 and not items[0].get("orphan")
+
+
+def test_orphan_source_intact_hint(tmp_path, monkeypatch):
+    """orphan 碎片 + 源目录完整（TCY 2026-12-05 实机）：list_items 带 source_intact=True，
+    前端提示「源目录游戏仍在可重扫绑回」而非笼统不可恢复。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "data"))
+    from tgl.core import trash as trash_mod
+    from tgl.core.delete_runner import _tasks_file
+    import json, os as _os
+    # 源目录有完整游戏（exe）
+    src = tmp_path / "game"
+    src.mkdir()
+    (src / "CollegeBrawl.exe").write_bytes(b"MZ")
+    # orphan 碎片目录
+    orphan = tmp_path / "data" / "_trash" / "1796454864995_839"
+    orphan.mkdir(parents=True)
+    (orphan / "partial.bin").write_bytes(b"x")
+    # 任务文件：target 指向完整源目录
+    task = {"del_1_839": {"id": "del_1_839", "game_id": 839, "state": "interrupted",
+                          "target": str(src), "started_at": 1796454864.99}}
+    _os.makedirs(_os.path.dirname(_tasks_file()), exist_ok=True)
+    with open(_tasks_file(), "w", encoding="utf-8") as f:
+        f.write(json.dumps(task))
+    items = trash_mod.list_items()
+    assert len(items) == 1 and items[0]["orphan"] is True
+    assert items[0]["source_intact"] is True  # 源目录有 exe → 完整
+    # 源目录只有图片壳：source_intact=False
+    (src / "CollegeBrawl.exe").unlink()
+    (src / "cover.png").write_bytes(b"\x89PNG")
+    assert trash_mod._source_intact("1796454864995_839") is False

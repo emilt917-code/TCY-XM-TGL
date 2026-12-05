@@ -38,6 +38,24 @@ def _save(items: list):
     os.replace(tmp, _index_path())
 
 
+def _source_intact(trash_tid: str) -> bool:
+    """orphan 半成品的源目录是否还完整（TCY 2026-12-05 实机：跨盘 copy 半途，
+    源目录游戏仍在，可回收站只有碎片）。从 running_deletes.json 反查 target 判断。
+    用于前端提示「源目录游戏仍在，可重扫绑回或重新删除」而非笼统「不可恢复」。"""
+    try:
+        from .delete_runner import _tasks_file, DeleteRunner
+        with open(_tasks_file(), encoding="utf-8") as f:
+            tasks = json.load(f)
+        for t in tasks.values():
+            # 任务 started_at(ms) 与 trash tid 时间戳同源头，按 game_id 后缀匹配
+            gid = t.get("game_id")
+            if gid and trash_tid.endswith(f"_{gid}"):
+                return DeleteRunner._source_has_game(t.get("target") or "")
+    except (OSError, ValueError):
+        pass
+    return False
+
+
 def list_items() -> list:
     """回收站列表（新的在前）。
     TCY 2026-12-05 中断实测补充：跨盘 copy 半途 kill 会留下无 index 记录的
@@ -52,7 +70,8 @@ def list_items() -> list:
             if name not in known and os.path.isdir(os.path.join(_dir(), name)):
                 orphans.append({"id": name, "orig_path": "（中断半成品，原路径未知）",
                                 "folder_name": f"中断残留 {name}", "orphan": True,
-                                "deleted_at": 0, "record": {}})
+                                "deleted_at": 0, "record": {},
+                                "source_intact": _source_intact(name)})
     except OSError:
         pass
     return sorted(items + orphans, key=lambda x: -x.get("deleted_at", 0))
