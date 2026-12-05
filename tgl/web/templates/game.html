@@ -268,6 +268,13 @@
     <label style="display:block;margin:12px 0" title="勾选后游戏目录移入工具回收站，可在设置页恢复或彻底删除">
       <input type="checkbox" id="delete-files-cb"> 同时删除磁盘上的游戏目录（移入回收站，可在设置页恢复）
     </label>
+    <div id="delete-progress" hidden style="margin:10px 0">
+      <div class="hint" id="delete-progress-text">等待删除…</div>
+      <div style="height:6px;background:rgba(255,255,255,.1);border-radius:3px;margin-top:6px;overflow:hidden">
+        <div id="delete-progress-fill" style="height:100%;width:30%;background:var(--accent,#4fc3f7);border-radius:3px;transition:width .5s"></div>
+      </div>
+      <div class="hint" style="margin-top:6px">大文件跨盘移动需要一些时间，可刷新页面——任务在后台继续，回来会接着显示进度。</div>
+    </div>
     <div style="display:flex;gap:10px;justify-content:flex-end">
       <button id="delete-cancel">取消</button>
       <button class="b-danger" id="delete-confirm">确认删除</button>
@@ -703,7 +710,38 @@ document.getElementById('delete-confirm').onclick = () => tglBusy(
       headers: {'Content-Type': 'application/x-www-form-urlencoded'},
       body: 'delete_files=' + (delFiles ? '1' : '0')});
     const j = await r.json();
-    if (j.ok) {
+    if (j.ok && j.async && j.task_id) {
+      // 大文件异步删除：弹窗内显示 开始→进行中→完成 进度（TCY 2026-12-05）
+      const prog = document.getElementById('delete-progress');
+      const ptext = document.getElementById('delete-progress-text');
+      const pfill = document.getElementById('delete-progress-fill');
+      prog.hidden = false;
+      document.getElementById('delete-confirm').disabled = true;
+      document.getElementById('delete-cancel').disabled = true;
+      let ticks = 0;
+      const timer = setInterval(async () => {
+        ticks++;
+        try {
+          const sr = await fetch('/api/delete_status?id=' + j.task_id);
+          const sj = await sr.json();
+          const t = sj.task;
+          if (!t) return;
+          ptext.textContent = t.message || t.state;
+          if (t.state === 'running') pfill.style.width = Math.min(40 + ticks * 5, 90) + '%';
+          if (t.state === 'done') {
+            clearInterval(timer);
+            pfill.style.width = '100%';
+            ptext.textContent = '✓ ' + t.message;
+            setTimeout(() => { location.href = '/'; }, 1200);
+          } else if (t.state === 'error' || t.state === 'interrupted') {
+            clearInterval(timer);
+            ptext.textContent = '✗ ' + t.message;
+            pfill.style.background = '#e05555';
+            document.getElementById('delete-cancel').disabled = false;
+          }
+        } catch (e) { /* 网络抖动继续轮询 */ }
+      }, 800);
+    } else if (j.ok) {
       tglToast('✓ ' + j.message);
       setTimeout(() => { location.href = '/'; }, 1000);
     } else {

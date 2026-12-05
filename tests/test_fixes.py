@@ -11,6 +11,19 @@ from tgl.core import launcher  # noqa: E402
 from tgl.core.scanner import scan  # noqa: E402
 
 
+def _wait_delete_done(client, task_id, timeout=10):
+    """等异步删除任务完成（2026-12-05 删除改后台线程后统一辅助）。"""
+    import time as _t
+    deadline = _t.time() + timeout
+    while _t.time() < deadline:
+        t = client.get("/api/delete_status?id=" + task_id).get_json()["task"]
+        if t and t["state"] in ("done", "error", "interrupted"):
+            assert t["state"] == "done", t
+            return t
+        _t.sleep(0.05)
+    raise AssertionError("删除任务超时未完成")
+
+
 def test_b1_rendered_html_uses_gid(tmp_path):
     games = tmp_path / "games"
     g = games / "[2023-10-14][RPG][RJ299002]游戏"
@@ -1662,9 +1675,11 @@ def test_delete_with_files_optional(tmp_path, monkeypatch):
     r = c.post(f"/api/delete/{gid_a}", data={"delete_files": "0"})
     assert r.get_json()["ok"] is True
     assert (games / "[RJ01576207]a").exists() and db.get_game(gid_a) is None
-    # 勾选：目录+记录同删
+    # 勾选：目录+记录同删（2026-12-05 改异步任务，等完成）
     r = c.post(f"/api/delete/{gid_b}", data={"delete_files": "1"})
-    assert r.get_json()["ok"] is True
+    j = r.get_json()
+    assert j["ok"] is True
+    _wait_delete_done(c, j["task_id"])
     assert not (games / "[RJ01576208]b").exists() and db.get_game(gid_b) is None
     # 根外目录：拒绝且目录/记录保留
     outside = tmp_path / "outside"
@@ -1698,7 +1713,9 @@ def test_delete_trash_restore(tmp_path, monkeypatch):
     c = app.test_client()
     from tgl.core import trash as trash_mod
     r = c.post(f"/api/delete/{gid}", data={"delete_files": "1"})
-    assert r.get_json()["ok"] is True
+    j = r.get_json()
+    assert j["ok"] is True
+    _wait_delete_done(c, j["task_id"])
     assert not d.exists() and db.get_game(gid) is None
     items = trash_mod.list_items()
     assert len(items) == 1 and items[0]["orig_path"] == str(d)
@@ -1710,7 +1727,8 @@ def test_delete_trash_restore(tmp_path, monkeypatch):
     assert g2 is not None and g2["rating"] == 4
     assert trash_mod.list_items() == []
     # 再删一次后原路径被占用：拒绝恢复且回收站项保留
-    c.post(f"/api/delete/{gid}", data={"delete_files": "1"})
+    j2 = c.post(f"/api/delete/{gid}", data={"delete_files": "1"}).get_json()
+    _wait_delete_done(c, j2["task_id"])
     items = trash_mod.list_items()
     d.mkdir(parents=True)
     r = c.post("/api/trash_restore", data={"id": items[0]["id"]})
@@ -1846,3 +1864,90 @@ def test_filter_panel_manual_apply(tmp_path):
     assert 'id="filterpanel" open' not in html              # 默认折叠
     html2 = c.get("/?_fp=1&play_status=playing").data.decode()
     assert 'id="filterpanel" open' not in html2             # _fp 记忆已撤，始终默认折叠
+
+
+def test_delete_runner_async(tmp_path, monkeypatch):
+    """③ 大文件删除异步任务（TCY 2026-12-05）：开始→进行中→完成状态机，
+    目录移回收站+记录删除；中断残留标记 interrupted。"""
+    import time as _time
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "data"))
+    from tgl.core.delete_runner import DeleteRunner
+    from tgl.core.db import GameDB
+    db = GameDB(str(tmp_path / "db.sqlite"))
+    d = tmp_path / "games" / "[RJ01576207]a"
+    d.mkdir(parents=True)
+    (d / "Game.exe").write_bytes(b"MZ")
+    g = {"id": 1, "folder_name": "[RJ01576207]a", "size_bytes": 2}
+    db.upsert_from_scan(scan(str(tmp_path / "games"))[0])
+    runner = DeleteRunner(db)
+    tid = runner.start(g, str(d))
+    assert tid.startswith("del_")
+    # 等后台线程完成
+    for _ in range(50):
+        t = runner.status(tid)
+        if t["state"] in ("done", "error"):
+            break
+        _time.sleep(0.1)
+    t = runner.status(tid)
+    assert t["state"] == "done", t
+    assert not d.exists()                      # 原目录已移走
+    assert db.get_game(1) is None              # 记录已删
+    assert t["trash_id"]                       # 回收站 id 记录
+    # latest 恢复轮询
+    assert runner.latest()["id"] == tid
+
+
+def test_delete_runner_interrupted_on_restart(tmp_path, monkeypatch):
+    """进程重启时 running 残留 → interrupted（刷新/中断安全性，TCY 2026-12-05）。"""
+    import json
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "data"))
+    from tgl.core.delete_runner import DeleteRunner, _tasks_file
+    from tgl.core.db import GameDB
+    db = GameDB(str(tmp_path / "db.sqlite"))
+    DeleteRunner(db)  # 触发 data 目录创建
+    with open(_tasks_file(), "w", encoding="utf-8") as f:
+        json.dump({"del_1_1": {"id": "del_1_1", "state": "running", "started_at": 1}}, f)
+    r2 = DeleteRunner(db)  # 模拟重启
+    assert r2.status("del_1_1")["state"] == "interrupted"
+
+
+def test_trash_purge_log_has_name(tmp_path, monkeypatch):
+    """② 回收站彻底删除日志显示对象名（TCY 2026-12-05：不再纯数字 tid）。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "data"))
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["TESTING"] = True
+    db, st = app.config["DB"], app.config["SETTINGS"]
+    games = tmp_path / "g"
+    d = games / "[RJ01576207]LadyKnight"
+    d.mkdir(parents=True)
+    (d / "Game.exe").write_bytes(b"MZ")
+    st.update(scan_root=str(games))
+    gid = db.upsert_from_scan(scan(str(games))[0])
+    c = app.test_client()
+    r = c.post(f"/api/delete/{gid}", data={"delete_files": "1"})
+    j = r.get_json()
+    assert j["ok"] and j.get("task_id")
+    # 等异步完成
+    import time as _time
+    for _ in range(50):
+        s = c.get("/api/delete_status?id=" + j["task_id"]).get_json()["task"]
+        if s and s["state"] in ("done", "error"):
+            break
+        _time.sleep(0.1)
+    assert s["state"] == "done"
+    trash_id = s["trash_id"]
+    # purge 并验证日志含名字而非 tid
+    from tgl.core import oplog
+    logs_before = oplog.recent(50) if hasattr(oplog, 'recent') else []
+    r = c.post("/api/trash_purge", data={"id": trash_id})
+    assert r.get_json()["ok"]
+    # 日志文件里找 purge 行
+    import glob
+    log_files = glob.glob(str(tmp_path / "data" / "logs" / "*.log")) + \
+                glob.glob(str(tmp_path / "data" / "*.log"))
+    content = ""
+    for lf in log_files:
+        content += open(lf, encoding="utf-8").read()
+    assert "LadyKnight" in content or "彻底删除回收站项：[RJ01576207]LadyKnight" in content

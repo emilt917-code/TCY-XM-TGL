@@ -19,6 +19,7 @@ from tgl.core import recovery as recovery_mod
 from tgl.core import trash as trash_mod
 from tgl.core import parser as parser_mod
 from tgl.core.scan_runner import ScanRunner
+from tgl.core.delete_runner import DeleteRunner
 from tgl.core.scanner import scan_scope_warning
 from tgl.core.settings import Settings
 
@@ -210,6 +211,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     db = GameDB(db_path)
     settings = Settings(settings_path)
     _scan_runner = ScanRunner(db, settings)
+    _delete_runner = DeleteRunner(db)
     @app.context_processor
     def _bg_ctx():
         custom = settings.get("bg_custom") or ""
@@ -744,14 +746,26 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             orig = trash_mod.restore(tid, db)
         except ValueError as e:
             return jsonify({"ok": False, "message": str(e)}), 400
-        oplog.log("TRASH", f"恢复 {tid} → {orig}")
+        oplog.log("TRASH", f"恢复回收站项：{orig}")
         return jsonify({"ok": True, "message": f"已恢复目录与库内记录：{orig}"})
+
+    @app.route("/api/delete_status")
+    def api_delete_status():
+        """删除任务进度轮询（TCY 2026-12-05）：?id=xx 查单个；无参=最近一条（刷新恢复）。"""
+        tid = request.args.get("id") or ""
+        t = _delete_runner.status(tid) if tid else _delete_runner.latest()
+        if not t:
+            return jsonify({"ok": True, "task": None})
+        return jsonify({"ok": True, "task": t})
 
     @app.route("/api/trash_purge", methods=["POST"])
     def api_trash_purge():
         tid = request.form.get("id") or ""
+        # TCY 2026-12-05：日志显示对象名而非纯数字 tid（purge 后 index 删掉取不到，先取）
+        it = next((x for x in trash_mod.list_items() if x["id"] == tid), None)
+        name = (it.get("folder_name") or it.get("orig_path") or tid) if it else tid
         trash_mod.purge(tid)
-        oplog.log("TRASH", f"彻底删除回收站项 {tid}")
+        oplog.log("TRASH", f"彻底删除回收站项：{name}")
         return jsonify({"ok": True, "message": "已彻底删除（不可恢复）"})
 
     @app.route("/api/trash_purge_all", methods=["POST"])
@@ -865,12 +879,11 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             if not any(pathguard.path_within(target, r) and target != r for r in roots):
                 return jsonify({"ok": False,
                                 "message": "安全拦截：目标不在扫描根内或为根本身，拒绝删除"}), 400
-            try:
-                tid = trash_mod.move_to_trash(g, target)
-            except OSError as e:
-                return jsonify({"ok": False,
-                                "message": f"移入回收站失败（记录已保留）：{e}"}), 500
-            oplog.log("DELETE", f"移入回收站 {tid}：{target}")
+            # TCY 2026-12-05：大文件改后台任务（同盘 rename 秒完，跨盘 copy 有进度），
+            # 前端轮询 /api/delete_status；刷新页面可恢复，进程中断标记 interrupted。
+            task_id = _delete_runner.start(g, target)
+            return jsonify({"ok": True, "async": True, "task_id": task_id,
+                            "message": "删除任务已开始，进度见下方提示"})
         ok = db.delete_game(game_id)
         if ok:
             _cleanup_cover_file(g.get("cover_path", ""), keep_game_id=game_id)
