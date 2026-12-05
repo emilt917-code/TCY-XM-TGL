@@ -227,24 +227,81 @@
     </div>
 
     <div class="dsection">
-      <h3><span class="ic" data-icon="ph:globe-hemisphere-west"></span> DLsite</h3>
-      <div class="toolrow">
-        <button class="b-green" id="btn-fetch"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 抓取信息</button>
-        <label class="fenable" title="勾选后忽略本地缓存强制重抓（元数据功能升级后用，如补 DLsite 评分）">
-          <input type="checkbox" id="force-fetch">强制重抓
-        </label>
-        <button class="b-green" id="btn-fetch-cover" {% if cover_source == '抓取获取' %}disabled title="当前已是官方抓取封面，无需重复下载{% else %}title="从 DLsite 下载官方封面（会覆盖当前封面）{% endif %}"><span class="ic" data-icon="ph:image"></span> 官方封面下载</button>
+      <h3><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 平台数据</h3>
+      <div class="platform-tabs">
+        <button class="platform-tab platform-tab-dlsite active" data-tab="dlsite">DLsite</button>
+        <button class="platform-tab platform-tab-fanza" data-tab="fanza">FANZA</button>
+        <button class="platform-tab platform-tab-steam" data-tab="steam">Steam</button>
+        <button class="platform-tab platform-tab-vndb" data-tab="vndb">VNDB</button>
       </div>
-      <span id="fetch-msg" class="mono"></span>
-      {% if update_date %}
-      <p class="hint">官方更新日：{{ update_date }}{% if has_update %} <span class="update-badge">有新版</span> <a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="去 DLsite 下载最新版">去下载新版</a>{% endif %}</p>
-      {% endif %}
-      {% if g.dlsite_meta %}
-      <details class="metadetails">
-        <summary>原始元数据 JSON（点开查看）</summary>
-        <div id="dlsite-meta" class="mono">{{ g.dlsite_meta }}</div>
-      </details>
-      {% endif %}
+
+      <!-- DLsite tab -->
+      <div class="platform-pane" id="pane-dlsite">
+        <div class="toolrow">
+          <button class="b-green" id="btn-fetch"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 抓取信息</button>
+          <label class="fenable" title="勾选后忽略本地缓存强制重抓（元数据功能升级后用，如补 DLsite 评分）">
+            <input type="checkbox" id="force-fetch">强制重抓
+          </label>
+          <button class="b-green" id="btn-fetch-cover" {% if cover_source == '抓取获取' %}disabled title="当前已是官方抓取封面，无需重复下载{% else %}title="从 DLsite 下载官方封面（会覆盖当前封面）{% endif %}"><span class="ic" data-icon="ph:image"></span> 官方封面下载</button>
+        </div>
+        <span id="fetch-msg" class="mono"></span>
+        {% if update_date %}
+        <p class="hint">官方更新日：{{ update_date }}{% if has_update %} <span class="update-badge">有新版</span> <a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="去 DLsite 下载最新版">去下载新版</a>{% endif %}</p>
+        {% endif %}
+        {% if g.dlsite_meta %}
+        <details class="metadetails">
+          <summary>原始元数据 JSON（点开查看）</summary>
+          <div id="dlsite-meta" class="mono">{{ g.dlsite_meta }}</div>
+        </details>
+        {% endif %}
+      </div>
+
+      <!-- FANZA tab（手动输入，TCY 2026-12-05 拍板放弃自动抓取） -->
+      <div class="platform-pane" id="pane-fanza" hidden>
+        <p class="hint">FANZA 需 DMM 账号登录，自动抓取不可用。请手动填写作品信息：</p>
+        <form id="fanza-form">
+          <div class="frow"><label>作品标题 *</label><input type="text" id="fanza-title" value="{{ (g.fanza_meta or {}).title }}" placeholder="必填"></div>
+          <div class="frow"><label>封面 URL</label><input type="text" id="fanza-cover" value="{{ (g.fanza_meta or {}).cover_url }}" placeholder="https://pics.dmm.co.jp/..."></div>
+          <div class="frow"><label>发售日期</label><input type="date" id="fanza-date" value="{{ (g.fanza_meta or {}).release_date }}"></div>
+          <div class="frow"><label>社团/品牌</label><input type="text" id="fanza-circle" value="{{ (g.fanza_meta or {}).circle }}" placeholder="选填"></div>
+          <div class="frow"><label>标签</label><input type="text" id="fanza-tags" value="{{ (g.fanza_meta or {}).tags | join(', ') }}" placeholder="逗号分隔"></div>
+          <div class="frow"><label>FANZA 作品页 URL</label><input type="text" id="fanza-url" value="{{ (g.fanza_meta or {}).fanza_url }}" placeholder="https://www.dmm.co.jp/dc/doujin/-/detail/=/cid=d_.../"></div>
+          <button type="button" class="b-green" id="btn-fanza-save">保存 FANZA 信息</button>
+          <span id="fanza-msg" class="mono"></span>
+        </form>
+      </div>
+
+      <!-- Steam tab -->
+      <div class="platform-pane" id="pane-steam" hidden>
+        <div class="toolrow">
+          <input type="text" id="steam-appid" value="{{ g.codes.steam[0] if g.codes.steam else '' }}" placeholder="Steam AppID（纯数字）" style="width:180px">
+          <button class="b-green" id="btn-steam-fetch"><span class="ic" data-icon="ph:globe"></span> 抓取 Steam 信息</button>
+        </div>
+        <span id="steam-msg" class="mono"></span>
+        {% if g.steam_meta %}
+        <div class="steam-meta-display">
+          <p><b>{{ g.steam_meta.title }}</b></p>
+          <p class="hint">发售：{{ g.steam_meta.release_date }} | 开发商：{{ g.steam_meta.developers | join(', ') }} | 发行：{{ g.steam_meta.publishers | join(', ') }}</p>
+          <p class="hint">标签：{{ g.steam_meta.tags | join(', ') }}</p>
+        </div>
+        {% endif %}
+      </div>
+
+      <!-- VNDB tab -->
+      <div class="platform-pane" id="pane-vndb" hidden>
+        <div class="toolrow">
+          <input type="text" id="vndb-title" value="{{ g.title_manual or g.title or g.folder_name }}" placeholder="作品标题（用于 VNDB 搜索）" style="width:280px">
+          <button class="b-green" id="btn-vndb-search"><span class="ic" data-icon="ph:magnifying-glass"></span> 搜索 VNDB</button>
+        </div>
+        <span id="vndb-msg" class="mono"></span>
+        <div id="vndb-results"></div>
+        {% if g.vndb_meta %}
+        <div class="vndb-meta-display">
+          <p><b>{{ g.vndb_meta.title }}</b> <span class="hint">评分 {{ g.vndb_meta.rating }}</span></p>
+          <p class="hint">发售：{{ g.vndb_meta.release_date }} | 制作：{{ g.vndb_meta.developers | join(', ') }} | 时长：{{ g.vndb_meta.length }}</p>
+        </div>
+        {% endif %}
+      </div>
     </div>
 
     <div class="dsection">
@@ -284,6 +341,87 @@
 
 <script>
 const gid = {{ g.id }};
+
+/* ── 平台 tab 切换（TCY 2026-12-05 多平台集成） ── */
+document.querySelectorAll('.platform-tab').forEach(tab => {
+  tab.onclick = () => {
+    document.querySelectorAll('.platform-tab').forEach(t => t.classList.remove('active'));
+    document.querySelectorAll('.platform-pane').forEach(p => p.hidden = true);
+    tab.classList.add('active');
+    document.getElementById('pane-' + tab.dataset.tab).hidden = false;
+  };
+});
+
+/* ── FANZA 手动输入保存 ── */
+document.getElementById('btn-fanza-save').onclick = async () => {
+  const data = {
+    title: document.getElementById('fanza-title').value.trim(),
+    cover_url: document.getElementById('fanza-cover').value.trim(),
+    release_date: document.getElementById('fanza-date').value,
+    circle: document.getElementById('fanza-circle').value.trim(),
+    tags: document.getElementById('fanza-tags').value,
+    fanza_url: document.getElementById('fanza-url').value.trim(),
+  };
+  const r = await fetch(`/api/fanza_manual/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+  const j = await r.json();
+  const msg = document.getElementById('fanza-msg');
+  msg.textContent = j.ok ? '✓ 已保存' : '✗ ' + (j.message || '保存失败');
+  msg.style.color = j.ok ? '#2e7d32' : '#c62828';
+  if (j.ok) setTimeout(() => location.reload(), 800);
+};
+
+/* ── Steam 抓取 ── */
+document.getElementById('btn-steam-fetch').onclick = async () => {
+  const appid = document.getElementById('steam-appid').value.trim();
+  if (!appid) { tglToast('请输入 Steam AppID', false); return; }
+  const btn = document.getElementById('btn-steam-fetch');
+  btn.disabled = true; btn.textContent = '抓取中…';
+  const msg = document.getElementById('steam-msg');
+  msg.textContent = '正在抓取 Steam 信息…';
+  const r = await fetch(`/api/steam_fetch/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({appid})});
+  const j = await r.json();
+  msg.textContent = j.ok ? '✓ ' + j.message : '✗ ' + (j.message || '抓取失败');
+  msg.style.color = j.ok ? '#2e7d32' : '#c62828';
+  btn.disabled = false; btn.textContent = '抓取 Steam 信息';
+  if (j.ok) setTimeout(() => location.reload(), 1000);
+};
+
+/* ── VNDB 搜索 ── */
+document.getElementById('btn-vndb-search').onclick = async () => {
+  const title = document.getElementById('vndb-title').value.trim();
+  if (!title) { tglToast('请输入作品标题', false); return; }
+  const btn = document.getElementById('btn-vndb-search');
+  btn.disabled = true; btn.textContent = '搜索中…';
+  const msg = document.getElementById('vndb-msg');
+  msg.textContent = '正在搜索 VNDB…';
+  const r = await fetch(`/api/vndb_search/${gid}`, {method: 'POST',
+    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({title})});
+  const j = await r.json();
+  msg.textContent = j.ok ? `找到 ${j.count} 个匹配` : '✗ ' + (j.message || '搜索失败');
+  msg.style.color = j.ok ? '#2e7d32' : '#c62828';
+  if (j.ok && j.matches) {
+    const div = document.getElementById('vndb-results');
+    div.innerHTML = j.matches.map((m, i) => `
+      <div class="vndb-match" style="padding:8px;border:1px solid rgba(255,255,255,.1);border-radius:6px;margin:6px 0;cursor:pointer" data-idx="${i}">
+        <b>${m.title}</b> <span class="hint">${m.release_date || ''} | ${m.developers.join(', ')} | 评分 ${m.rating || '—'}</span>
+        ${m.confidence < 0.8 ? '<span class="hint" style="color:#ef6c00">（置信度低，请确认）</span>' : ''}
+      </div>`).join('');
+    div.querySelectorAll('.vndb-match').forEach(el => {
+      el.onclick = async () => {
+        const idx = parseInt(el.dataset.idx);
+        const m = j.matches[idx];
+        const r2 = await fetch(`/api/vndb_bind/${gid}`, {method: 'POST',
+          headers: {'Content-Type': 'application/json'}, body: JSON.stringify({meta: m})});
+        const j2 = await r2.json();
+        tglToast(j2.ok ? '✓ 已绑定 VNDB 数据' : '✗ 绑定失败', j2.ok);
+        if (j2.ok) setTimeout(() => location.reload(), 800);
+      };
+    });
+  }
+  btn.disabled = false; btn.textContent = '搜索 VNDB';
+};
 
 /* ── 编辑组件通用：<span class="ic" data-icon="ph:pencil-simple"></span> 展开 / 取消收起 ── */
 document.querySelectorAll('.edit-btn').forEach(b => b.onclick = () => {

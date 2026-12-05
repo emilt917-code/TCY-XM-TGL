@@ -1262,6 +1262,125 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return jsonify({"ok": True, "meta": merged,
                         "tags_added": result["tags_added"]})
 
+    # ── 多平台抓取 API（TCY 2026-12-05 方案书） ──
+    from tgl.core.fetchers import fetch_game
+    from tgl.core.fetchers.fanza_fetcher import FanzaFetcher
+
+    @app.route("/api/fanza_manual/<int:game_id>", methods=["POST"])
+    def api_fanza_manual(game_id: int):
+        """FANZA 手动输入保存（自动抓取已放弃，TCY 拍板）。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        data = request.get_json() or {}
+        f = FanzaFetcher()
+        ok, err = f.validate_manual_input(data)
+        if not ok:
+            return jsonify({"ok": False, "message": err}), 400
+        meta = f.normalize_manual_input(data)
+        db._set(game_id, fanza_meta=json.dumps(meta, ensure_ascii=False), platform="fanza")
+        oplog.log("FANZA-MANUAL", f"#{game_id} 手动输入 FANZA 信息：{meta.get('title', '')}")
+        # 封面下载（如有 URL）
+        cover_url = meta.get("cover_url")
+        if cover_url:
+            try:
+                cdir = data_file("covers")
+                os.makedirs(cdir, exist_ok=True)
+                save_path = os.path.join(cdir, f"fanza_{game_id}.jpg")
+                import requests as _req
+                r = _req.get(cover_url, timeout=15, stream=True)
+                if r.status_code == 200:
+                    with open(save_path, "wb") as f2:
+                        for chunk in r.iter_content(8192):
+                            f2.write(chunk)
+                    covers.compress_image_file(save_path)
+                    _replace_cover(game_id, save_path)
+            except Exception as e:
+                oplog.log("FANZA-COVER", f"#{game_id} 封面下载失败（不影响保存）：{e}")
+        return jsonify({"ok": True, "message": "FANZA 信息已保存"})
+
+    @app.route("/api/steam_fetch/<int:game_id>", methods=["POST"])
+    def api_steam_fetch(game_id: int):
+        """Steam 单款抓取（Storefront API）。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        data = request.get_json() or {}
+        appid = (data.get("appid") or "").strip()
+        if not appid.isdigit():
+            return jsonify({"ok": False, "message": "Steam AppID 应为纯数字"}), 400
+        result = fetch_game("steam", appid)
+        if not result.ok:
+            return jsonify({"ok": False, "message": result.error or "抓取失败"}), 400
+        meta = result.meta
+        db._set(game_id, steam_meta=json.dumps(meta, ensure_ascii=False), platform="steam")
+        oplog.log("STEAM-FETCH", f"#{game_id} 抓取 Steam [{appid}]：{meta.get('title', '')}")
+        # 封面下载
+        cover_url = meta.get("cover_url")
+        if cover_url:
+            try:
+                cdir = data_file("covers")
+                os.makedirs(cdir, exist_ok=True)
+                save_path = os.path.join(cdir, f"steam_{appid}.jpg")
+                import requests as _req
+                r = _req.get(cover_url, timeout=15, stream=True)
+                if r.status_code == 200:
+                    with open(save_path, "wb") as f2:
+                        for chunk in r.iter_content(8192):
+                            f2.write(chunk)
+                    covers.compress_image_file(save_path)
+                    _replace_cover(game_id, save_path)
+            except Exception as e:
+                oplog.log("STEAM-COVER", f"#{game_id} 封面下载失败（不影响抓取）：{e}")
+        return jsonify({"ok": True, "message": f"Steam 信息已保存：{meta.get('title', '')}"})
+
+    @app.route("/api/vndb_search/<int:game_id>", methods=["POST"])
+    def api_vndb_search(game_id: int):
+        """VNDB 标题搜索（返回候选列表供用户选择）。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        data = request.get_json() or {}
+        title = (data.get("title") or "").strip()
+        if not title:
+            return jsonify({"ok": False, "message": "请输入作品标题"}), 400
+        result = fetch_game("vndb", "search", search_title=title)
+        if not result.ok:
+            return jsonify({"ok": False, "message": result.error or "搜索失败"}), 400
+        matches = result.meta.get("matches", [])
+        return jsonify({"ok": True, "count": len(matches), "matches": matches})
+
+    @app.route("/api/vndb_bind/<int:game_id>", methods=["POST"])
+    def api_vndb_bind(game_id: int):
+        """VNDB 绑定（用户从候选列表选择一条绑定）。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        data = request.get_json() or {}
+        meta = data.get("meta")
+        if not meta or not meta.get("title"):
+            return jsonify({"ok": False, "message": "无效的 VNDB 数据"}), 400
+        db._set(game_id, vndb_meta=json.dumps(meta, ensure_ascii=False), platform="vndb")
+        oplog.log("VNDB-BIND", f"#{game_id} 绑定 VNDB：{meta.get('title', '')}")
+        # 封面下载
+        cover_url = meta.get("cover_url")
+        if cover_url:
+            try:
+                cdir = data_file("covers")
+                os.makedirs(cdir, exist_ok=True)
+                save_path = os.path.join(cdir, f"vndb_{game_id}.jpg")
+                import requests as _req
+                r = _req.get(cover_url, timeout=15, stream=True)
+                if r.status_code == 200:
+                    with open(save_path, "wb") as f2:
+                        for chunk in r.iter_content(8192):
+                            f2.write(chunk)
+                    covers.compress_image_file(save_path)
+                    _replace_cover(game_id, save_path)
+            except Exception as e:
+                oplog.log("VNDB-COVER", f"#{game_id} 封面下载失败（不影响绑定）：{e}")
+        return jsonify({"ok": True, "message": "VNDB 数据已绑定"})
+
     def _get_batch_runner():
         nonlocal _batch_runner
         if _batch_runner is None:
