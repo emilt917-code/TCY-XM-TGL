@@ -55,7 +55,7 @@
   </div>
 </div>
 
-<details class="glass page-card" id="filterpanel" {% if fp_open %}open{% endif %}>
+<details class="glass page-card" id="filterpanel">
   <summary><span class="ic" data-icon="ph:faders"></span> 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ games | length }}/{{ stats.total }}{% else %}未启用 · 全部 {{ stats.total }} 款{% endif %}</span></summary>
   <form method="get" id="chipsForm" autocomplete="off">
     <input type="hidden" name="q" value="{{ q }}">
@@ -80,8 +80,8 @@
     </div>
 
     {% if versions_all %}
-    <details class="fsub" {% if versions_sel %}open{% endif %}>
-      <summary class="flabel"><span class="ic" data-icon="ph:game-controller"></span> 版本 <span class="flabel-note">来自目录名自动提取，详情页可手写覆盖；有选中值时自动展开</span></summary>
+    <details class="fsub">
+      <summary class="flabel"><span class="ic" data-icon="ph:game-controller"></span> 版本 <span class="flabel-note">来自目录名自动提取，详情页可手写覆盖</span></summary>
       <div class="chips scrollarea">
         {% for v in versions_all %}
         {% set n = versions_count[v] %}
@@ -92,8 +92,8 @@
     {% endif %}
 
     {% if circles_all %}
-    <details class="fsub" {% if circles_sel %}open{% endif %}>
-      <summary class="flabel"><span class="ic" data-icon="ph:buildings"></span> 作者/社团 <span class="flabel-note">DLsite 元数据优先 → 目录名括号段启发式提取，抓取后以元数据为准；有选中值时自动展开</span></summary>
+    <details class="fsub">
+      <summary class="flabel"><span class="ic" data-icon="ph:buildings"></span> 作者/社团 <span class="flabel-note">DLsite 元数据优先 → 目录名括号段启发式提取，抓取后以元数据为准</span></summary>
       <div class="chips scrollarea">
         {% for c, n in circles_all %}
         <label class="chip"><input type="checkbox" name="circle" value="{{ c }}" {% if c in circles_sel %}checked{% endif %}><span>{{ c }} <em>{{ n }}</em></span></label>
@@ -102,8 +102,8 @@
     </details>
     {% endif %}
 
-    <details class="fsub" {% if tags_sel %}open{% endif %}>
-      <summary class="flabel"><span class="ic" data-icon="ph:tag"></span> 标签 <span class="flabel-note">多选 = 任一命中即显示；有选中值时自动展开</span></summary>
+    <details class="fsub">
+      <summary class="flabel"><span class="ic" data-icon="ph:tag"></span> 标签 <span class="flabel-note">多选 = 任一命中即显示</span></summary>
       <div class="chips scrollarea">
         {% for t, n in tags_all %}
         <label class="chip"><input type="checkbox" name="tag" value="{{ t }}" {% if t in tags_sel %}checked{% endif %}><span>{{ t }} <em>{{ n }}</em></span></label>
@@ -154,11 +154,10 @@
         </div>
       </div>
     </div>
-    <input type="hidden" name="_fp" id="_fp" value="{{ 1 if fp_open else 0 }}">
     <div class="fp-applybar">
-      <button type="submit" class="b-green" id="fp-apply" title="点选不会自动刷新；连选多个条件后点这里一次性应用">应用筛选</button>
+      <button type="submit" class="b-green" id="fp-apply" title="点选不会自动刷新；连选多个条件后点这里一次性应用（面板展开时回车同效）">应用筛选</button>
       <span class="hint" id="fp-dirty-hint" hidden>有未应用的筛选变更</span>
-      <span class="hint">点选不刷新，连选后点「应用筛选」生效；应用后面板保持展开可继续调整</span>
+      <span class="hint">点选不刷新，连选后点「应用筛选」（或回车）一次性生效</span>
     </div>
   </form>
 </details>
@@ -213,7 +212,6 @@ function _fpFormState() {
   if (!form) return '';
   const parts = [];
   form.querySelectorAll('input, select').forEach(el => {
-    if (el.name === '_fp') return;  // 面板展开状态不算筛选条件
     if (el.type === 'checkbox') parts.push(el.name + '=' + el.value + ':' + (el.checked ? 1 : 0));
     else if (el.type === 'range') parts.push(el.id + ':' + el.value);
     else parts.push(el.name + ':' + el.value);
@@ -228,8 +226,7 @@ function _fpMarkDirty() {
   if (hint) hint.hidden = !dirty;
 }
 (function () {
-  const panel = document.getElementById('filterpanel'), fp = document.getElementById('_fp');
-  if (panel && fp) panel.addEventListener('toggle', () => { fp.value = panel.open ? 1 : 0; });
+  const panel = document.getElementById('filterpanel');
   _fpSnapshot = _fpFormState();  // 初始快照：点选往返对比基准（TCY 2026-12-05 点灭回不脏）
   // 色块选中态本地实时反馈（:has 不支持的旧浏览器兑底；同时保证视觉与 checkbox 同步）
   document.querySelectorAll('.ps-block input[type=checkbox]').forEach(cb => {

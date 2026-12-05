@@ -1793,9 +1793,9 @@ def test_filter_group_auto_open_when_selected(tmp_path):
     # 默认：分组折叠（无 open 属性；Jinja 空属性留尾空格）
     tags = _re.findall(r'<details class="fsub"[^>]*>', html)
     assert tags and all("open" not in t for t in tags)
-    # 选中标签后：标签分组自动展开
+    # 选中标签后：仍默认折叠（TCY 2026-12-05 拍板恢复简单，撤销 d76a0ab 选中自动展开）
     html = c.get("/?tag=ADV").data.decode()
-    assert '<details class="fsub" open>' in html
+    assert '<details class="fsub" open>' not in html
 
 
 def test_b1_sec_fetch_site_guard(tmp_path):
@@ -1826,7 +1826,7 @@ def test_b1_sec_fetch_site_guard(tmp_path):
 
 def test_filter_panel_manual_apply(tmp_path):
     """筛选器手动提交模式（TCY 2026-12-05 定稿）：默认折叠；点选不自动刷新（无 auto submit），
-    连选后点「应用筛选」一次性生效；_fp=1 时面板保持展开（连选场景）。"""
+    连选后点「应用筛选」一次性生效；_fp 记忆已撤（2026-12-05 恢复简单默认折叠）。"""
     from tgl.web.app import create_app
     app = create_app(db_path=str(tmp_path / "db.sqlite"),
                      settings_path=str(tmp_path / "st.json"))
@@ -1845,4 +1845,4 @@ def test_filter_panel_manual_apply(tmp_path):
     assert "_fpMarkDirty" in html                           # 点选仅标记待应用
     assert 'id="filterpanel" open' not in html              # 默认折叠
     html2 = c.get("/?_fp=1&play_status=playing").data.decode()
-    assert 'id="filterpanel" open' in html2                 # _fp=1 保持展开
+    assert 'id="filterpanel" open' not in html2             # _fp 记忆已撤，始终默认折叠
