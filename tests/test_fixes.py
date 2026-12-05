@@ -1986,3 +1986,36 @@ def test_logs_search_and_lines(tmp_path, monkeypatch):
     oplog.log("TEST", "<script>alert(1)</script> LadyKnight")
     html = c.get("/logs?q=LadyKnight").data.decode()
     assert "<script>alert(1)</script>" not in html
+
+
+def test_trash_orphan_partial_dir(tmp_path, monkeypatch):
+    """中断半成品（TCY 2026-12-05 实测）：跨盘 copy 半途 kill → 无 index 记录的孤儿目录，
+    list_items 列出 orphan=True 可 purge 不可 restore；restore 明确拒绝。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "data"))
+    from tgl.core import trash as trash_mod
+    # 模拟中断现场：回收站里有个目录但 index.json 无记录
+    orphan = tmp_path / "data" / "_trash" / "1796453000720_1"
+    orphan.mkdir(parents=True)
+    (orphan / "partial.bin").write_bytes(b"x" * 100)
+    items = trash_mod.list_items()
+    assert len(items) == 1 and items[0]["orphan"] is True
+    # restore 拒绝
+    import pytest
+    with pytest.raises(ValueError, match="半成品"):
+        trash_mod.restore(items[0]["id"], None)
+    # purge 可清理
+    trash_mod.purge(items[0]["id"])
+    assert not orphan.exists()
+    assert trash_mod.list_items() == []
+
+
+def test_interrupt_diagnose_source_intact(tmp_path, monkeypatch):
+    """中断诊断：源目录完整（copytree 最后才删源）→ 提示可重删；源不在 → 提示恢复。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "data"))
+    from tgl.core.delete_runner import DeleteRunner
+    src = tmp_path / "still_here"
+    src.mkdir()
+    m1 = DeleteRunner._diagnose_interrupt({"target": str(src)})
+    assert "完整未丢数据" in m1 and "重新删除" in m1
+    m2 = DeleteRunner._diagnose_interrupt({"target": str(tmp_path / "gone")})
+    assert "已不存在" in m2

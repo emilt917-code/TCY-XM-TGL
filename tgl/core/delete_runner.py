@@ -41,8 +41,20 @@ class DeleteRunner:
         for t in self._tasks.values():
             if t.get("state") in ("pending", "running"):
                 t["state"] = "interrupted"
-                t["message"] = "工具进程曾中断，删除未完成；目录可能半移动，可到回收站检查恢复或重新删除"
+                t["message"] = self._diagnose_interrupt(t)
         self._save()
+
+    @staticmethod
+    def _diagnose_interrupt(t: dict) -> str:
+        """中断现场诊断（TCY 2026-12-05 实测）：跨盘 copy 半途 kill 时，
+        回收站有半成品目录但 index.json 未写入（列表不可见）；源目录 copytree 最后才删，
+        所以源完整 = 数据未丢。按现场给出可操作的指引。"""
+        src_exists = os.path.isdir(t.get("target") or "")
+        if src_exists:
+            return ("上次删除被中断：原目录完整未丢数据，可直接重新删除；"
+                    "回收站可能有半成品目录，可在设置页回收站清理")
+        return ("上次删除被中断：原目录已不存在，回收站若有该记录可恢复；"
+                "若无记录（半成品）请联系 TCY 人工检查回收站目录")
 
     def _save(self):
         try:

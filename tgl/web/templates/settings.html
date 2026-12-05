@@ -128,8 +128,8 @@
       <p class="hint">连带删除的游戏目录移入此处：「恢复」还原目录与库内记录（原路径被占用时需先移走）；「彻底删除/清空」后不可恢复。</p>
       {% for t in trash_items %}
       <div class="opsrow">
-        <span style="flex:1;overflow:hidden;text-overflow:ellipsis" title="原路径：{{ t.orig_path }}">🗑 {{ t.folder_name }}</span>
-        <button class="b-green" onclick="trashRestore('{{ t.id }}')">恢复</button>
+        <span style="flex:1;overflow:hidden;text-overflow:ellipsis" title="原路径：{{ t.orig_path }}">🗑 {{ t.folder_name }}{% if t.orphan %}<span class="hint">（上次删除中断的半成品，仅可彻底删除清理，不可恢复）</span>{% endif %}</span>
+        {% if not t.orphan %}<button class="b-green" onclick="trashRestore('{{ t.id }}')">恢复</button>{% endif %}
         <button class="b-danger" onclick="trashPurge('{{ t.id }}')">彻底删除</button>
       </div>
       {% endfor %}

@@ -39,8 +39,23 @@ def _save(items: list):
 
 
 def list_items() -> list:
-    """回收站列表（新的在前）。"""
-    return sorted(_load(), key=lambda x: -x.get("deleted_at", 0))
+    """回收站列表（新的在前）。
+    TCY 2026-12-05 中断实测补充：跨盘 copy 半途 kill 会留下无 index 记录的
+    半成品孤儿目录——一并列出（orphan=True），可 purge 清理但不可 restore（记录不全）。"""
+    items = _load()
+    known = {x["id"] for x in items}
+    orphans = []
+    try:
+        for name in os.listdir(_dir()):
+            if name == "index.json":
+                continue
+            if name not in known and os.path.isdir(os.path.join(_dir(), name)):
+                orphans.append({"id": name, "orig_path": "（中断半成品，原路径未知）",
+                                "folder_name": f"中断残留 {name}", "orphan": True,
+                                "deleted_at": 0, "record": {}})
+    except OSError:
+        pass
+    return sorted(items + orphans, key=lambda x: -x.get("deleted_at", 0))
 
 
 def move_to_trash(g: dict, target: str) -> str:
@@ -58,10 +73,12 @@ def move_to_trash(g: dict, target: str) -> str:
 
 def restore(tid: str, db) -> str:
     """撤销：目录移回原路径 + 库内记录按原 id 插回。原路径被占用则拒绝。"""
-    items = _load()
+    items = list_items()  # 含 orphan 半成品（_load 只有 index 记录，orphan 会误判不存在）
     it = next((x for x in items if x["id"] == tid), None)
     if not it:
         raise ValueError("回收站项不存在（可能已恢复/已清空）")
+    if it.get("orphan"):
+        raise ValueError("这是删除中断的半成品目录，记录不全无法恢复，只能彻底删除清理")
     orig = it["orig_path"]
     if os.path.exists(orig):
         raise ValueError("原路径已存在同名目录，先移走再恢复（防覆盖新数据）")
