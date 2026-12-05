@@ -89,7 +89,7 @@
 
 ## 安全/技术债
 
-- [P2] **B1 回环不等于授权** — 服务只监听 127.0.0.1 但无 Origin 的 POST 放行，恶意网页可打评分/备注/删除等接口（launcher 任意执行链已封死）。修复方向：校验 Sec-Fetch-Site 头（现代浏览器必带，无头=非浏览器放行）。状态：暂缓，2026-11-30 外部审查记录
+- [P2✓] **B1 回环不等于授权（已修 2026-12-05）** — 服务只监听 127.0.0.1 但无 Origin 的 POST 放行，恶意网页可打评分/备注/删除等接口（launcher 任意执行链已封死）。修复：_check_origin 前置 Sec-Fetch-Site 校验——cross-site 直接 403，same-origin/same-site/none 放行，无头=非浏览器（curl/脚本）放行；Origin 白名单保留兜底。测试锁 test_b1_sec_fetch_site_guard。
 - [P3] **B3 封面信任规则统一** — 读取（游戏目录内校验）/下载（DLsite URL→covers/）/清理（covers/ 内+引用判断）三套规则并存，当前无已知漏洞，属一致性债。状态：暂缓
 
 

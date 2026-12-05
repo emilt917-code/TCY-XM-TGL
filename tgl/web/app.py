@@ -312,14 +312,19 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             pass
         return resp
 
-    # ------------------------------------------------ 安全：POST 来源校验（S1 缓解）
+    # ------------------------------------------------ 安全：POST 来源校验（S1+B1 缓解）
     @app.before_request
     def _check_origin():
         if request.method != "POST":
             return None
+        # B1（2026-12-05）：Sec-Fetch-Site 优先——现代浏览器必带，
+        # cross-site 即恶意网页跨站提交，直接拒；无头=非浏览器（curl/脚本）放行。
+        sfs = request.headers.get("Sec-Fetch-Site")
+        if sfs and sfs.lower() not in ("same-origin", "same-site", "none"):
+            return jsonify({"ok": False, "message": "跨站请求被拒绝"}), 403
         origin = request.headers.get("Origin")
         if not origin:
-            return None   # 同源表单/无 Origin 的传统提交放行
+            return None   # 无 Origin 且 Sec-Fetch-Site 同源/缺失：传统提交/非浏览器放行
         port = int(settings.get("port") or 8081)
         allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}",
                    f"http://{request.host}"}

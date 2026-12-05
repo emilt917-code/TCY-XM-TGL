@@ -1796,3 +1796,29 @@ def test_filter_group_auto_open_when_selected(tmp_path):
     # 选中标签后：标签分组自动展开
     html = c.get("/?tag=ADV").data.decode()
     assert '<details class="fsub" open>' in html
+
+
+def test_b1_sec_fetch_site_guard(tmp_path):
+    """B1 安全债（2026-12-05）：Sec-Fetch-Site: cross-site 的 POST 拒绝（恶意网页跨站提交）；
+    无头（非浏览器 curl/脚本）放行；same-origin 放行。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["TESTING"] = True
+    c = app.test_client()
+    # 跨站提交被拒
+    r = c.post("/api/rating", data={"id": "1", "rating": "5"},
+               headers={"Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403
+    # same-origin 放行（路由不存在也是 404 而非 403）
+    r = c.post("/api/rating", data={"id": "1", "rating": "5"},
+               headers={"Sec-Fetch-Site": "same-origin"})
+    assert r.status_code != 403
+    # 无 Sec-Fetch-Site 头（非浏览器）放行
+    r = c.post("/api/rating", data={"id": "1", "rating": "5"})
+    assert r.status_code != 403
+    # cross-site + 恶意 Origin 双保险
+    r = c.post("/api/rating", data={"id": "1", "rating": "5"},
+               headers={"Sec-Fetch-Site": "cross-site",
+                        "Origin": "http://evil.example.com"})
+    assert r.status_code == 403
