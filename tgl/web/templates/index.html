@@ -206,14 +206,31 @@
 
 <script>
 // 筛选器手动提交模式（TCY 2026-12-05）：点选不刷新，标记待应用；应用后保持展开
+// dirty = 当前选择 vs 已生效快照有差异（点上再点灭=回到原状=不脏，TCY 2026-12-05 反馈）
+let _fpSnapshot = null;  // 页面加载即拍初始快照（不能等首次变更，那时值已变）
+function _fpFormState() {
+  const form = document.getElementById('chipsForm');
+  if (!form) return '';
+  const parts = [];
+  form.querySelectorAll('input, select').forEach(el => {
+    if (el.name === '_fp') return;  // 面板展开状态不算筛选条件
+    if (el.type === 'checkbox') parts.push(el.name + '=' + el.value + ':' + (el.checked ? 1 : 0));
+    else if (el.type === 'range') parts.push(el.id + ':' + el.value);
+    else parts.push(el.name + ':' + el.value);
+  });
+  return parts.sort().join('|');
+}
 function _fpMarkDirty() {
+  if (_fpSnapshot === null) return;  // 快照未初始化（不应发生）不标脏
+  const dirty = _fpFormState() !== _fpSnapshot;
   const btn = document.getElementById('fp-apply'), hint = document.getElementById('fp-dirty-hint');
-  if (btn) btn.classList.add('fp-dirty');
-  if (hint) hint.hidden = false;
+  if (btn) btn.classList.toggle('fp-dirty', dirty);
+  if (hint) hint.hidden = !dirty;
 }
 (function () {
   const panel = document.getElementById('filterpanel'), fp = document.getElementById('_fp');
   if (panel && fp) panel.addEventListener('toggle', () => { fp.value = panel.open ? 1 : 0; });
+  _fpSnapshot = _fpFormState();  // 初始快照：点选往返对比基准（TCY 2026-12-05 点灭回不脏）
   // 色块选中态本地实时反馈（:has 不支持的旧浏览器兑底；同时保证视觉与 checkbox 同步）
   document.querySelectorAll('.ps-block input[type=checkbox]').forEach(cb => {
     const sync = () => cb.closest('.ps-block').classList.toggle('sel', cb.checked);
