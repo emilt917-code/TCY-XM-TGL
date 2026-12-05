@@ -52,14 +52,32 @@ class DeleteRunner:
                 t["message"] = self._diagnose_interrupt(t)
         self._save()
 
+    @staticmethod
+    def _source_has_game(target: str) -> bool:
+        """源目录是否还有游戏本体（TCY 2026-12-05 实机）：
+        同盘 rename 后可能残留目录壳（封面 png/空子目录），isdir=True 但游戏已移走；
+        跨盘 copy 半途源目录有 exe/游戏数据。以「是否有 exe 或游戏数据子目录」为准，
+        只有图片/空壳 = move 已完成。"""
+        if not os.path.isdir(target):
+            return False
+        try:
+            for root, _dirs, files in os.walk(target):
+                for f in files:
+                    if f.lower().endswith((".exe", ".bin", ".dll", ".unity3d",
+                                           ".pak", ".dat", ".iso", ".msi")):
+                        return True
+        except OSError:
+            return True  # 遍历失败保守视为有游戏，不补登
+        return False
+
     def _repair_trash_index(self, t: dict):
         """T3 场景修复（TCY 2026-12-05 全场景实测）：同盘 rename 完成、index 未写时，
         回收站目录完整但列表不可见。任务文件里有 target+game 记录，补写 index → 可正常恢复。
         跨盘 copy 半途（目录不完整）不补——保持 orphan 仅可清理。"""
         try:
             target = t.get("target") or ""
-            if os.path.isdir(target):
-                return False  # 源目录还在 = 没 move 成功（跨盘半途），无需修
+            if self._source_has_game(target):
+                return False  # 源目录还有游戏本体 = 没 move 成功（跨盘半途），无需修
             tid_guess = None
             trash_dir = trash_mod._dir()
             gid = t.get("game_id")

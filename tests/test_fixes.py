@@ -2103,3 +2103,47 @@ def test_interrupted_retry_repair(tmp_path, monkeypatch):
     restored = trash_mod.restore(items[0]["id"], db)
     assert restored == orig
     assert db.get_game(839)["rating"] == 3
+
+
+def test_repair_source_shell_only_images(tmp_path, monkeypatch):
+    """TCY 2026-12-05 实机根因：同盘 rename 后源目录壳残留（5 张封面 png + 空子目录），
+    isdir=True 但游戏已移走。修：_source_has_game 按 exe/游戏数据判断，只有图片壳=已移走可补登。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "data"))
+    from tgl.core.delete_runner import DeleteRunner
+    from tgl.core import trash as trash_mod
+    from tgl.core.db import GameDB
+    db = GameDB(str(tmp_path / "db.sqlite"))
+    # 源目录壳：只有 png + 空子目录
+    shell = tmp_path / "shell"
+    shell.mkdir()
+    for i in range(5):
+        (shell / f"cover_{i}.png").write_bytes(b"\x89PNG")
+    (shell / "RJ276037").mkdir()
+    assert DeleteRunner._source_has_game(str(shell)) is False  # 只有图片壳=已移走
+    # 有 exe 的目录：有游戏
+    real = tmp_path / "real"
+    real.mkdir()
+    (real / "Game.exe").write_bytes(b"MZ")
+    assert DeleteRunner._source_has_game(str(real)) is True
+    # 不存在的目录：False（可补登）
+    assert DeleteRunner._source_has_game(str(tmp_path / "gone")) is False
+    # 完整补登流程：源壳 + 回收站完整目录 + index 空 + interrupted 任务
+    trash_dir = tmp_path / "data" / "_trash"
+    gd = trash_dir / "1796454864995_839"
+    gd.mkdir(parents=True)
+    (gd / "CollegeBrawl.exe").write_bytes(b"MZ")
+    (trash_dir / "index.json").write_text("[]", encoding="utf-8")
+    import json, os as _os
+    from tgl.core.delete_runner import _tasks_file
+    task = {"del_1_839": {"id": "del_1_839", "game_id": 839, "state": "interrupted",
+                          "target": str(shell), "folder_name": "[RJ276037]大学の乱闘",
+                          "started_at": 1796454864.99, "message": "旧文案",
+                          "game": {"id": 839, "path": str(shell), "rating": 0,
+                                   "folder_name": "[RJ276037]大学の乱闘"}}}
+    _os.makedirs(_os.path.dirname(_tasks_file()), exist_ok=True)
+    with open(_tasks_file(), "w", encoding="utf-8") as f:
+        f.write(json.dumps(task))
+    r = DeleteRunner(db)
+    assert "已自动补登" in r.latest()["message"]
+    items = trash_mod.list_items()
+    assert len(items) == 1 and not items[0].get("orphan")
