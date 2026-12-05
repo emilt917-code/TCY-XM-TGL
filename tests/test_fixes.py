@@ -2061,3 +2061,45 @@ def test_interrupt_t3_repair_recoverable(tmp_path, monkeypatch):
     assert (orig / "Game.exe").exists()
     g = db.get_game(1)
     assert g is not None and g["rating"] == 4
+
+
+def test_interrupted_retry_repair(tmp_path, monkeypatch):
+    """TCY 2026-12-05 实机：旧版首次标 interrupted 写旧文案后，新版启动跳过补登。
+    修：interrupted 残留每次启动都重试补登（幂等），已补登的不再重复。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "data"))
+    from tgl.core import trash as trash_mod
+    from tgl.core.delete_runner import DeleteRunner, _tasks_file
+    from tgl.core.db import GameDB
+    db = GameDB(str(tmp_path / "db.sqlite"))
+    # 现场：回收站完整目录 + index 空 + 任务已是 interrupted + 旧文案
+    trash_dir = tmp_path / "data" / "_trash"
+    gd = trash_dir / "1796454864995_839"
+    gd.mkdir(parents=True)
+    (gd / "Game.exe").write_bytes(b"MZ")
+    (trash_dir / "index.json").write_text("[]", encoding="utf-8")
+    orig = str(tmp_path / "gone" / "Game")
+    import json
+    task = {"del_1_839": {"id": "del_1_839", "game_id": 839, "state": "interrupted",
+                          "target": orig, "folder_name": "[RJ276037]大学の乱闘",
+                          "started_at": 1796454864.99,
+                          "message": "上次删除被中断：原目录完整未丢数据，可直接重新删除",
+                          "game": {"id": 839, "path": orig, "rating": 3,
+                                   "folder_name": "[RJ276037]大学の乱闘"}}}
+    import os as _os
+    _os.makedirs(_os.path.dirname(_tasks_file()), exist_ok=True)
+    with open(_tasks_file(), "w", encoding="utf-8") as f:
+        f.write(json.dumps(task))
+    # 第一次启动（新版）：补登生效
+    r = DeleteRunner(db)
+    latest = r.latest()
+    assert "已自动补登" in latest["message"]
+    items = trash_mod.list_items()
+    assert len(items) == 1 and not items[0].get("orphan")
+    # 第二次启动：幂等，不重复补登、消息保持
+    r2 = DeleteRunner(db)
+    assert "已自动补登" in r2.latest()["message"]
+    assert len(trash_mod._load()) == 1
+    # 可恢复
+    restored = trash_mod.restore(items[0]["id"], db)
+    assert restored == orig
+    assert db.get_game(839)["rating"] == 3

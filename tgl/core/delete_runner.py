@@ -37,13 +37,19 @@ class DeleteRunner:
                 self._tasks = json.load(f)
         except (OSError, ValueError):
             self._tasks = {}
-        # 进程重启：running 残留 = 上次中断
+        # 进程重启：running 残留 = 上次中断；interrupted 残留也要重试补登
+        # （TCY 2026-12-05 实机：旧版首次标 interrupted 写旧文案后，新版启动跳过补登）
         for t in self._tasks.values():
             if t.get("state") in ("pending", "running"):
                 t["state"] = "interrupted"
-                repaired = self._repair_trash_index(t)
-                t["message"] = ("已自动补登回收站记录，可到设置页回收站直接恢复（目录完整）"
-                                if repaired else self._diagnose_interrupt(t))
+            if t.get("state") != "interrupted":
+                continue
+            # 补登幂等：已有 index 记录时 _repair_trash_index 返回 False，走诊断文案
+            repaired = self._repair_trash_index(t)
+            if repaired:
+                t["message"] = "已自动补登回收站记录，可到设置页回收站直接恢复（目录完整）"
+            elif "已自动补登" not in (t.get("message") or ""):
+                t["message"] = self._diagnose_interrupt(t)
         self._save()
 
     def _repair_trash_index(self, t: dict):
