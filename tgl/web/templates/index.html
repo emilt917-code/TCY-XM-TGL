@@ -214,6 +214,24 @@ function _fpMarkDirty() {
 (function () {
   const panel = document.getElementById('filterpanel'), fp = document.getElementById('_fp');
   if (panel && fp) panel.addEventListener('toggle', () => { fp.value = panel.open ? 1 : 0; });
+  // 色块选中态本地实时反馈（:has 不支持的旧浏览器兑底；同时保证视觉与 checkbox 同步）
+  document.querySelectorAll('.ps-block input[type=checkbox]').forEach(cb => {
+    const sync = () => cb.closest('.ps-block').classList.toggle('sel', cb.checked);
+    cb.addEventListener('change', sync);
+    sync();
+  });
+  // Enter = 应用筛选（仅筛选器展开时生效，避免与搜索框回车冲突）
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Enter' || ev.isComposing) return;
+    if (!panel || !panel.open) return;
+    if (!panel.contains(document.activeElement) && document.activeElement !== document.body) return;
+    const tag = (document.activeElement.tagName || '').toLowerCase();
+    if (tag === 'textarea') return;
+    ev.preventDefault();
+    document.getElementById('chipsForm').requestSubmit
+      ? document.getElementById('chipsForm').requestSubmit()
+      : document.getElementById('fp-apply').click();
+  });
 })();
 
 // 滑块与输入联动
