@@ -559,6 +559,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                year_used=year_used, size_used=size_used,
                                dl_rating_min=dl_rating_min,
                                active_count=active_count,
+                               fp_open=request.args.get("_fp") == "1",
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running)
 

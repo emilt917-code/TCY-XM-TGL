@@ -1822,3 +1822,27 @@ def test_b1_sec_fetch_site_guard(tmp_path):
                headers={"Sec-Fetch-Site": "cross-site",
                         "Origin": "http://evil.example.com"})
     assert r.status_code == 403
+
+
+def test_filter_panel_manual_apply(tmp_path):
+    """筛选器手动提交模式（TCY 2026-12-05 定稿）：默认折叠；点选不自动刷新（无 auto submit），
+    连选后点「应用筛选」一次性生效；_fp=1 时面板保持展开（连选场景）。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["TESTING"] = True
+    db, st = app.config["DB"], app.config["SETTINGS"]
+    games = tmp_path / "g"
+    d = games / "[RJ01576207]a"
+    d.mkdir(parents=True)
+    (d / "Game.exe").write_bytes(b"MZ")
+    st.update(scan_root=str(games))
+    db.upsert_from_scan(scan(str(games))[0])
+    c = app.test_client()
+    html = c.get("/").data.decode()
+    assert 'id="fp-apply"' in html                          # 应用按钮存在
+    assert "chipsForm').submit()" not in html               # 无自动提交
+    assert "_fpMarkDirty" in html                           # 点选仅标记待应用
+    assert 'id="filterpanel" open' not in html              # 默认折叠
+    html2 = c.get("/?_fp=1&play_status=playing").data.decode()
+    assert 'id="filterpanel" open' in html2                 # _fp=1 保持展开

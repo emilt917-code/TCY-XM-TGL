@@ -55,7 +55,7 @@
   </div>
 </div>
 
-<details class="glass page-card" id="filterpanel">
+<details class="glass page-card" id="filterpanel" {% if fp_open %}open{% endif %}>
   <summary><span class="ic" data-icon="ph:faders"></span> 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ games | length }}/{{ stats.total }}{% else %}未启用 · 全部 {{ stats.total }} 款{% endif %}</span></summary>
   <form method="get" id="chipsForm" autocomplete="off">
     <input type="hidden" name="q" value="{{ q }}">
@@ -154,6 +154,12 @@
         </div>
       </div>
     </div>
+    <input type="hidden" name="_fp" id="_fp" value="{{ 1 if fp_open else 0 }}">
+    <div class="fp-applybar">
+      <button type="submit" class="b-green" id="fp-apply" title="点选不会自动刷新；连选多个条件后点这里一次性应用">应用筛选</button>
+      <span class="hint" id="fp-dirty-hint" hidden>有未应用的筛选变更</span>
+      <span class="hint">点选不刷新，连选后点「应用筛选」生效；应用后面板保持展开可继续调整</span>
+    </div>
   </form>
 </details>
 
@@ -199,6 +205,17 @@
 <div class="pager-bottom">{{ pager_macro(with_jump=true) }}</div>
 
 <script>
+// 筛选器手动提交模式（TCY 2026-12-05）：点选不刷新，标记待应用；应用后保持展开
+function _fpMarkDirty() {
+  const btn = document.getElementById('fp-apply'), hint = document.getElementById('fp-dirty-hint');
+  if (btn) btn.classList.add('fp-dirty');
+  if (hint) hint.hidden = false;
+}
+(function () {
+  const panel = document.getElementById('filterpanel'), fp = document.getElementById('_fp');
+  if (panel && fp) panel.addEventListener('toggle', () => { fp.value = panel.open ? 1 : 0; });
+})();
+
 // 滑块与输入联动
 const yr0 = {{ years_all[0] if years_all else 2000 }}, yrN = {{ years_all[-1] if years_all else 2030 }};
 function syncSlider(sliderId, numId, fmt) {
@@ -206,7 +223,7 @@ function syncSlider(sliderId, numId, fmt) {
   if (!sl) return;
   const label = fmt;
   sl.addEventListener('input', () => { if (label) label.textContent = sl.value; if (num) num.value = sl.value; });
-  sl.addEventListener('change', () => document.getElementById('chipsForm').submit());
+  sl.addEventListener('change', () => _fpMarkDirty());
 }
 syncSlider('yearFromR', null, document.getElementById('yearFromVal'));
 const yFrom = document.querySelectorAll('input[name=year_from]')[0], yTo = document.querySelectorAll('input[name=year_to]')[0];
@@ -216,23 +233,23 @@ const sMinR = document.getElementById('sizeMinR'), sMinN = document.getElementBy
 const sMaxR = document.getElementById('sizeMaxR'), sMaxN = document.getElementById('sizeMaxN');
 if (sMinR && sMinN) {
   sMinR.addEventListener('input', () => sMinN.value = sMinR.value);
-  sMinR.addEventListener('change', () => document.getElementById('chipsForm').submit());
-  sMinN.addEventListener('change', () => { sMinR.value = sMinN.value || 0; document.getElementById('chipsForm').submit(); });
+  sMinR.addEventListener('change', () => _fpMarkDirty());
+  sMinN.addEventListener('change', () => { sMinR.value = sMinN.value || 0; _fpMarkDirty(); });
 }
 if (sMaxR && sMaxN) {
   sMaxR.addEventListener('input', () => sMaxN.value = sMaxR.value);
-  sMaxR.addEventListener('change', () => document.getElementById('chipsForm').submit());
-  sMaxN.addEventListener('change', () => { sMaxR.value = sMaxN.value || {{ size_max_gb + 1 }}; document.getElementById('chipsForm').submit(); });
+  sMaxR.addEventListener('change', () => _fpMarkDirty());
+  sMaxN.addEventListener('change', () => { sMaxR.value = sMaxN.value || {{ size_max_gb + 1 }}; _fpMarkDirty(); });
 }
-// 滑块↔数值框双向同步（拖到极值=不限，自动提交）
+// 滑块↔数值框双向同步（拖到极值=不限；变更仅标记待应用，点「应用筛选」才提交）
 function bindSlider(sliderId, numId) {
   const sl = document.getElementById(sliderId), num = numId ? document.getElementById(numId) : null;
   if (!sl) return;
   sl.addEventListener('input', () => { if (num) num.value = sl.value; });
-  sl.addEventListener('change', () => document.getElementById('chipsForm').submit());
+  sl.addEventListener('change', () => _fpMarkDirty());
   if (num) num.addEventListener('change', () => {
     if (num.value !== '') sl.value = num.value;
-    document.getElementById('chipsForm').submit();
+    _fpMarkDirty();
   });
 }
 
@@ -292,18 +309,18 @@ if (yF) {
     document.getElementById('yearFromVal').textContent =
       (yF.min && this.value <= yF.min) ? '不限' : this.value;
   });
-  yF.addEventListener('change', () => document.getElementById('chipsForm').submit());
+  yF.addEventListener('change', () => _fpMarkDirty());
 }
 if (yT) {
   yT.addEventListener('input', function() {
     document.getElementById('yearToVal').textContent =
       (yT.max && this.value >= yT.max) ? '不限' : this.value;
   });
-  yT.addEventListener('change', () => document.getElementById('chipsForm').submit());
+  yT.addEventListener('change', () => _fpMarkDirty());
 }
-// 筛选项变更即应用（免点搜索按钮）
+// 筛选项变更仅标记待应用（TCY 2026-12-05：点选不刷新，连选后点「应用筛选」一次性生效）
 document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').forEach(el => {
-  el.addEventListener('change', () => document.getElementById('chipsForm').submit());
+  el.addEventListener('change', () => _fpMarkDirty());
 });
 
 /* ── 封面墙位置记忆（TCY 2026-12-04 项3：进程级，刷新/来回跳转保持排序+筛选+页码+滚动位置） ──
@@ -346,9 +363,9 @@ document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').
     });
   });
 })();
-// 体积输入回车/失焦提交
+// 体积输入回车/失焦标记待应用
 document.querySelectorAll('#chipsForm input[type=number]').forEach(el => {
-  el.addEventListener('change', () => document.getElementById('chipsForm').submit());
+  el.addEventListener('change', () => _fpMarkDirty());
 });
 // 清除全部筛选（保留搜索词与排序）
 document.getElementById('clearAll')?.addEventListener('click', () => {
