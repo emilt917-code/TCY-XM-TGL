@@ -114,6 +114,29 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN steam_meta TEXT DEFAULT ''")  # Steam API 元数据 JSON
         if "vndb_meta" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN vndb_meta TEXT DEFAULT ''")  # VNDB API 元数据 JSON
+        # 旧数据 platform 迁移：按 codes 自动判定主平台（TCY 2026-12-05 实机反馈卡片色点缺失）
+        self._migrate_platform()
+
+    def _migrate_platform(self):
+        """旧记录 platform 为空时按 codes 自动判定：dlsite>steam>pro>vndb。"""
+        rows = self.conn.execute(
+            "SELECT id, codes, platform FROM games WHERE platform='' OR platform IS NULL").fetchall()
+        for r in rows:
+            try:
+                codes = json.loads(r["codes"] or "{}")
+            except Exception:
+                codes = {}
+            platform = ""
+            if codes.get("dlsite"):
+                platform = "dlsite"
+            elif codes.get("steam"):
+                platform = "steam"
+            elif codes.get("pro"):
+                platform = "fanza"
+            if platform:
+                self.conn.execute("UPDATE games SET platform=? WHERE id=?", (platform, r["id"]))
+        if rows:
+            self.conn.commit()
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close

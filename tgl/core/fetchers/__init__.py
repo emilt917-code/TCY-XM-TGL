@@ -155,3 +155,12 @@ class FetcherRegistry:
 def fetch_game(platform: str, code: str, **kwargs) -> FetchResult:
     """抓取游戏元数据（自动路由 + 限速 + 缓存 + 重试）。"""
     return FetcherRegistry.fetch(platform, code, **kwargs)
+
+
+# 自动导入所有 fetcher 模块完成注册（TCY 2026-12-05 实机 bug：exe 打包后未触发 import）
+from . import steam_fetcher as _sf
+from . import vndb_fetcher as _vf
+from . import fanza_fetcher as _ff
+
+# 显式引用模块属性避免 pyflakes 未使用警告（注册副作用）
+_REGISTERED = (_sf.SteamFetcher, _vf.VndbFetcher, _ff.FanzaFetcher)
