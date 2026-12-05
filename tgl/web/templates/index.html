@@ -71,6 +71,17 @@
       </div>
     </div>
     {% endif %}
+
+    <div class="fgroup"><div class="flabel"><span class="ic" data-icon="ph:globe"></span> 平台 <span class="flabel-note">按主平台筛选；无平台=无任何平台码/数据的游戏</span></div>
+      <div class="chips">
+        <label class="chip platform-chip {% if not platform_sel %}sel{% endif %}"><input type="radio" name="platform" value="" {% if not platform_sel %}checked{% endif %}><span>全部</span></label>
+        <label class="chip platform-chip platform-chip-dlsite {% if platform_sel == 'dlsite' %}sel{% endif %}"><input type="radio" name="platform" value="dlsite" {% if platform_sel == 'dlsite' %}checked{% endif %}><span>DLsite</span></label>
+        <label class="chip platform-chip platform-chip-fanza {% if platform_sel == 'fanza' %}sel{% endif %}"><input type="radio" name="platform" value="fanza" {% if platform_sel == 'fanza' %}checked{% endif %}><span>FANZA</span></label>
+        <label class="chip platform-chip platform-chip-steam {% if platform_sel == 'steam' %}sel{% endif %}"><input type="radio" name="platform" value="steam" {% if platform_sel == 'steam' %}checked{% endif %}><span>Steam</span></label>
+        <label class="chip platform-chip platform-chip-vndb {% if platform_sel == 'vndb' %}sel{% endif %}"><input type="radio" name="platform" value="vndb" {% if platform_sel == 'vndb' %}checked{% endif %}><span>VNDB</span></label>
+        <label class="chip platform-chip platform-chip-none {% if platform_sel == 'none' %}sel{% endif %}"><input type="radio" name="platform" value="none" {% if platform_sel == 'none' %}checked{% endif %}><span>无平台</span></label>
+      </div>
+    </div>
     <div class="fgroup"><div class="flabel"><span class="ic" data-icon="ph:puzzle-piece"></span> 引擎</div>
       <div class="chips scrollarea">
         {% for eng, n in engines_all %}
@@ -189,6 +200,7 @@
     <img loading="lazy" src="{{ url_for('cover', game_id=g.id) }}" alt="">
     {% if g.status == 'missing' %}<span class="missing-badge" title="目录已删除，可到设置页批量清理">目录已删除</span>{% endif %}
     {% if g.play_status %}<span class="ps-badge ps-{{ g.play_status }}">{{ play_status_meta[g.play_status] }}</span>{% endif %}
+    {% if g.platform %}<span class="platform-badge platform-badge-{{ g.platform }}" title="主平台：{{ g.platform }}">{{ {'dlsite':'DL','fanza':'FZ','steam':'ST','vndb':'VN'}.get(g.platform, g.platform[:2].upper()) }}</span>{% endif %}
     {% if g.has_update %}<span class="update-badge" title="DLsite 官方有更新（{{ g._ud }}），点进详情页可去下载新版">有新版</span>{% endif %}
     <div class="card-body">
       <div class="rating">{% for i in range(5) %}{{ '★' if i < g.rating else '☆' }}{% endfor %}</div>

@@ -105,6 +105,15 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN linked_ids TEXT DEFAULT '[]'")  # 手动关联同作 id 列表（FB5-B 双向绑定，TCY 2026-12-04）
         if "excluded_ids" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN excluded_ids TEXT DEFAULT '[]'")  # 人工排除同作名单（解除关联连自动聚类也屏蔽，TCY 2026-12-05）
+        # 多平台刮削集成（FB1/FB4/VNDB/Steam，TCY 2026-12-05 方案书）
+        if "platform" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN platform TEXT DEFAULT ''")  # 主平台：dlsite/fanza/steam/vndb/空
+        if "fanza_meta" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN fanza_meta TEXT DEFAULT ''")  # FANZA 手动输入元数据 JSON
+        if "steam_meta" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN steam_meta TEXT DEFAULT ''")  # Steam API 元数据 JSON
+        if "vndb_meta" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN vndb_meta TEXT DEFAULT ''")  # VNDB API 元数据 JSON
 
     def close(self):
         self.conn.close()   # _LockedConn 提供 close

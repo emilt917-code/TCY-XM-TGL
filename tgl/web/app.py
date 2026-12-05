@@ -184,6 +184,10 @@ _FULL_GAME_FIELDS = [
     ("linked_ids", "linked_ids", None),  # TCY 2026-12-04 FB5-B 手动关联同作 id 列表
     ("excluded_ids", "excluded_ids", None),  # TCY 2026-12-05 人工排除同作名单（解除连自动聚类也屏蔽）
     ("dlsite_meta", "dlsite_meta", "dlsite_meta"),
+    ("fanza_meta", "fanza_meta", "fanza_meta"),  # TCY 2026-12-05 多平台集成 FANZA 手动输入
+    ("steam_meta", "steam_meta", "steam_meta"),  # TCY 2026-12-05 多平台集成 Steam API
+    ("vndb_meta", "vndb_meta", "vndb_meta"),    # TCY 2026-12-05 多平台集成 VNDB API
+    ("platform", "platform", None),              # TCY 2026-12-05 主平台标记
     ("version", "version_manual", None),
     ("date", "date_manual", None),
     ("engine", "engine_manual", None),
@@ -410,6 +414,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         tags_sel = [t for t in request.args.getlist("tag") if t]
         versions_sel = [v for v in request.args.getlist("version") if v]
         play_status_sel = [p for p in request.args.getlist("play_status") if p]
+        platform_sel = request.args.get("platform", "").strip()  # TCY 2026-12-05 多平台筛选（单选）
         rating_min = request.args.get("rating", "", type=str).strip()
         dl_rating_min = request.args.get("dl_rating", "", type=str).strip()
         size_min = request.args.get("size_min", "", type=str).strip()
@@ -462,6 +467,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             games = [g for g in games if g.get("version") in versions_sel]
         if play_status_sel:
             games = [g for g in games if g.get("play_status") in play_status_sel]
+        # 平台筛选（TCY 2026-12-05 多平台集成）：单选，none=无平台
+        if platform_sel:
+            if platform_sel == "none":
+                games = [g for g in games if not g.get("platform")]
+            else:
+                games = [g for g in games if g.get("platform") == platform_sel]
         if rating_min:
             try:
                 games = [g for g in games if g["rating"] >= int(rating_min)]
@@ -506,7 +517,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             or bool(year_to and years_all and year_to < years_all[-1])
         size_used = bool(size_min or size_max)
         active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
-                                             versions_sel, play_status_sel,
+                                             versions_sel, play_status_sel, platform_sel,
                                              rating_min, year_used, size_used, date_exact, release_year))
 
         # ── 排序（#2：字段字典 + 点击切向）──
@@ -561,6 +572,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                play_status_all=play_status_all.most_common(),
                                play_status_sel=play_status_sel,
                                play_status_meta=_PLAY_STATUS_META,
+                               platform_sel=platform_sel,  # TCY 2026-12-05 多平台筛选
                                engines_all=engines_all, circles_all=circles_all.most_common(),
                                tags_all=tags_all.most_common(), years_all=years_all,
                                size_max_gb=size_max_gb, q=q,
@@ -1695,8 +1707,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                    "codes": g["codes"]}
             for key, _w, _c in _full_game_fields(db):
                 rec[key] = g.get(key) or ""
-            rec["dlsite_meta"] = (json.loads(g.get("dlsite_meta") or "{}")
-                                  if g.get("dlsite_meta") else {})
+            for mk in ("dlsite_meta", "fanza_meta", "steam_meta", "vndb_meta"):
+                rec[mk] = (json.loads(g.get(mk) or "{}")
+                           if g.get(mk) else {})
             cp = g.get("cover_path") or ""
             # TCY 2026-12-04 项2 拍板 A：导出只打包「工具 covers/ 目录内」的封面资产，
             # 游戏目录内的图（目录自动识别的 CG/纹理/动图）不打包——它们是用户原始文件，
@@ -1782,7 +1795,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 elif conv == "tags":
                     fields[write_to] = _json.dumps(
                         sorted(set(val)), ensure_ascii=False)
-                elif conv == "dlsite_meta":
+                elif conv in ("dlsite_meta", "fanza_meta", "steam_meta", "vndb_meta"):
                     fields[write_to] = _json.dumps(val, ensure_ascii=False)
                 else:
                     fields[write_to] = val

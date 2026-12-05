@@ -1,4 +1,57 @@
 /* TGL style.css — 变量与全局风格对齐 TVD-Pipeline 看板（2026-11-29 照搬改造） */
+/* 多平台色板（TCY 2026-12-05 全局变量控制，改一处全生效） */
+:root {
+  --platform-dlsite-color: #1565c0;
+  --platform-dlsite-bg: #e3f2fd;
+  --platform-fanza-color: #c2185b;
+  --platform-fanza-bg: #fce4ec;
+  --platform-steam-color: #1565c0;
+  --platform-steam-bg: #e3f2fd;
+  --platform-vndb-color: #7b1fa2;
+  --platform-vndb-bg: #f3e5f5;
+  --platform-none-color: #616161;
+  --platform-none-bg: #f5f5f5;
+  /* 预留扩展位 */
+  --platform-dmm-color: #ff6f00;
+  --platform-dmm-bg: #fff3e0;
+  --platform-other-color: #00796b;
+  --platform-other-bg: #e0f2f1;
+}
+
+/* 平台 chips 样式 */
+.platform-chip input[type=radio] { display: none; }
+.platform-chip { cursor: pointer; }
+.platform-chip span {
+  display: inline-block; padding: 4px 12px; border-radius: 16px;
+  font-size: 13px; font-weight: 500; transition: all .15s;
+}
+.platform-chip:not(.sel) span {
+  background: var(--platform-none-bg); color: var(--platform-none-color);
+}
+.platform-chip.sel span { color: #fff; }
+.platform-chip-dlsite.sel span { background: var(--platform-dlsite-color); }
+.platform-chip-fanza.sel span { background: var(--platform-fanza-color); }
+.platform-chip-steam.sel span { background: var(--platform-steam-color); }
+.platform-chip-vndb.sel span { background: var(--platform-vndb-color); }
+.platform-chip-none.sel span { background: var(--platform-none-color); }
+.platform-chip:not(.sel):hover span {
+  background: var(--platform-dlsite-bg); color: var(--platform-dlsite-color);
+}
+
+/* 卡片平台角标（右下角，与游玩状态角标并列） */
+.platform-badge {
+  position: absolute; bottom: 8px; right: 8px;
+  padding: 2px 6px; border-radius: 4px;
+  font-size: 10px; font-weight: 700; color: #fff;
+  text-shadow: 0 1px 2px rgba(0,0,0,.3);
+  z-index: 2;
+}
+.platform-badge-dlsite { background: var(--platform-dlsite-color); }
+.platform-badge-fanza { background: var(--platform-fanza-color); }
+.platform-badge-steam { background: var(--platform-steam-color); }
+.platform-badge-vndb { background: var(--platform-vndb-color); }
+.platform-badge-none { background: var(--platform-none-color); }
+
 :root {
   --bg: #2a2a35;
   --card-bg: rgba(255,255,255,0.08);

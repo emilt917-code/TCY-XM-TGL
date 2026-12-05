@@ -1,0 +1,157 @@
+"""多平台抓取器注册表：统一路由、限速、错误处理。
+
+设计原则（TCY 定）：
+- 每平台独立限速器，互不干扰
+- 失败即弃不重试轰炸（指数退避上限 3 次）
+- 结果永久缓存，重复抓取直接读缓存
+- 人工字段（*_manual）永不被抓取覆盖
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
+from typing import Any
+
+from ..paths import data_file
+
+
+@dataclass
+class FetchResult:
+    """抓取结果统一封装。"""
+    ok: bool
+    platform: str
+    code: str
+    meta: dict[str, Any] = field(default_factory=dict)
+    error: str | None = None
+    cached: bool = False
+
+
+class BaseFetcher(ABC):
+    """平台抓取器抽象基类。"""
+
+    platform: str = ""           # "dlsite" | "fanza" | "steam" | "vndb"
+    min_interval: float = 3.0    # 两次请求最小间隔（秒）
+
+    def __init__(self):
+        self._last_request = 0.0
+        self._lock = threading.Lock()
+        self._cache_file = data_file(f"fetch_cache_{self.platform}.json")
+        self._cache: dict[str, dict] = self._load_cache()
+
+    def _load_cache(self) -> dict[str, dict]:
+        try:
+            return json.loads(self._cache_file.read_text(encoding="utf-8"))
+        except Exception:
+            return {}
+
+    def _save_cache(self):
+        try:
+            self._cache_file.write_text(
+                json.dumps(self._cache, ensure_ascii=False, indent=1),
+                encoding="utf-8",
+            )
+        except Exception:
+            pass
+
+    def _throttle(self):
+        """限速：确保两次请求间隔 >= min_interval。"""
+        with self._lock:
+            now = time.monotonic()
+            elapsed = now - self._last_request
+            if elapsed < self.min_interval:
+                time.sleep(self.min_interval - elapsed)
+            self._last_request = time.monotonic()
+
+    def _get_cached(self, code: str) -> dict | None:
+        return self._cache.get(code)
+
+    def _set_cached(self, code: str, meta: dict):
+        self._cache[code] = meta
+        self._save_cache()
+
+    @abstractmethod
+    def fetch(self, code: str, **kwargs) -> FetchResult:
+        """抓取单款作品元数据。
+
+        Args:
+            code: 平台识别码（RJ 码 / d_ 码 / Steam AppID / VNDB 标题）
+            **kwargs: 平台特定参数（如 cookie、proxy、search_title）
+
+        Returns:
+            FetchResult: ok=True 时 meta 含标准字段
+        """
+        ...
+
+    @abstractmethod
+    def parse(self, raw: str) -> dict[str, Any]:
+        """解析原始响应（HTML/JSON）→ 标准字段字典。"""
+        ...
+
+    def cover_url(self, meta: dict) -> str | None:
+        """从元数据提取封面 URL（子类可覆盖）。"""
+        return meta.get("cover_url")
+
+    def fetch_with_retry(self, code: str, max_retries: int = 3, **kwargs) -> FetchResult:
+        """带重试的抓取（指数退避 1s→2s→4s）。"""
+        cached = self._get_cached(code)
+        if cached:
+            return FetchResult(ok=True, platform=self.platform, code=code,
+                             meta=cached, cached=True)
+
+        last_error = None
+        for attempt in range(max_retries):
+            try:
+                self._throttle()
+                result = self.fetch(code, **kwargs)
+                if result.ok:
+                    self._set_cached(code, result.meta)
+                    return result
+                last_error = result.error
+                # 特定错误不重试（如 404 作品不存在）
+                if result.error and ("404" in result.error or "not found" in result.error.lower()):
+                    break
+            except Exception as e:
+                last_error = str(e)[:200]
+
+            if attempt < max_retries - 1:
+                time.sleep(2 ** attempt)  # 1s, 2s, 4s
+
+        return FetchResult(ok=False, platform=self.platform, code=code,
+                         error=last_error or "unknown error")
+
+
+class FetcherRegistry:
+    """抓取器注册表：按平台路由到对应 Fetcher。"""
+
+    _fetchers: dict[str, BaseFetcher] = {}
+    _lock = threading.Lock()
+
+    @classmethod
+    def register(cls, fetcher: BaseFetcher):
+        with cls._lock:
+            cls._fetchers[fetcher.platform] = fetcher
+
+    @classmethod
+    def get(cls, platform: str) -> BaseFetcher | None:
+        return cls._fetchers.get(platform)
+
+    @classmethod
+    def platforms(cls) -> list[str]:
+        return list(cls._fetchers.keys())
+
+    @classmethod
+    def fetch(cls, platform: str, code: str, **kwargs) -> FetchResult:
+        fetcher = cls.get(platform)
+        if not fetcher:
+            return FetchResult(ok=False, platform=platform, code=code,
+                             error=f"no fetcher registered for platform: {platform}")
+        return fetcher.fetch_with_retry(code, **kwargs)
+
+
+# 便捷函数
+def fetch_game(platform: str, code: str, **kwargs) -> FetchResult:
+    """抓取游戏元数据（自动路由 + 限速 + 缓存 + 重试）。"""
+    return FetcherRegistry.fetch(platform, code, **kwargs)
