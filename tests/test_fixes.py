@@ -1822,3 +1822,25 @@ def test_b1_sec_fetch_site_guard(tmp_path):
                headers={"Sec-Fetch-Site": "cross-site",
                         "Origin": "http://evil.example.com"})
     assert r.status_code == 403
+
+
+def test_filter_panel_ajax_submit(tmp_path):
+    """筛选器局部刷新（TCY 2026-12-05 反馈 d76a0ab 不解其意）：
+    点选时面板保持展开——拦截 chipsForm submit 改 fetch 局部替换结果区，面板 DOM 不动。"""
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["TESTING"] = True
+    db, st = app.config["DB"], app.config["SETTINGS"]
+    games = tmp_path / "g"
+    d = games / "[RJ01576207]a"
+    d.mkdir(parents=True)
+    (d / "Game.exe").write_bytes(b"MZ")
+    st.update(scan_root=str(games))
+    db.upsert_from_scan(scan(str(games))[0])
+    html = app.test_client().get("/").data.decode()
+    assert 'id="games-grid"' in html                       # 结果区可定位替换
+    assert "form.addEventListener('submit'" in html        # submit 拦截器存在
+    assert "ev.preventDefault()" in html                   # 阻止整页跳
+    assert "history.replaceState" in html                  # URL 同步可刷新可分享
+    assert ".statsbar" in html                             # 顶部统计行选择器与真实 class 对齐
