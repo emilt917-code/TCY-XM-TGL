@@ -178,7 +178,7 @@
   {% if q or active_count %}<p class="hint">提示：搜索与筛选是 AND 关系——筛选生效中（×{{ active_count }}）会叠加过滤，可点「清除筛选」后再搜。</p>{% endif %}
 </div>
 {% endif %}
-<div class="grid" id="games-grid">
+<div class="grid">
   {% for g in games %}
   <a class="card {% if g.status == 'missing' %}card-missing{% endif %}" href="{{ url_for('game_page', game_id=g.id) }}">
     <img loading="lazy" src="{{ url_for('cover', game_id=g.id) }}" alt="">
@@ -350,56 +350,6 @@ document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').
 document.querySelectorAll('#chipsForm input[type=number]').forEach(el => {
   el.addEventListener('change', () => document.getElementById('chipsForm').submit());
 });
-
-/* ── 筛选器局部刷新（TCY 2026-12-05）：点选筛选不整页刷新，面板保持展开连选；
-   只替换结果区(.grid/.pager-bottom/计数徽章)，URL 用 replaceState 同步可刷新可分享。
-   拦截 chipsForm 的 submit 事件，11 个 .submit() 调用点无需改动。 ── */
-(function () {
-  const form = document.getElementById('chipsForm');
-  if (!form) return;
-  let _seq = 0;  // 防快速连选时旧响应覆盖新响应
-  form.addEventListener('submit', async function (ev) {
-    ev.preventDefault();
-    const params = new URLSearchParams(new FormData(form));
-    const url = location.pathname + '?' + params.toString();
-    const seq = ++_seq;
-    try {
-      const resp = await fetch(url, {headers: {'X-Requested-With': 'fetch'}});
-      if (!resp.ok) { location.href = url; return; }  // 失败回退整页跳
-      const html = await resp.text();
-      if (seq !== _seq) return;  // 已有更新的请求，丢弃
-      const doc = new DOMParser().parseFromString(html, 'text/html');
-      // 结果区局部替换（面板 DOM 不动 → 保持展开）
-      for (const sel of ['#games-grid', '.pager-bottom', '.empty-hint']) {
-        const oldEl = document.querySelector(sel), newEl = doc.querySelector(sel);
-        if (oldEl && newEl) oldEl.replaceWith(newEl);
-        else if (oldEl && !newEl) oldEl.remove();
-        else if (!oldEl && newEl) {
-          const grid = document.querySelector('#games-grid');
-          if (grid) grid.before(newEl);
-        }
-      }
-      // 顶部统计行 + 面板 summary 徽章（生效×N/结果数）
-      for (const sel of ['.statsbar', '#filterpanel > summary']) {
-        const oldEl = document.querySelector(sel), newEl = doc.querySelector(sel);
-        if (oldEl && newEl) oldEl.replaceWith(newEl);
-      }
-      // 清除筛选按钮显隐（active_count 从 0 变正或归零）
-      const oldClear = document.getElementById('clearAll');
-      const newClear = doc.getElementById('clearAll');
-      if (oldClear && newClear) oldClear.replaceWith(newClear);
-      else if (!oldClear && newClear) {
-        const btn = document.querySelector('#filterForm button[type=submit]');
-        if (btn) btn.after(newClear);
-      } else if (oldClear && !newClear) oldClear.remove();
-      history.replaceState(null, '', url);
-      // 新插入的图标需重新懒加载（loadIcon 体系 MutationObserver 会自动处理）
-    } catch (e) {
-      location.href = url;  // 网络异常回退整页跳
-    }
-  });
-})();
-
 // 清除全部筛选（保留搜索词与排序）
 document.getElementById('clearAll')?.addEventListener('click', () => {
   location.href = location.pathname + '?q=' + encodeURIComponent('{{ q }}') + '&sort=' + encodeURIComponent('{{ sort }}');
