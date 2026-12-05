@@ -1951,3 +1951,38 @@ def test_trash_purge_log_has_name(tmp_path, monkeypatch):
     for lf in log_files:
         content += open(lf, encoding="utf-8").read()
     assert "LadyKnight" in content or "彻底删除回收站项：[RJ01576207]LadyKnight" in content
+
+
+def test_logs_search_and_lines(tmp_path, monkeypatch):
+    """④ 日志页全文关键词搜索+行数选择（TCY 2026-12-05）：读全文件过滤含.old轮转，高亮<mark>。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "data"))
+    from tgl.web.app import create_app
+    from tgl.core import oplog
+    app = create_app(db_path=str(tmp_path / "db.sqlite"),
+                     settings_path=str(tmp_path / "st.json"))
+    app.config["TESTING"] = True
+    oplog.log("TEST", "LadyKnight 移入回收站")
+    oplog.log("TEST", "其他游戏处理")
+    oplog.log("TEST", "彻底删除回收站项：LadyKnight-淫魔迷宫")
+    c = app.test_client()
+    # 默认页：无搜索栏过滤，全部行
+    html = c.get("/logs").data.decode()
+    assert "LadyKnight" in html and "其他游戏" in html
+    assert 'name="q"' in html and 'name="n"' in html      # 搜索栏与行数选择存在
+    # 关键词过滤：只命中 LadyKnight 行
+    html = c.get("/logs?q=LadyKnight").data.decode()
+    assert "LadyKnight" in html and "其他游戏" not in html
+    assert "<mark>" in html                                # 关键词高亮
+    # 大小写不敏感
+    html = c.get("/logs?q=ladyknight").data.decode()
+    assert "淫魔迷宫" in html
+    # 行数参数透传
+    html = c.get("/logs?n=100").data.decode()
+    assert "最近 100 行" in html
+    # 无命中：不报错
+    r = c.get("/logs?q=不存在的词xyz")
+    assert r.status_code == 200
+    # 高亮防注入：日志内容含 HTML 也转义
+    oplog.log("TEST", "<script>alert(1)</script> LadyKnight")
+    html = c.get("/logs?q=LadyKnight").data.decode()
+    assert "<script>alert(1)</script>" not in html

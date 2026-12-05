@@ -278,6 +278,17 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return "log-gate"
         return ""
 
+    @app.template_filter("highlight")
+    def highlight_filter(text, q=""):
+        """日志关键词高亮（TCY 2026-12-05 日志搜索）：先整体转义防注入，再包 <mark>。"""
+        from markupsafe import Markup, escape
+        if not q:
+            return escape(text)
+        import re as _re
+        esc = str(escape(text))
+        pattern = _re.compile(_re.escape(str(escape(q))), _re.IGNORECASE)
+        return Markup(pattern.sub(lambda m: "<mark>" + m.group(0) + "</mark>", esc))
+
     def _oplog_tag(path: str) -> str:
         """路由路径 → 日志 TAG：/api/rating/1 → RATING，/scan/start → SCAN-START。"""
         segs = [seg for seg in path.strip("/").split("/") if seg]
@@ -1853,14 +1864,32 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/logs")
     def logs_page():
-        """全局操作日志页（TCY 要求可复盘，样式对齐 TVD 流水线）。"""
+        """全局操作日志页（TCY 要求可复盘，样式对齐 TVD 流水线）。
+        TCY 2026-12-05：全文关键词搜索（读全文件过滤，不只当前页）+ 展示行数选择。"""
         from tgl.core.batch_fetch import batch_log_tail
         src = request.args.get("src", "ops")
-        if src == "batch":
-            lines = batch_log_tail(data_file, 300)
+        q = (request.args.get("q") or "").strip().lower()
+        try:
+            n = max(50, min(int(request.args.get("n", "300")), 5000))
+        except ValueError:
+            n = 300
+        if q:
+            # 全文搜索：读全文件（含 .old 轮转），关键词过滤后取最近 n 行
+            path = oplog.log_path() if src == "ops" else data_file("tgl-batch.log")
+            candidates = []
+            for p in (path + ".old", path):
+                if os.path.exists(p):
+                    try:
+                        with open(p, encoding="utf-8") as f:
+                            candidates.extend(f.readlines())
+                    except OSError:
+                        pass
+            lines = [ln for ln in candidates if q in ln.lower()][-n:]
+        elif src == "batch":
+            lines = batch_log_tail(data_file, n)
         else:
-            lines = oplog.tail(300)
-        return render_template("logs.html", lines=lines, src=src,
+            lines = oplog.tail(n)
+        return render_template("logs.html", lines=lines, src=src, q=q, n=n,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/version")

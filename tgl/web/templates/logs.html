@@ -9,10 +9,22 @@
     <a class="logswitch {{ 'cur' if src == 'batch' else '' }}" href="{{ url_for('logs_page') }}?src=batch">🗂 批量抓取日志（tgl-batch.log）</a>
     — 绿色=成功，粉红=失败，蓝色=扫描/诊断，紫色=抓取/封面，灰色=其他
   </p>
+  <form method="get" id="log-filter" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
+    <input type="hidden" name="src" value="{{ src }}">
+    <input type="text" name="q" value="{{ q }}" placeholder="全文关键词搜索（含 .old 轮转日志，不只当前页）…" style="flex:1;min-width:220px" title="在整个日志文件里过滤，含已轮转的 .old 部分；大小写不敏感">
+    <select name="n" title="展示最近多少行匹配结果">
+      {% for opt in [100, 300, 500, 1000, 2000, 5000] %}
+      <option value="{{ opt }}" {% if n == opt %}selected{% endif %}>最近 {{ opt }} 行</option>
+      {% endfor %}
+    </select>
+    <button type="submit" title="应用搜索与行数">搜索</button>
+    {% if q %}<a href="{{ url_for('logs_page') }}?src={{ src }}" class="hint" style="white-space:nowrap">清除搜索</a>{% endif %}
+  </form>
+  {% if q %}<p class="hint" style="margin-top:8px">关键词「{{ q }}」全文匹配，命中 {{ lines | length }} 行（含 .old 轮转部分）。</p>{% endif %}
 </div>
 <div class="glass page-card">
   <div id="logs">
-    {% for line in lines %}<div class="log-line {{ line | log_color }}">{{ line.rstrip() }}</div>{% endfor %}
+    {% for line in lines %}<div class="log-line {{ line | log_color }}">{{ line.rstrip() | highlight(q) }}</div>{% endfor %}
     {% if not lines %}<div class="log-line">（暂无日志记录）</div>{% endif %}
   </div>
 </div>
