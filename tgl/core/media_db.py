@@ -1,0 +1,153 @@
+"""视频库独立数据层；复用 GameDB 的线程安全连接，不改 games 表。"""
+from __future__ import annotations
+
+import json
+import time
+
+
+class VideoDB:
+    def __init__(self, conn):
+        self.conn = conn
+
+    def migrate(self):
+        self.conn.executescript("""
+CREATE TABLE IF NOT EXISTS videos (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    path TEXT NOT NULL UNIQUE,
+    folder_name TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    title_manual TEXT NOT NULL DEFAULT '',
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    file_mtime REAL NOT NULL DEFAULT 0,
+    duration_seconds REAL NOT NULL DEFAULT 0,
+    width INTEGER NOT NULL DEFAULT 0,
+    height INTEGER NOT NULL DEFAULT 0,
+    video_codec TEXT NOT NULL DEFAULT '',
+    audio_codec TEXT NOT NULL DEFAULT '',
+    probe_status TEXT NOT NULL DEFAULT 'pending',
+    probe_error TEXT NOT NULL DEFAULT '',
+    metadata_json TEXT NOT NULL DEFAULT '{}',
+    rating INTEGER NOT NULL DEFAULT 0,
+    favorite INTEGER NOT NULL DEFAULT 0,
+    play_seconds REAL NOT NULL DEFAULT 0,
+    play_count INTEGER NOT NULL DEFAULT 0,
+    last_played REAL NOT NULL DEFAULT 0,
+    watch_status TEXT NOT NULL DEFAULT '',
+    thumb_path TEXT NOT NULL DEFAULT '',
+    thumb_status TEXT NOT NULL DEFAULT 'pending',
+    thumb_error TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at REAL,
+    updated_at REAL
+);
+CREATE INDEX IF NOT EXISTS idx_videos_path ON videos(path);
+CREATE INDEX IF NOT EXISTS idx_videos_favorite ON videos(favorite);
+""")
+        # 后续新增列使用 ALTER，保证老视频库可升级。
+        self.conn.commit()
+
+    def upsert(self, entry) -> int:
+        now = time.time()
+        old = self.conn.execute("SELECT id, title, title_manual FROM videos WHERE path=?",
+                                (entry.path,)).fetchone()
+        values = (entry.folder_name, entry.title, entry.size_bytes, entry.file_mtime,
+                  entry.duration_seconds, entry.width, entry.height, entry.video_codec,
+                  entry.audio_codec, entry.probe_status, entry.probe_error,
+                  entry.metadata_json, "active", now)
+        if old:
+            title = entry.title if not old["title_manual"] else old["title"]
+            self.conn.execute("""UPDATE videos SET folder_name=?, title=?, size_bytes=?, file_mtime=?,
+                duration_seconds=?, width=?, height=?, video_codec=?, audio_codec=?,
+                probe_status=?, probe_error=?, metadata_json=?, status=?, updated_at=? WHERE id=?""",
+                (entry.folder_name, title, entry.size_bytes, entry.file_mtime,
+                 entry.duration_seconds, entry.width, entry.height, entry.video_codec,
+                 entry.audio_codec, entry.probe_status, entry.probe_error,
+                 entry.metadata_json, "active", now, old["id"]))
+            self.conn.commit()
+            return old["id"]
+        cur = self.conn.execute("""INSERT INTO videos(
+            folder_name,title,size_bytes,file_mtime,duration_seconds,width,height,
+            video_codec,audio_codec,probe_status,probe_error,metadata_json,status,updated_at,
+            path,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (*values, entry.path, now))
+        self.conn.commit()
+        return cur.lastrowid
+
+    @staticmethod
+    def _dict(row) -> dict:
+        d = dict(row)
+        d["title_scan"] = d.get("title") or ""
+        if d.get("title_manual"):
+            d["title"] = d["title_manual"]
+        try:
+            d["metadata"] = json.loads(d.get("metadata_json") or "{}")
+        except ValueError:
+            d["metadata"] = {}
+        return d
+
+    def get(self, video_id: int) -> dict | None:
+        row = self.conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+        return self._dict(row) if row else None
+
+    def get_by_path(self, path: str) -> dict | None:
+        row = self.conn.execute("SELECT * FROM videos WHERE path=?", (path,)).fetchone()
+        return self._dict(row) if row else None
+
+    def list(self, q: str = "", codec: str = "", favorite: bool = False,
+             watched: str = "", sort: str = "title") -> list[dict]:
+        where = ["status='active'"]
+        params: list = []
+        if q:
+            where.append("(title LIKE ? OR title_manual LIKE ? OR folder_name LIKE ? OR path LIKE ?)")
+            params.extend([f"%{q}%"] * 4)
+        if codec:
+            where.append("video_codec=?")
+            params.append(codec)
+        if favorite:
+            where.append("favorite=1")
+        if watched == "watched":
+            where.append("(watch_status='watched' OR (duration_seconds>0 AND play_seconds>=duration_seconds*0.9))")
+        elif watched == "watching":
+            where.append("play_seconds>0 AND watch_status!='watched'")
+        elif watched == "unwatched":
+            where.append("play_seconds=0 AND watch_status!='watched'")
+        order = {"title": "COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE",
+                 "duration": "duration_seconds DESC",
+                 "size": "size_bytes DESC",
+                 "recent": "COALESCE(last_played,0) DESC"}.get(sort, "title")
+        rows = self.conn.execute(
+            f"SELECT * FROM videos WHERE {' AND '.join(where)} ORDER BY {order}", params).fetchall()
+        return [self._dict(r) for r in rows]
+
+    def all(self) -> list[dict]:
+        rows = self.conn.execute("SELECT * FROM videos ORDER BY id").fetchall()
+        return [self._dict(r) for r in rows]
+
+    def set(self, video_id: int, **fields):
+        fields["updated_at"] = time.time()
+        self.conn.execute(
+            f"UPDATE videos SET {', '.join(f'{k}=?' for k in fields)} WHERE id=?",
+            (*fields.values(), video_id))
+        self.conn.commit()
+
+    def active_paths(self) -> set[str]:
+        return {r["path"] for r in self.conn.execute(
+            "SELECT path FROM videos WHERE status='active'").fetchall()}
+
+    def mark_missing_by_path(self, path: str):
+        self.conn.execute("UPDATE videos SET status='missing',updated_at=? WHERE path=?",
+                          (time.time(), path))
+        self.conn.commit()
+
+    def codecs(self) -> list[str]:
+        return [r["video_codec"] for r in self.conn.execute(
+            "SELECT DISTINCT video_codec FROM videos WHERE status='active' AND video_codec!='' ORDER BY video_codec")]
+
+    def stats(self) -> dict:
+        r = self.conn.execute("""SELECT COUNT(*) n,COALESCE(SUM(size_bytes),0) size,
+            COALESCE(SUM(duration_seconds),0) duration,
+            COALESCE(SUM(favorite),0) favorites,
+            COALESCE(SUM(CASE WHEN play_seconds>0 THEN 1 ELSE 0 END),0) started
+            FROM videos WHERE status='active'""").fetchone()
+        return {"total": r["n"], "total_bytes": r["size"], "total_duration": r["duration"],
+                "favorites": r["favorites"], "started": r["started"]}

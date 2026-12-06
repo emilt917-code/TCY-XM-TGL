@@ -18,6 +18,31 @@
   --platform-other-bg: #e0f2f1;
 }
 
+/* 多媒体库入口 */
+.library-switch { display:flex;justify-content:center;gap:10px;margin:10px auto 14px; }
+.library-block { display:flex;align-items:center;justify-content:center;gap:8px;min-width:150px;padding:10px 22px;border:1px solid var(--border);border-radius:9px;background:var(--card-bg);color:var(--text);text-decoration:none;font-size:16px;font-weight:700; }
+.library-block.active.library-game { border-color:#4fc3f7;color:#4fc3f7; }
+.library-block.active.library-video { border-color:#b39ddb;color:#b39ddb; }
+.library-image { opacity:.45; }
+.video-head,.video-player-head { display:flex;align-items:center;gap:12px;flex-wrap:wrap; }
+.video-actions { display:flex;gap:8px;align-items:center;margin-left:auto; }
+.video-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px; }
+.video-card { position:relative;background:var(--card-bg);border:1px solid var(--border);border-radius:9px;overflow:hidden; }
+.video-thumb-link { display:block;position:relative;aspect-ratio:16/9;background:#1d1d27; }
+.video-thumb { width:100%;height:100%;object-fit:cover;display:block; }
+.video-duration { position:absolute;right:7px;bottom:7px;background:rgba(0,0,0,.75);padding:2px 6px;border-radius:4px;font-size:12px; }
+.video-progress { position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.2); }
+.video-progress > span { display:block;height:100%;background:#b39ddb; }
+.video-card-info { position:relative;padding:9px 36px 9px 10px; }
+.video-card-title { display:block;color:var(--text);text-decoration:none;font-weight:600;line-height:1.35; }
+.video-fav { position:absolute;right:8px;top:8px;border:0;background:transparent;color:#999;cursor:pointer;font-size:19px; }
+.video-fav.active { color:#ef6c9f; }
+.video-stage { background:#111;display:flex;justify-content:center;align-items:center; }
+.video-stage video { display:block;width:100%;max-height:68vh;background:#111; }
+.video-controls { margin-top:12px; }
+.video-controls input[type=range] { vertical-align:middle; }
+@media (max-width:700px) { .library-block { min-width:0;flex:1;padding:9px 6px;font-size:13px; } .library-switch { gap:5px; } }
+
 /* 顶部平台库：独立于普通筛选的上层范围 */
 .library-scope { padding:10px 14px;margin-bottom:10px; }
 .scope-row { display:flex;align-items:center;gap:10px;flex-wrap:wrap; }

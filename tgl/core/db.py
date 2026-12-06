@@ -124,6 +124,9 @@ class GameDB:
         # 自动主显示平台随可用数据校正；手动选择永不覆盖。旧版没有手动切换，
         # 因此历史 platform 默认 platform_manual=0，可修复曾被后抓平台覆盖的错误值。
         self._migrate_platform()
+        # 视频库使用独立 videos 表，复用同一连接与线程锁，不改变 games 表语义。
+        from .media_db import VideoDB
+        VideoDB(self.conn).migrate()
 
     def _migrate_platform(self):
         """自动记录按 dlsite>steam>fanza>vndb 校正；platform_manual=1 跳过。"""

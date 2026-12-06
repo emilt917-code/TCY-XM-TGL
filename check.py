@@ -52,7 +52,8 @@ def c2_assets() -> str:
     required = [
         "tgl/web/templates/base.html", "tgl/web/templates/index.html",
         "tgl/web/templates/game.html", "tgl/web/templates/_platform_card.html",
-        "tgl/web/templates/settings.html",
+        "tgl/web/templates/settings.html", "tgl/web/templates/videos.html",
+        "tgl/web/templates/video_player.html",
         "tgl/web/templates/stats.html", "tgl/web/static/style.css",
         "tgl/web/static/chart.umd.min.js",
     ]
@@ -78,10 +79,16 @@ def c3_schema() -> str:
             "fanza_meta", "steam_meta", "vndb_meta",
             "status", "created_at", "updated_at"}
     missing = need - cols
+    tables = {r["name"] for r in db.conn.execute(
+        "SELECT name FROM sqlite_master WHERE type='table'")}
+    assert "videos" in tables, "缺少独立 videos 表"
+    vneed = {"id", "path", "title", "title_manual", "duration_seconds", "video_codec",
+             "favorite", "play_seconds", "play_count", "thumb_path", "status"}
+    vcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(videos)")}
     db.close()
-    if missing:
-        raise AssertionError(f"缺列: {missing}")
-    return f"{len(cols)} 列齐"
+    if missing or vneed - vcols:
+        raise AssertionError(f"games 缺列: {missing}；videos 缺列: {vneed - vcols}")
+    return f"games {len(cols)} 列 + videos {len(vcols)} 列齐"
 
 
 def c4_e2e() -> str:
@@ -121,7 +128,19 @@ def c4_e2e() -> str:
     assert r.status_code == 200, "封面指定 200"
     r = c.get(f"/cover/{gid}")
     assert r.data[:2] == b"\xff\xd8", "封面可读"
-    return "扫描→入库→详情→评分/封面 全链路通"
+    # 视频独立链路：真实视频记录、墙、单段 Range、预览音量持久化
+    from tgl.core.video_scanner import VideoEntry
+    vp = tmp / "sample.mp4"
+    vp.write_bytes(b"0123456789")
+    entry = VideoEntry(path=str(vp), folder_name=vp.name, title="冒烟视频",
+                       size_bytes=vp.stat().st_size, file_mtime=vp.stat().st_mtime)
+    vid = app.config["VIDEO_DB"].upsert(entry)
+    assert c.get("/videos").status_code == 200, "视频墙 200"
+    r = c.get(f"/media/video/{vid}", headers={"Range": "bytes=2-5"})
+    assert r.status_code == 206 and r.data == b"2345", "视频 Range 正确"
+    assert c.post("/api/video_preview_volume", json={"volume": 42}).get_json()["volume"] == 42
+    assert app.config["SETTINGS"].get("video_preview_volume") == 42, "预览音量持久化"
+    return "游戏扫描→详情/评分/封面 + 视频墙/Range/设置 全链路通"
 
 
 def c5_codes() -> str:
@@ -243,6 +262,10 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/game.html", "/api/rating/${gid}", "B1 插值事故回归锁"),
     ("tgl/web/templates/index.html", "scan/events", "SSE 前端订阅"),
     ("tgl/core/oplog.py", "def log", "全局操作日志（TCY 要求可复盘）"),
+    ("tgl/core/media_db.py", "CREATE TABLE IF NOT EXISTS videos", "视频独立 schema"),
+    ("tgl/core/video_scanner.py", "def probe_video", "FFprobe 只读探测链"),
+    ("tgl/web/templates/videos.html", "preview-volume", "墙内预览音量控制"),
+    ("tgl/web/templates/video_player.html", "api/video_progress", "播放进度持久化"),
     ("tgl/web/app.py", "oplog.log(\"LAUNCH\"", "启动操作落日志"),
     ("tgl/core/launcher.py", "_resolve_full", "相对路径 exe 补全（二次启动失败事故）"),
 ]

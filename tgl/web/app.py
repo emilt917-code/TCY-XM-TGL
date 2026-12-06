@@ -13,6 +13,9 @@ from tgl.core import covers
 from tgl.core.db import GameDB
 from tgl.core import dlsite as dlsite_mod
 from tgl.core.paths import data_file
+from tgl.core.media_db import VideoDB
+from tgl.core.media_tools import capabilities, generate_thumbnail, placeholder_svg
+from tgl.core.video_scanner import VideoScanRunner
 from tgl.core.platforms import (PLATFORM_LABELS, available_platforms, platform_meta,
                                 platform_manual_overrides, preferred_platform, selected_platform)
 from tgl.core import launcher as launcher_mod
@@ -254,12 +257,17 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     settings = Settings(settings_path)
     _scan_runner = ScanRunner(db, settings)
     _delete_runner = DeleteRunner(db)
+    vdb = VideoDB(db.conn)
+    _video_scan_runner = VideoScanRunner(vdb, settings)
     @app.context_processor
     def _bg_ctx():
         custom = settings.get("bg_custom") or ""
+        ctx = {"active_library": settings.get("active_library") or "game"}
         if custom and os.path.isfile(custom):
-            return {"bg_url": "/bg-image", "bg_ver": int(os.path.getmtime(custom))}
-        return {"bg_url": "/static/hero_bg.jpg", "bg_ver": 0}
+            ctx.update({"bg_url": "/bg-image", "bg_ver": int(os.path.getmtime(custom))})
+        else:
+            ctx.update({"bg_url": "/static/hero_bg.jpg", "bg_ver": 0})
+        return ctx
 
     app.jinja_env.filters["timestampdate"] = (
         lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t)) if t else "—")
@@ -296,8 +304,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     from tgl.core.batch_fetch import BatchFetchRunner  # 批量抓取线程（懒初始化）
     _batch_runner: BatchFetchRunner | None = None
     app.config["DB"] = db
+    app.config["VIDEO_DB"] = vdb
     app.config["SETTINGS"] = settings
     app.config["SCAN_RUNNER"] = _scan_runner
+    app.config["VIDEO_SCAN_RUNNER"] = _video_scan_runner
 
     # ------------------------------------------------ 全局操作日志（TVD 同款，TCY 要求可复盘）
     # 设计对齐 TVD：显式 oplog.log 记"attempt 行"（做了什么），
@@ -647,6 +657,200 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running)
 
+    # ------------------------------------------------ 视频库（独立 videos 表，P0 垂直切片）
+    @app.route("/library/<library>")
+    def switch_library(library: str):
+        if library == "image":
+            return jsonify({"ok": False, "message": "图片库将在视频库之后实施"}), 501
+        if library not in ("game", "video"):
+            return jsonify({"ok": False, "message": "未知媒体库"}), 400
+        settings.update(active_library=library)
+        oplog.log("LIBRARY", f"切换媒体库：{library}")
+        return redirect(url_for("index") if library == "game" else url_for("videos_page"))
+
+    @app.route("/videos")
+    def videos_page():
+        q = request.args.get("q", "").strip()
+        codec = request.args.get("codec", "").strip()
+        favorite = request.args.get("favorite") == "1"
+        watched = request.args.get("watched", "")
+        sort = request.args.get("sort", "title")
+        videos = vdb.list(q=q, codec=codec, favorite=favorite, watched=watched, sort=sort)
+        return render_template("videos.html", videos=videos, stats=vdb.stats(),
+                               codecs=vdb.codecs(), q=q, codec=codec, favorite=favorite,
+                               watched=watched, sort=sort,
+                               scanning=_video_scan_runner.running,
+                               capabilities=capabilities(),
+                               preview_volume=int(settings.get("video_preview_volume") or 0),
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/video_scan/start", methods=["POST"])
+    def video_scan_start():
+        if not (settings.get("video_scan_roots") or []):
+            return jsonify({"ok": False, "message": "请先在设置页配置视频扫描根目录"}), 400
+        force = bool(request.form.get("force"))
+        if not _video_scan_runner.start(force=force):
+            return jsonify({"ok": False, "message": "视频扫描已在进行"}), 400
+        oplog.log("VIDEO-SCAN", f"启动视频扫描（{'全量' if force else '增量'}）")
+        return jsonify({"ok": True})
+
+    @app.route("/video_scan/stop", methods=["POST"])
+    def video_scan_stop():
+        _video_scan_runner.stop()
+        return jsonify({"ok": True})
+
+    @app.route("/video_scan/status")
+    def video_scan_status():
+        return jsonify(_video_scan_runner.status())
+
+    @app.route("/video/<int:video_id>")
+    def video_page(video_id: int):
+        import mimetypes
+        video = vdb.get(video_id)
+        if not video:
+            return redirect(url_for("videos_page"))
+        return render_template("video_player.html", v=video,
+                               mime_type=mimetypes.guess_type(video["path"])[0] or "application/octet-stream",
+                               preview_volume=int(settings.get("video_preview_volume") or 0),
+                               capabilities=capabilities(),
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/video_cover/<int:video_id>")
+    def video_cover(video_id: int):
+        video = vdb.get(video_id)
+        if not video:
+            return Response(placeholder_svg("记录不存在"), mimetype="image/svg+xml", status=404)
+        status, value = generate_thumbnail(video, data_file, force=bool(request.args.get("force")))
+        if status == "ok":
+            vdb.set(video_id, thumb_path=value, thumb_status="ok", thumb_error="")
+            return send_file(value)
+        vdb.set(video_id, thumb_status="error", thumb_error=value)
+        return Response(placeholder_svg("暂无缩略图"), mimetype="image/svg+xml")
+
+    @app.route("/api/video_favorite/<int:video_id>", methods=["POST"])
+    def api_video_favorite(video_id: int):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        data = request.get_json(silent=True) or {}
+        favorite = (1 - int(bool(video["favorite"]))) if "favorite" not in data else int(bool(data["favorite"]))
+        vdb.set(video_id, favorite=favorite)
+        oplog.log("VIDEO-FAVORITE", f"#{video_id} favorite={favorite}")
+        return jsonify({"ok": True, "favorite": favorite,
+                        "message": "已收藏" if favorite else "已取消收藏"})
+
+    @app.route("/api/video_title/<int:video_id>", methods=["POST"])
+    def api_video_title(video_id: int):
+        if not vdb.get(video_id):
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        data = request.get_json(silent=True) or {}
+        title = (data.get("title") or "").strip()
+        vdb.set(video_id, title_manual=title)
+        oplog.log("VIDEO-TITLE", f"#{video_id} 手写标题：{title or '恢复自动'}")
+        return jsonify({"ok": True, "title": title or vdb.get(video_id)["title_scan"],
+                        "message": "标题已保存"})
+
+    @app.route("/api/video_progress/<int:video_id>", methods=["POST"])
+    def api_video_progress(video_id: int):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        data = request.get_json(silent=True) or {}
+        try:
+            seconds = max(0.0, float(data.get("seconds") or 0))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "message": "播放进度无效"}), 400
+        duration = video["duration_seconds"] or float(data.get("duration") or 0)
+        if duration > 0:
+            seconds = min(seconds, duration)
+        status = "watched" if duration > 0 and seconds >= duration * 0.9 \
+            else ("watching" if seconds > 0 else "")
+        fields = {"play_seconds": seconds, "watch_status": status,
+                  "last_played": time.time()}
+        if data.get("count_play"):
+            fields["play_count"] = int(video["play_count"] or 0) + 1
+        vdb.set(video_id, **fields)
+        return jsonify({"ok": True, "seconds": seconds, "watch_status": status})
+
+    @app.route("/api/video_preview_volume", methods=["POST"])
+    def api_video_preview_volume():
+        data = request.get_json(silent=True) or {}
+        try:
+            volume = max(0, min(100, int(data.get("volume") or 0)))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "message": "音量无效"}), 400
+        settings.update(video_preview_volume=volume)
+        return jsonify({"ok": True, "volume": volume})
+
+    @app.route("/api/video_play_mpv/<int:video_id>", methods=["POST"])
+    def api_video_play_mpv(video_id: int):
+        import subprocess
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        if not os.path.isfile(video["path"]):
+            return jsonify({"ok": False, "message": "视频文件不存在或磁盘未挂载"}), 404
+        try:
+            subprocess.Popen([settings.get("mpv_path") or "mpv", "--fs", video["path"]],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except (OSError, ValueError) as e:
+            return jsonify({"ok": False, "message": f"mpv 启动失败：{e}"}), 400
+        oplog.log("VIDEO-MPV", f"#{video_id} 请求启动 mpv")
+        return jsonify({"ok": True, "message": "已请求启动 mpv（逐帧/IPC 控制链在后续阶段验证）"})
+
+    @app.route("/media/video/<int:video_id>", methods=["GET", "HEAD"])
+    def video_stream(video_id: int):
+        import mimetypes
+        video = vdb.get(video_id)
+        if not video or not os.path.isfile(video["path"]):
+            return jsonify({"ok": False, "message": "视频文件不存在"}), 404
+        path = video["path"]
+        size = os.path.getsize(path)
+        if size == 0:
+            return Response(b"", mimetype="application/octet-stream")
+        start, end = 0, size - 1
+        range_header = request.headers.get("Range", "")
+        partial = bool(range_header)
+        if partial:
+            import re
+            match = re.fullmatch(r"bytes=(\d*)-(\d*)", range_header.strip())
+            if not match:
+                return Response(status=416, headers={"Content-Range": f"bytes */{size}"})
+            first, last = match.groups()
+            if not first and not last:
+                return Response(status=416, headers={"Content-Range": f"bytes */{size}"})
+            if not first:
+                suffix = int(last)
+                if suffix <= 0:
+                    return Response(status=416, headers={"Content-Range": f"bytes */{size}"})
+                start = max(0, size - suffix)
+            else:
+                start = int(first)
+                if last:
+                    end = min(int(last), end)
+            if start >= size or end < start:
+                return Response(status=416, headers={"Content-Range": f"bytes */{size}"})
+        length = end - start + 1
+
+        def chunks():
+            with open(path, "rb") as f:
+                f.seek(start)
+                remaining = length
+                while remaining > 0:
+                    blob = f.read(min(1024 * 1024, remaining))
+                    if not blob:
+                        break
+                    remaining -= len(blob)
+                    yield blob
+
+        response = Response(chunks(), status=206 if partial else 200,
+                            mimetype=mimetypes.guess_type(path)[0] or "application/octet-stream")
+        response.headers.update({"Accept-Ranges": "bytes", "Content-Length": str(length),
+                                 "Cache-Control": "no-cache"})
+        if partial:
+            response.headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+        return response
+
     @app.route("/api/library_platforms", methods=["POST"])
     def api_library_platforms():
         """保存顶部平台库范围；普通筛选/清除筛选不修改此设置。"""
@@ -867,8 +1071,17 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 bg_custom_val = bg_path
             if bg_clear == "1":
                 settings.update(bg_custom="")
+            video_roots = [ln.strip() for ln in
+                           request.form.get("video_scan_roots", "").splitlines() if ln.strip()]
+            try:
+                preview_volume = max(0, min(100, int(request.form.get("video_preview_volume", 0) or 0)))
+            except ValueError:
+                preview_volume = 0
             settings.update(
                 scan_roots=scan_roots,
+                video_scan_roots=video_roots,
+                video_preview_volume=preview_volume,
+                mpv_path=request.form.get("mpv_path", "").strip() or "mpv",
                 page_size=page_size,
                 **({"bg_custom": bg_custom_val} if bg_custom_val else {}),
                 # 旧单值字段兼容：表单没有就不动（旧测试/脚本仍可用）
@@ -2006,10 +2219,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         path = data_file(_FULL_EXPORT)
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                    "has_credentials": bool(cred_keys), "games": [],
+                   "videos": [dict(v) for v in vdb.all()],
                    "settings": {k: settings.get(k) for k in
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
-                                 "port", "cover_exts") + cred_keys
-                                if settings.get(k)}}
+                                 "port", "cover_exts", "active_library", "video_scan_roots",
+                                 "video_preview_volume", "mpv_path", "library_platforms",
+                                 "batch_platforms") + cred_keys
+                                if settings.get(k) is not None}}
         cover_bundles: dict[str, str] = {}   # basename -> 绝对路径（zip 收录）
         for g in db.list_games():
             rec = {"path": g["path"], "folder_name": g["folder_name"],
@@ -2035,9 +2251,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             for base, src in sorted(cover_bundles.items()):
                 z.write(src, f"covers/{base}")
         n_cover = len(cover_bundles)
-        oplog.log("FULL-EXPORT", f"导出 {len(payload['games'])} 款 + {n_cover} 张封面 → {path}")
+        oplog.log("FULL-EXPORT", f"导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部 + {n_cover} 张封面 → {path}")
         return jsonify({"ok": True,
-                        "message": f"已导出 {len(payload['games'])} 款个人数据 + {n_cover} 张封面 → {path}"})
+                        "message": f"已导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部个人数据 + {n_cover} 张封面 → {path}"})
 
     @app.route("/api/import_full", methods=["POST"])
     def api_import_full():
@@ -2067,7 +2283,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if st:
             settings.update(**{k: v for k, v in st.items()
                                if k in ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
-                                        "port", "dlsite_cookie", "proxy", "cover_exts")})
+                                        "port", "dlsite_cookie", "proxy", "cover_exts",
+                                        "active_library", "video_scan_roots", "video_preview_volume",
+                                        "mpv_path", "library_platforms", "batch_platforms")})
         by_path = {g["path"]: g for g in db.list_games()}
         # A3（外部审查）：换盘/路径变后 path 匹配失效——加番号兑底匹配
         by_code = {}
@@ -2125,14 +2343,41 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     fields["title"] = dm["title"]
                 db._set(g["id"], **fields)
                 updated += 1
-        oplog.log("FULL-IMPORT", f"导入更新 {updated} 款（path 兑底番号匹配 {matched_by_code}，未匹配 {len(missing)} 款）")
-        msg = f"导入完成：更新 {updated} 款"
+        # 视频独立导入：只按 path 回填人工数据，不覆盖 FFprobe/文件扫描字段。
+        video_updated = video_missing = 0
+        for rec in payload.get("videos", []):
+            video = vdb.get_by_path(rec.get("path") or "")
+            if not video:
+                video_missing += 1
+                continue
+            fields = {}
+            for key in ("title_manual", "watch_status"):
+                if key in rec:
+                    fields[key] = str(rec.get(key) or "")
+            if "rating" in rec:
+                fields["rating"] = max(0, min(5, int(rec.get("rating") or 0)))
+            if "favorite" in rec:
+                fields["favorite"] = int(bool(rec.get("favorite")))
+            for key in ("play_seconds", "last_played"):
+                if key in rec:
+                    fields[key] = max(0.0, float(rec.get(key) or 0))
+            if "play_count" in rec:
+                fields["play_count"] = max(0, int(rec.get("play_count") or 0))
+            if "metadata_json" in rec:
+                raw_meta = rec.get("metadata_json")
+                fields["metadata_json"] = raw_meta if isinstance(raw_meta, str) else _json.dumps(
+                    raw_meta or {}, ensure_ascii=False)
+            if fields:
+                vdb.set(video["id"], **fields)
+                video_updated += 1
+        oplog.log("FULL-IMPORT", f"导入更新游戏 {updated} 款 + 视频 {video_updated} 部（游戏未匹配 {len(missing)}，视频未匹配 {video_missing}；path 兑底番号 {matched_by_code}）")
+        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部"
         if matched_by_code:
             msg += f"（其中 {matched_by_code} 款按番号匹配）"
         if st:
             msg += " + 全局设置（含扫描根目录/白名单/MTool/cookie）"
-        if missing:
-            msg += f"（{len(missing)} 款在本库未找到，多为不同机器的库）"
+        if missing or video_missing:
+            msg += f"（游戏 {len(missing)} 款、视频 {video_missing} 部在本库未找到，多为不同机器的库）"
         return jsonify({"ok": True, "message": msg})
 
     @app.route("/api/clear_fetch_cache", methods=["POST"])

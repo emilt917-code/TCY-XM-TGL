@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}{{ v.title }}{% endblock %}
+{% block content %}
+<div class="video-player-head">
+  <a class="back-btn" href="{{ url_for('videos_page') }}"><span class="ic" data-icon="ph:arrow-left"></span> 返回视频库</a>
+  <h1>{{ v.title }}</h1>
+  <button class="mini" id="video-title-edit" title="手写标题，重扫不覆盖"><span class="ic" data-icon="ph:pencil-simple"></span></button>
+  <form id="video-title-form" hidden><input type="text" id="video-title-input" value="{{ v.title_manual or v.title_scan }}" placeholder="清空恢复文件名"><button type="submit" class="mini">保存</button></form>
+</div>
+<div class="video-player-layout">
+  <div class="video-stage">
+    <video id="main-video" src="/media/video/{{ v.id }}" type="{{ mime_type }}" controls playsinline preload="metadata"></video>
+  </div>
+  <div class="video-controls glass page-card">
+    <div class="opsrow">
+      <button class="mini" id="video-mute" title="静音/取消静音"><span class="ic" data-icon="ph:speaker-x"></span></button>
+      <label>音量 <input type="range" id="video-volume" min="0" max="100" value="{{ preview_volume }}"><span id="video-volume-value">{{ preview_volume }}</span>%</label>
+      <button class="mini" id="video-fullscreen" title="全屏"><span class="ic" data-icon="ph:arrows-out"></span> 全屏</button>
+      <button class="mini b-blue" id="video-mpv" title="调用外部 mpv；IPC 逐帧控制链在后续阶段实现"><span class="ic" data-icon="ph:play-circle"></span> 使用 mpv 播放</button>
+    </div>
+    <p class="hint">空格=播放/暂停；←/→=倒退/前进 5 秒。播放进度自动保存；重扫不会覆盖手写标题、收藏与进度。</p>
+    <p id="video-status" class="mono" aria-live="polite">准备播放</p>
+    <table class="info dtable"><tbody>
+      <tr><th>时长</th><td>{{ v.duration_seconds | durationfmt }}</td></tr>
+      <tr><th>分辨率 / 编码</th><td>{{ '%dx%d' % (v.width, v.height) if v.width else '未知' }} / {{ v.video_codec or '未知' }}</td></tr>
+      <tr><th>观看进度</th><td>{{ v.play_seconds | durationfmt }} · {{ v.play_count }} 次</td></tr>
+      <tr><th>文件</th><td class="mono">{{ v.path }}</td></tr>
+    </tbody></table>
+  </div>
+</div>
+<script>
+const vid = {{ v.id }};
+const player = document.getElementById('main-video');
+const volume = document.getElementById('video-volume');
+const statusEl = document.getElementById('video-status');
+let countedPlay = false;
+let lastSaved = 0;
+function setVolume(value) {
+  const n = Math.max(0, Math.min(100, Number(value)));
+  volume.value = n;
+  document.getElementById('video-volume-value').textContent = n;
+  player.volume = n / 100;
+  player.muted = n === 0;
+}
+setVolume(volume.value);
+player.addEventListener('loadedmetadata', () => {
+  const saved = Number({{ v.play_seconds or 0 }});
+  if (saved > 0 && (!player.duration || saved < player.duration * 0.95) && player.currentTime === 0) player.currentTime = saved;
+  statusEl.textContent = '已恢复播放进度';
+});
+player.addEventListener('play', async () => {
+  statusEl.textContent = '播放中';
+  if (!countedPlay) {
+    countedPlay = true;
+    await fetch(`/api/video_progress/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seconds:player.currentTime,duration:player.duration,count_play:true})});
+  }
+});
+player.addEventListener('pause', () => { statusEl.textContent = '已暂停'; saveProgress(); });
+player.addEventListener('timeupdate', () => {
+  if (player.currentTime - lastSaved >= 10) { lastSaved = player.currentTime; saveProgress(); }
+});
+async function saveProgress() {
+  await fetch(`/api/video_progress/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seconds:player.currentTime,duration:player.duration})});
+}
+volume.addEventListener('input', () => setVolume(volume.value));
+volume.addEventListener('change', async () => {
+  await fetch('/api/video_preview_volume', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({volume:Number(volume.value)})});
+});
+document.getElementById('video-mute').onclick = () => { player.muted = !player.muted; };
+document.getElementById('video-fullscreen').onclick = async () => {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else await document.getElementById('main-video').requestFullscreen();
+};
+document.getElementById('video-mpv').onclick = async () => {
+  const j = await (await fetch(`/api/video_play_mpv/${vid}`, {method:'POST'})).json();
+  tglToast(j.ok ? j.message : '✗ ' + j.message, j.ok);
+};
+document.getElementById('video-title-edit').onclick = () => {
+  const form = document.getElementById('video-title-form');
+  form.hidden = !form.hidden;
+  if (!form.hidden) document.getElementById('video-title-input').focus();
+};
+document.getElementById('video-title-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const title = document.getElementById('video-title-input').value;
+  const j = await (await fetch(`/api/video_title/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title})})).json();
+  if (j.ok) { tglToast('✓ ' + j.message); setTimeout(() => location.reload(), 500); }
+  else tglToast('✗ ' + j.message, false);
+});
+document.addEventListener('keydown', event => {
+  if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  if (event.code === 'Space') { event.preventDefault(); player.paused ? player.play() : player.pause(); }
+  else if (event.code === 'ArrowLeft') { event.preventDefault(); player.currentTime = Math.max(0, player.currentTime - 5); }
+  else if (event.code === 'ArrowRight') { event.preventDefault(); player.currentTime = Math.min(player.duration || Infinity, player.currentTime + 5); }
+});
+</script>
+{% endblock %}

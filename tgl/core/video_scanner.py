@@ -1,0 +1,177 @@
+"""视频文件扫描、FFprobe 与可取消的后台任务。"""
+from __future__ import annotations
+
+import json
+import os
+import queue
+import subprocess
+import threading
+from dataclasses import dataclass
+
+from .scanner import DEFAULT_WHITELIST, SYSTEM_DIRS
+
+VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".ts", ".m2ts"}
+
+
+@dataclass
+class VideoEntry:
+    path: str
+    folder_name: str
+    title: str
+    size_bytes: int
+    file_mtime: float
+    duration_seconds: float = 0.0
+    width: int = 0
+    height: int = 0
+    video_codec: str = ""
+    audio_codec: str = ""
+    probe_status: str = "pending"
+    probe_error: str = ""
+    metadata_json: str = "{}"
+
+
+def probe_video(path: str, ffprobe_bin: str = "ffprobe") -> dict:
+    """只读探测；无 FFprobe/损坏/超时都返回可入库的错误状态，不阻塞整库。"""
+    try:
+        result = subprocess.run([
+            ffprobe_bin, "-v", "error", "-show_entries",
+            "format=duration:stream=codec_type,codec_name,width,height",
+            "-of", "json", path], capture_output=True, timeout=15, check=False)
+    except FileNotFoundError:
+        return {"probe_status": "unavailable", "probe_error": f"未找到 FFprobe：{ffprobe_bin}"}
+    except subprocess.TimeoutExpired:
+        return {"probe_status": "timeout", "probe_error": "FFprobe 超过 15 秒"}
+    except OSError as e:
+        return {"probe_status": "error", "probe_error": str(e)[:200]}
+    if result.returncode != 0:
+        err = (result.stderr or b"").decode("utf-8", "replace").strip()
+        return {"probe_status": "error", "probe_error": err[:200] or "FFprobe 无法读取"}
+    try:
+        data = json.loads(result.stdout.decode("utf-8", "replace"))
+        streams = data.get("streams") or []
+        video = next((s for s in streams if s.get("codec_type") == "video"), {})
+        audio = next((s for s in streams if s.get("codec_type") == "audio"), {})
+        duration = float(data.get("format", {}).get("duration") or 0)
+        return {"duration_seconds": max(duration, 0), "width": int(video.get("width") or 0),
+                "height": int(video.get("height") or 0),
+                "video_codec": video.get("codec_name") or "",
+                "audio_codec": audio.get("codec_name") or "", "probe_status": "ok",
+                "probe_error": ""}
+    except (ValueError, TypeError, json.JSONDecodeError) as e:
+        return {"probe_status": "error", "probe_error": f"FFprobe 返回格式异常：{e}"}
+
+
+def iter_video_files(root: str, on_error=None):
+    """递归读取，白名单/系统/隐藏目录跳过；任何单目录失败不拖垮其他分支。"""
+    skip = {x.casefold() for x in DEFAULT_WHITELIST} | set(SYSTEM_DIRS)
+    for dirpath, dirnames, filenames in os.walk(root, onerror=on_error, followlinks=False):
+        dirnames[:] = sorted(d for d in dirnames
+                             if not d.startswith('.') and d.casefold() not in skip)
+        for name in sorted(filenames):
+            if name.startswith('.') or os.path.splitext(name)[1].casefold() not in VIDEO_EXTS:
+                continue
+            yield os.path.join(dirpath, name)
+
+
+class VideoScanRunner:
+    def __init__(self, db, settings, ffprobe_bin: str = "ffprobe"):
+        self.db = db
+        self.settings = settings
+        self.ffprobe_bin = ffprobe_bin
+        self.running = False
+        self.cancel = False
+        self.thread = None
+        self.events = queue.Queue()
+        self._done = self._total = self._ok = self._failed = self._skipped = 0
+        self._logs = []
+
+    def _log(self, text):
+        self._logs.append(text)
+        self._logs = self._logs[-100:]
+
+    def start(self, force: bool = False) -> bool:
+        if self.running:
+            return False
+        self.cancel = False
+        self._done = self._total = self._ok = self._failed = self._skipped = 0
+        self._logs = []
+        self.running = True
+        self.thread = threading.Thread(target=self._run, args=(force,), daemon=True)
+        self.thread.start()
+        return True
+
+    def stop(self):
+        self.cancel = True
+
+    def _run(self, force: bool):
+        from .oplog import log
+        roots = self.settings.get("video_scan_roots") or []
+        seen_global = set()
+        try:
+            for root in roots:
+                if self.cancel:
+                    break
+                if not os.path.isdir(root):
+                    self._log(f"跳过不可读目录：{root}")
+                    self.events.put({"type": "warn", "message": f"跳过不可读目录：{root}"})
+                    continue
+                scan_errors = []
+                files = list(iter_video_files(root, on_error=lambda e: scan_errors.append(str(e))))
+                seen_root = set()
+                self.events.put({"type": "start", "root": root, "total": len(files)})
+                for path in files:
+                    if self.cancel:
+                        break
+                    real = os.path.normcase(os.path.realpath(path))
+                    if real in seen_global:
+                        continue
+                    seen_global.add(real)
+                    seen_root.add(real)
+                    self._total += 1
+                    try:
+                        stat = os.stat(path)
+                        old = self.db.get_by_path(path)
+                        if old and not force and old["size_bytes"] == stat.st_size \
+                                and old["file_mtime"] == stat.st_mtime:
+                            self._skipped += 1
+                        else:
+                            entry = VideoEntry(path=path, folder_name=os.path.basename(path),
+                                               title=os.path.splitext(os.path.basename(path))[0],
+                                               size_bytes=stat.st_size, file_mtime=stat.st_mtime,
+                                               **probe_video(path, self.ffprobe_bin))
+                            self.db.upsert(entry)
+                            if entry.probe_status == "ok":
+                                self._ok += 1
+                            else:
+                                self._failed += 1
+                                self._log(f"探测失败：{path}（{entry.probe_error}）")
+                    except OSError as e:
+                        self._failed += 1
+                        self._log(f"读取失败：{path}（{e}）")
+                    self._done += 1
+                    self.events.put({"type": "progress", "done": self._done,
+                                     "total": self._total, "current": path})
+                if scan_errors:
+                    self._log(f"{root} 部分目录不可读，跳过缺失对账（不将未扫到视频标为缺失）")
+                if not self.cancel and not scan_errors:
+                    root_key = os.path.normcase(os.path.realpath(root)) + os.sep
+                    active = {os.path.normcase(os.path.realpath(p)): p
+                              for p in self.db.active_paths()
+                              if os.path.normcase(os.path.realpath(p)).startswith(root_key)}
+                    for real in active.keys() - seen_root:
+                        self.db.mark_missing_by_path(active[real])
+            status = "cancelled" if self.cancel else "done"
+            self.events.put({"type": status, "done": self._done, "total": self._total,
+                             "ok": self._ok, "failed": self._failed, "skipped": self._skipped})
+            log("VIDEO-SCAN", f"{status}：{self._done} 项，成功 {self._ok}，"
+                              f"失败 {self._failed}，跳过 {self._skipped}")
+        except Exception as e:
+            self.events.put({"type": "error", "message": str(e)[:300]})
+        finally:
+            self.running = False
+
+    def status(self):
+        return {"running": self.running, "cancelled": self.cancel,
+                "done": self._done, "total": self._total, "ok": self._ok,
+                "failed": self._failed, "skipped": self._skipped,
+                "logs": self._logs[-30:]}

@@ -15,6 +15,10 @@ DEFAULTS = {
     "dlsite_cookie": "",
     "batch_platforms": ["dlsite"],  # 批量抓取平台（启动时记住上次勾选；FANZA 仅手动）
     "library_platforms": [],        # 顶部平台库范围：[]=总库；多选并集；none=未识别（独立普通筛选）
+    "active_library": "game",       # 当前媒体库：game/video（image 后续）
+    "video_scan_roots": [],         # 视频扫描根（与游戏根完全分离）
+    "video_preview_volume": 0,      # 墙内预览默认静音，用户可开启 0-100
+    "mpv_path": "mpv",              # 完整播放器路径（未安装不阻塞扫描/预览）
     "cover_exts": [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"],
 }
 

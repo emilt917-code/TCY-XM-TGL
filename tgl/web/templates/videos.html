@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+{% block title %}视频库{% endblock %}
+{% block content %}
+<div class="video-head">
+  <div>
+    <h1><span class="ic" data-icon="ph:video-camera"></span> 视频库</h1>
+    <p class="hint">共 {{ stats.total }} 部 · {{ stats.total_bytes | sizefmt }} · {{ stats.total_duration | durationfmt }} · 收藏 {{ stats.favorites }}</p>
+  </div>
+  <div class="video-actions">
+    <button class="b-green" id="video-scan-start" {% if scanning %}disabled{% endif %} title="递归扫描设置中的视频根目录，增量跳过未变化文件"><span class="ic" data-icon="ph:arrows-clockwise"></span> 扫描视频</button>
+    <label class="fenable" title="忽略文件大小/mtime 缓存，重新执行 FFprobe"><input type="checkbox" id="video-scan-force">全量重探</label>
+    <button class="b-danger" id="video-scan-stop" {% if not scanning %}disabled{% endif %}><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
+  </div>
+</div>
+<div class="glass page-card">
+  <form class="toolbar" method="get" id="video-filter-form">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索标题/文件名/路径…">
+    <select name="codec" title="视频编码"><option value="">全部编码</option>{% for c in codecs %}<option value="{{ c }}" {% if codec == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+    <select name="watched" title="观看状态"><option value="">全部观看状态</option><option value="unwatched" {% if watched == 'unwatched' %}selected{% endif %}>未看</option><option value="watching" {% if watched == 'watching' %}selected{% endif %}>在看</option><option value="watched" {% if watched == 'watched' %}selected{% endif %}>已看</option></select>
+    <select name="sort" title="排序"><option value="title" {% if sort == 'title' %}selected{% endif %}>标题</option><option value="duration" {% if sort == 'duration' %}selected{% endif %}>时长</option><option value="size" {% if sort == 'size' %}selected{% endif %}>体积</option><option value="recent" {% if sort == 'recent' %}selected{% endif %}>最近播放</option></select>
+    <label class="fenable"><input type="checkbox" name="favorite" value="1" {% if favorite %}checked{% endif %}>仅收藏</label>
+    <button type="submit">应用</button><a class="mini" href="{{ url_for('videos_page') }}">清除</a>
+  </form>
+  <div class="opsrow">
+    <span id="video-scan-status" class="mono">{% if scanning %}扫描中…{% else %}空闲{% endif %}</span>
+    <label class="fenable" title="墙内悬停预览音量，默认静音；完整播放器有自己的音量控制">预览音量 <input type="range" id="preview-volume" min="0" max="100" value="{{ preview_volume }}"><span id="preview-volume-value">{{ preview_volume }}</span>%</label>
+  </div>
+  <pre id="video-scan-logs" class="diag" style="max-height:140px">（暂无日志）</pre>
+</div>
+{% if not capabilities.ffmpeg.available or not capabilities.ffprobe.available %}<p class="hint warn-hint">FFmpeg/FFprobe 未完整安装：视频仍可扫描，探测或缩略图可能不可用。请配置运行环境后重试。</p>{% endif %}
+<div class="video-grid">
+{% for v in videos %}
+  <article class="video-card" data-vid="{{ v.id }}">
+    <a class="video-thumb-link" href="/video/{{ v.id }}" title="打开 {{ v.title }}">
+      <video class="video-thumb" muted playsinline preload="none" data-src="/media/video/{{ v.id }}" poster="/video_cover/{{ v.id }}"></video>
+      <span class="video-duration">{{ v.duration_seconds | durationfmt }}</span>
+      {% if v.play_seconds and v.duration_seconds %}<span class="video-progress"><span style="width:{{ [100, (v.play_seconds / v.duration_seconds * 100) | round | int] | min }}%"></span></span>{% endif %}
+    </a>
+    <div class="video-card-info">
+      <a href="/video/{{ v.id }}" class="video-card-title">{{ v.title }}</a>
+      <button class="video-fav {% if v.favorite %}active{% endif %}" data-vid="{{ v.id }}" title="收藏/取消收藏"><span class="ic" data-icon="ph:heart{{ '-fill' if v.favorite else '' }}"></span></button>
+      <div class="hint">{{ '%dx%d' % (v.width, v.height) if v.width else '分辨率未知' }} · {{ v.video_codec or '编码未知' }} · {{ v.size_bytes | sizefmt }}</div>
+      {% if v.probe_status != 'ok' %}<div class="hint" title="{{ v.probe_error }}">探测待补：{{ v.probe_status }}</div>{% endif %}
+    </div>
+  </article>
+{% endfor %}
+</div>
+{% if not videos %}<div class="empty">当前没有视频。请先在设置页添加视频扫描根目录并扫描，或放宽筛选条件。</div>{% endif %}
+<script>
+let currentPreview = null;
+const volumeRange = document.getElementById('preview-volume');
+function stopPreview() {
+  if (!currentPreview) return;
+  currentPreview.pause();
+  currentPreview.removeAttribute('src');
+  currentPreview.load();
+  currentPreview = null;
+}
+document.querySelectorAll('.video-thumb').forEach(video => {
+  video.closest('.video-card').addEventListener('mouseenter', () => {
+    if (!window.matchMedia('(hover:hover)').matches) return;
+    stopPreview();
+    currentPreview = video;
+    const volume = Number(volumeRange.value) / 100;
+    video.muted = volume === 0;
+    video.volume = volume;
+    video.src = video.dataset.src;
+    video.play().catch(() => {});
+  });
+  video.closest('.video-card').addEventListener('mouseleave', stopPreview);
+});
+volumeRange.addEventListener('input', () => {
+  document.getElementById('preview-volume-value').textContent = volumeRange.value;
+  if (currentPreview) {
+    currentPreview.volume = Number(volumeRange.value) / 100;
+    currentPreview.muted = Number(volumeRange.value) === 0;
+  }
+});
+volumeRange.addEventListener('change', async () => {
+  await fetch('/api/video_preview_volume', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({volume:Number(volumeRange.value)})});
+});
+document.querySelectorAll('.video-fav').forEach(btn => btn.addEventListener('click', async event => {
+  event.preventDefault(); event.stopPropagation();
+  const r = await fetch(`/api/video_favorite/${btn.dataset.vid}`, {method:'POST'});
+  const j = await r.json();
+  if (j.ok) { btn.classList.toggle('active', !!j.favorite); tglToast('✓ ' + j.message); }
+  else tglToast('✗ ' + (j.message || '操作失败'), false);
+}));
+async function pollVideoScan() {
+  const j = await (await fetch('/video_scan/status')).json();
+  const counters = `成功 ${j.ok} / 失败 ${j.failed} / 跳过 ${j.skipped}`;
+  document.getElementById('video-scan-status').textContent = j.running ? `扫描中 ${j.done}/${j.total}（${counters}）` : (j.done ? `已完成 ${j.done}/${j.total}（${counters}）` : '空闲');
+  if (j.logs && j.logs.length) document.getElementById('video-scan-logs').textContent = j.logs.join('\n');
+  document.getElementById('video-scan-start').disabled = j.running;
+  document.getElementById('video-scan-stop').disabled = !j.running;
+}
+document.getElementById('video-scan-start').onclick = async () => {
+  const force = document.getElementById('video-scan-force').checked ? 'force=1' : '';
+  const j = await (await fetch('/video_scan/start', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:force})).json();
+  if (!j.ok) { tglToast('✗ ' + (j.message || '扫描启动失败'), false); return; }
+  pollVideoScan();
+};
+document.getElementById('video-scan-stop').onclick = async () => {
+  document.getElementById('video-scan-stop').disabled = true;
+  await fetch('/video_scan/stop', {method:'POST'});
+};
+setInterval(pollVideoScan, 1500);
+</script>
+{% endblock %}
