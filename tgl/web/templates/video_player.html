@@ -16,7 +16,7 @@
       <button class="mini" id="video-mute" title="静音/取消静音"><span class="ic" data-icon="ph:speaker-x"></span></button>
       <label>音量 <input type="range" id="video-volume" min="0" max="100" value="{{ preview_volume }}"><span id="video-volume-value">{{ preview_volume }}</span>%</label>
       <button class="mini" id="video-fullscreen" title="全屏"><span class="ic" data-icon="ph:arrows-out"></span> 全屏</button>
-      <button class="mini b-blue" id="video-mpv" title="调用外部 mpv；IPC 逐帧控制链在后续阶段实现"><span class="ic" data-icon="ph:play-circle"></span> 使用 mpv 播放</button>
+      <button class="mini b-blue" id="video-mpv" title="启动或接管外部 mpv；通过 JSON IPC 控制，Windows 实际效果需实机验证"><span class="ic" data-icon="ph:play-circle"></span> 使用 mpv 播放</button>
       <button class="mini" id="bookmark-add" title="在当前播放时间添加内部书签，快捷键 B"><span class="ic" data-icon="ph:bookmark-simple"></span> 添加书签</button>
     </div>
     <p class="hint">空格=播放/暂停；←/→=倒退/前进 5 秒；B=添加书签。播放进度自动保存；重扫不会覆盖手写标题、收藏、进度与书签。</p>
@@ -28,6 +28,20 @@
       <tr><th>文件</th><td class="mono">{{ v.path }}</td></tr>
     </tbody></table>
   </div>
+  <section class="video-mpv-controls glass page-card" id="mpv-controls" hidden>
+    <h2><span class="ic" data-icon="ph:monitor-play"></span> mpv 控制</h2>
+    <p class="hint">控制外部 mpv，不改变网页播放器。空格=播放/暂停，←/→=±5 秒，[/]=后退/前进一帧；帧位置以 mpv 为准，不用 FPS 估算。</p>
+    <div class="opsrow">
+      <button class="mini" id="mpv-pause">播放/暂停</button>
+      <button class="mini" data-mpv-action="seek" data-value="-5">−5 秒</button>
+      <button class="mini" id="mpv-frame-back" title="mpv frame-back-step；受视频索引影响">后退一帧 [</button>
+      <button class="mini" id="mpv-frame-step" title="mpv frame-step，不用估算秒数代替">前进一帧 ]</button>
+      <button class="mini" data-mpv-action="seek" data-value="5">+5 秒</button>
+      <button class="mini" id="mpv-mute">静音/取消静音</button>
+      <label>mpv 音量 <input type="range" id="mpv-volume" min="0" max="100" value="{{ preview_volume }}"><span id="mpv-volume-value">{{ preview_volume }}</span>%</label>
+    </div>
+    <p id="mpv-state" class="mono" aria-live="polite">等待连接</p>
+  </section>
   <aside class="video-bookmarks glass page-card">
     <h2><span class="ic" data-icon="ph:bookmarks"></span> 书签 <span id="bookmark-count">{{ bookmarks | length }}</span></h2>
     <p class="hint">点击时间跳转；书签存在 TGL 数据库，全量导出会备份。PBF 只读导入不改原文件、不回写 PotPlayer。</p>
@@ -61,6 +75,40 @@ const volume = document.getElementById('video-volume');
 const statusEl = document.getElementById('video-status');
 let countedPlay = false;
 let lastSaved = 0;
+let mpvActive = false;
+let mpvSeconds = 0;
+let mpvDuration = 0;
+function renderMpvState(state) {
+  mpvActive = !!state.connected && Number(state.video_id) === vid;
+  document.getElementById('mpv-controls').hidden = !mpvActive;
+  if (!mpvActive) return;
+  mpvSeconds = Number(state.seconds || 0);
+  mpvDuration = Number(state.duration || 0);
+  document.getElementById('mpv-volume').value = Math.round(Number(state.volume || 0));
+  document.getElementById('mpv-volume-value').textContent = Math.round(Number(state.volume || 0));
+  document.getElementById('mpv-state').textContent = `已连接 · ${state.paused ? '已暂停' : '播放中'} · ${bookmarkTime(mpvSeconds)} / ${bookmarkTime(mpvDuration)} · ${state.muted ? '静音' : '音量 ' + Math.round(state.volume || 0) + '%'}`;
+}
+async function mpvCommand(action, value) {
+  const j = await (await fetch(`/api/video_mpv_action/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,value})})).json();
+  if (j.ok) renderMpvState(j.state);
+  else tglToast('✗ ' + j.message, false);
+  return j.ok;
+}
+async function pollMpv() {
+  if (!mpvActive) return;
+  try {
+    const j = await (await fetch(`/api/video_mpv_status/${vid}`)).json();
+    if (j.ok) renderMpvState(j.state);
+  } catch (_) { /* 浏览器刷新/临时断网时下一轮重试 */ }
+}
+document.querySelectorAll('[data-mpv-action]').forEach(btn => btn.onclick = () => mpvCommand(btn.dataset.mpvAction, Number(btn.dataset.value)));
+document.getElementById('mpv-pause').onclick = () => mpvCommand('pause');
+document.getElementById('mpv-frame-back').onclick = () => mpvCommand('frame_back');
+document.getElementById('mpv-frame-step').onclick = () => mpvCommand('frame_step');
+document.getElementById('mpv-mute').onclick = () => mpvCommand('mute');
+document.getElementById('mpv-volume').addEventListener('change', event => mpvCommand('volume', Number(event.target.value)));
+setInterval(pollMpv, 1500);
+fetch(`/api/video_mpv_status/${vid}`).then(r => r.json()).then(j => { if (j.ok) renderMpvState(j.state); }).catch(() => {});
 const bookmarkForm = document.getElementById('bookmark-form');
 const bookmarkList = document.getElementById('bookmark-list');
 function bookmarkTime(seconds) {
@@ -119,13 +167,14 @@ bookmarkForm.addEventListener('submit', async event => {
   event.preventDefault();
   await saveBookmark(document.getElementById('bookmark-seconds').value, document.getElementById('bookmark-title').value);
 });
-document.getElementById('bookmark-add').onclick = () => { cancelBookmarkEdit(); saveBookmark(player.currentTime, ''); };
+document.getElementById('bookmark-add').onclick = () => { cancelBookmarkEdit(); saveBookmark(mpvActive ? mpvSeconds : player.currentTime, ''); };
 document.getElementById('bookmark-cancel').onclick = cancelBookmarkEdit;
 bookmarkList.addEventListener('click', async event => {
   const row = event.target.closest('.bookmark-row');
   if (!row) return;
   if (event.target.closest('.bookmark-seek')) {
-    player.currentTime = Number(row.dataset.seconds);
+    if (mpvActive) mpvCommand('seek_absolute', Number(row.dataset.seconds));
+    else player.currentTime = Number(row.dataset.seconds);
     player.focus();
   } else if (event.target.closest('.bookmark-edit')) {
     document.getElementById('bookmark-id').value = row.dataset.id;
@@ -184,6 +233,7 @@ document.getElementById('video-fullscreen').onclick = async () => {
 };
 document.getElementById('video-mpv').onclick = async () => {
   const j = await (await fetch(`/api/video_play_mpv/${vid}`, {method:'POST'})).json();
+  if (j.ok) { player.pause(); renderMpvState(j.state); }
   tglToast(j.ok ? j.message : '✗ ' + j.message, j.ok);
 };
 document.getElementById('video-title-edit').onclick = () => {
@@ -200,10 +250,12 @@ document.getElementById('video-title-form').addEventListener('submit', async eve
 });
 document.addEventListener('keydown', event => {
   if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
-  if (event.code === 'Space') { event.preventDefault(); player.paused ? player.play() : player.pause(); }
-  else if (event.code === 'ArrowLeft') { event.preventDefault(); player.currentTime = Math.max(0, player.currentTime - 5); }
-  else if (event.code === 'ArrowRight') { event.preventDefault(); player.currentTime = Math.min(player.duration || Infinity, player.currentTime + 5); }
-  else if (event.code === 'KeyB' && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); cancelBookmarkEdit(); saveBookmark(player.currentTime, ''); }
+  if (event.code === 'Space') { event.preventDefault(); if (mpvActive) mpvCommand('pause'); else player.paused ? player.play() : player.pause(); }
+  else if (event.code === 'ArrowLeft') { event.preventDefault(); if (mpvActive) mpvCommand('seek', -5); else player.currentTime = Math.max(0, player.currentTime - 5); }
+  else if (event.code === 'ArrowRight') { event.preventDefault(); if (mpvActive) mpvCommand('seek', 5); else player.currentTime = Math.min(player.duration || Infinity, player.currentTime + 5); }
+  else if (event.code === 'BracketLeft' && mpvActive) { event.preventDefault(); mpvCommand('frame_back'); }
+  else if (event.code === 'BracketRight' && mpvActive) { event.preventDefault(); mpvCommand('frame_step'); }
+  else if (event.code === 'KeyB' && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); cancelBookmarkEdit(); saveBookmark(mpvActive ? mpvSeconds : player.currentTime, ''); }
 });
 </script>
 {% endblock %}

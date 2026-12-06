@@ -274,6 +274,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/pbf.py", "def parse_pbf", "PotPlayer PBF 只读解析"),
     ("tgl/web/templates/video_player.html", "textContent = b.title", "书签标题不注入 HTML"),
     ("tgl/web/app.py", "vdb.restore_bookmarks", "全量备份恢复视频书签"),
+    ("tgl/core/mpv_ipc.py", "class MpvController", "mpv JSON IPC 控制层"),
+    ("tgl/core/mpv_ipc.py", "frame-back-step", "mpv 原生逐帧后退，不用 FPS 估算"),
+    ("tgl/web/templates/video_player.html", "mpv-controls", "mpv 播放页控制链"),
     ("tgl/web/app.py", "oplog.log(\"LAUNCH\"", "启动操作落日志"),
     ("tgl/core/launcher.py", "_resolve_full", "相对路径 exe 补全（二次启动失败事故）"),
 ]

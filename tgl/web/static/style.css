@@ -846,6 +846,9 @@ button.b-danger { border-left-color: #b71c1c; }
 /* P1 视频书签：HTML 文本节点渲染标题，禁止 JS 拼接 HTML。 */
 .video-bookmarks { margin-top:16px; }
 .video-bookmarks h2 { margin-top:0; }
+.video-mpv-controls { margin-top:12px; }
+.video-mpv-controls h2 { margin-top:0; }
+#mpv-controls[hidden] { display:none!important; }
 #bookmark-form input[type=number] { width:110px; flex:none; }
 #bookmark-form input[type=text],#pbf-form input { flex:1;min-width:140px; }
 .bookmark-row { display:grid;grid-template-columns:110px minmax(80px,1fr) auto auto auto;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line); }

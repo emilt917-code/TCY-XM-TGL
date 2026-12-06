@@ -15,6 +15,7 @@ from tgl.core import dlsite as dlsite_mod
 from tgl.core.paths import data_file
 from tgl.core.media_db import VideoDB
 from tgl.core.media_tools import capabilities, generate_thumbnail, placeholder_svg
+from tgl.core.mpv_ipc import MpvController, MpvError
 from tgl.core.video_scanner import VideoScanRunner
 from tgl.core.platforms import (PLATFORM_LABELS, available_platforms, platform_meta,
                                 platform_manual_overrides, preferred_platform, selected_platform)
@@ -258,6 +259,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     _scan_runner = ScanRunner(db, settings)
     _delete_runner = DeleteRunner(db)
     vdb = VideoDB(db.conn)
+    mpv_controller = MpvController(data_file("mpv"), settings.get("mpv_path") or "mpv")
     _video_scan_runner = VideoScanRunner(vdb, settings)
     @app.context_processor
     def _bg_ctx():
@@ -305,6 +307,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     _batch_runner: BatchFetchRunner | None = None
     app.config["DB"] = db
     app.config["VIDEO_DB"] = vdb
+    app.config["MPV_CONTROLLER"] = mpv_controller
     app.config["SETTINGS"] = settings
     app.config["SCAN_RUNNER"] = _scan_runner
     app.config["VIDEO_SCAN_RUNNER"] = _video_scan_runner
@@ -783,21 +786,65 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         settings.update(video_preview_volume=volume)
         return jsonify({"ok": True, "volume": volume})
 
+    def _save_mpv_progress(video: dict, state: dict, count_play: bool = False):
+        if not state.get("connected") or state.get("video_id") != video["id"]:
+            return
+        seconds = max(0.0, float(state.get("seconds") or 0))
+        duration = max(0.0, float(state.get("duration") or 0))
+        if duration:
+            seconds = min(seconds, duration)
+        fields = {"play_seconds": seconds, "last_played": time.time(),
+                  "watch_status": "watched" if duration and seconds >= duration * .9
+                  else ("watching" if seconds else "")}
+        if count_play:
+            fields["play_count"] = int(video.get("play_count") or 0) + 1
+        vdb.set(video["id"], **fields)
+
     @app.route("/api/video_play_mpv/<int:video_id>", methods=["POST"])
     def api_video_play_mpv(video_id: int):
-        import subprocess
         video = vdb.get(video_id)
         if not video:
             return jsonify({"ok": False, "message": "视频不存在"}), 404
-        if not os.path.isfile(video["path"]):
-            return jsonify({"ok": False, "message": "视频文件不存在或磁盘未挂载"}), 404
+        controller = app.config["MPV_CONTROLLER"]
+        controller.mpv_bin = settings.get("mpv_path") or "mpv"
+        was_same = controller.video_id == video_id and controller.status().get("connected")
         try:
-            subprocess.Popen([settings.get("mpv_path") or "mpv", "--fs", video["path"]],
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        except (OSError, ValueError) as e:
-            return jsonify({"ok": False, "message": f"mpv 启动失败：{e}"}), 400
-        oplog.log("VIDEO-MPV", f"#{video_id} 请求启动 mpv")
-        return jsonify({"ok": True, "message": "已请求启动 mpv（逐帧/IPC 控制链在后续阶段验证）"})
+            state = controller.launch(video, int(settings.get("video_preview_volume") or 0))
+        except (MpvError, ValueError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+        _save_mpv_progress(video, state, count_play=not was_same)
+        oplog.log("VIDEO-MPV", f"#{video_id} IPC 启动/接管，pid={state.get('pid')}")
+        return jsonify({"ok": True, "state": state,
+                        "message": "mpv 已连接，可用下方控制；Windows 逐帧效果以实机为准"})
+
+    @app.route("/api/video_mpv_status/<int:video_id>")
+    def api_video_mpv_status(video_id: int):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        state = app.config["MPV_CONTROLLER"].status()
+        _save_mpv_progress(video, state)
+        return jsonify({"ok": True, "state": state})
+
+    @app.route("/api/video_mpv_action/<int:video_id>", methods=["POST"])
+    def api_video_mpv_action(video_id: int):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        controller = app.config["MPV_CONTROLLER"]
+        if not controller.status().get("connected") or controller.video_id != video_id:
+            return jsonify({"ok": False, "message": "当前视频没有已连接的 mpv，请先启动"}), 409
+        data = request.get_json(silent=True) or {}
+        action = str(data.get("action") or "")
+        if action not in {"pause", "seek", "seek_absolute", "frame_step", "frame_back", "volume", "mute", "quit"}:
+            return jsonify({"ok": False, "message": "不支持的 mpv 操作"}), 400
+        try:
+            state = controller.action(action, data.get("value"))
+        except (MpvError, ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+        _save_mpv_progress(video, state)
+        oplog.log("VIDEO-MPV", f"#{video_id} {action} {data.get('value', '')}")
+        return jsonify({"ok": True, "state": state})
 
     @app.route("/api/video_bookmarks/<int:video_id>", methods=["GET", "POST"])
     def api_video_bookmarks(video_id: int):
