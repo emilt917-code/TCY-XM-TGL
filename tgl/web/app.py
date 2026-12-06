@@ -1311,9 +1311,20 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": "Steam AppID 应为纯数字"}), 400
         result = fetch_game("steam", appid)
         if not result.ok:
-            return jsonify({"ok": False, "message": result.error or "抓取失败"}), 400
+            return jsonify({"ok": False,
+                            "message": f"{result.error or '抓取失败'}；未保存，番号与平台未改动"}), 400
         meta = result.meta
-        db._set(game_id, steam_meta=json.dumps(meta, ensure_ascii=False), platform="steam")
+        # codes 同步（TCY 2026-12-06 实机案例6：目录名有 AppID 但 extract_codes 未识别时补录）
+        codes = g.get("codes") or {}
+        steam_list = list(codes.get("steam") or [])
+        if appid not in steam_list:
+            steam_list.append(appid)
+            codes["steam"] = steam_list
+        db._set(game_id, codes=json.dumps(codes, ensure_ascii=False),
+                steam_meta=json.dumps(meta, ensure_ascii=False))
+        # platform 不再被覆盖（TCY 2026-12-06 多平台并存：platform=主显示平台由用户切换/默认优先级）
+        if not g.get("platform"):
+            db._set(game_id, platform="steam")
         oplog.log("STEAM-FETCH", f"#{game_id} 抓取 Steam [{appid}]：{meta.get('title', '')}")
         # 封面下载
         cover_url = meta.get("cover_url")

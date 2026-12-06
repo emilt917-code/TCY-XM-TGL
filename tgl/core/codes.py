@@ -39,23 +39,34 @@ def extract_codes(name: str) -> dict[str, list[str]]:
         for m in rex.finditer(name):
             if m.group(1) not in steam:
                 steam.append(m.group(1))
-    # 裸数字兜底：仅在完全没有任何码时尝试（避免把 RJ 码数字重复计入）
-    if not dlsite and not pro and not steam:
-        for m in _BARE_RE.finditer(name):
-            num = m.group(1)
-            # TCY 2026-12-04 问题2根因：排除日期格式数字，否则同日入库的不同游戏
-            # 会因裸日期数字相同而误聚类（[261202]=2026-12-02 被当 Steam AppID）。
-            # 6位 YYMMDD：2[0-9] 开头且后4位像日期；8位 YYYYMMDD：20xx 开头。
-            if len(num) == 6 and num[0] == "2":
-                yy, mm, dd = int(num[:2]), int(num[2:4]), int(num[4:6])
-                if 0 <= yy <= 99 and 1 <= mm <= 12 and 1 <= dd <= 31:
-                    continue   # 是 YYMMDD 日期，不是 Steam AppID
-            if len(num) == 8 and num.startswith("20"):
-                mm, dd = int(num[4:6]), int(num[6:8])
-                if 1 <= mm <= 12 and 1 <= dd <= 31:
-                    continue   # 是 YYYYMMDD 日期
-            if num not in steam:
-                steam.append(num)
+    # 裸数字兜底。已有显式码时也允许括号包裹的 7–8 位 AppID 共存（案例6：
+    # [RJ01190055][4419990]）；不放松无括号/6位数字，避免把版本号误作 AppID。
+    has_explicit = bool(dlsite or pro or steam)
+    explicit_spans = [m.span() for rex in (_DLsite_RE, _PRO_RE, _STEAM_RE, _STEAM2_RE)
+                      for m in rex.finditer(name)]
+    for m in _BARE_RE.finditer(name):
+        if any(m.start() >= start and m.end() <= end for start, end in explicit_spans):
+            continue   # d_682026 等显式码的数字部分不能重复进 Steam 桶
+        num = m.group(1)
+        if has_explicit:
+            bracketed = (m.start() > 0 and m.end() < len(name)
+                         and name[m.start() - 1] in "[【"
+                         and name[m.end()] in "]】")
+            if not bracketed or len(num) < 7:
+                continue
+        # TCY 2026-12-04 问题2根因：排除日期格式数字，否则同日入库的不同游戏
+        # 会因裸日期数字相同而误聚类（[261202]=2026-12-02 被当 Steam AppID）。
+        # 6位 YYMMDD：2[0-9] 开头且后4位像日期；8位 YYYYMMDD：20xx 开头。
+        if len(num) == 6 and num[0] == "2":
+            yy, mm, dd = int(num[:2]), int(num[2:4]), int(num[4:6])
+            if 0 <= yy <= 99 and 1 <= mm <= 12 and 1 <= dd <= 31:
+                continue   # 是 YYMMDD 日期，不是 Steam AppID
+        if len(num) == 8 and num.startswith("20"):
+            mm, dd = int(num[4:6]), int(num[6:8])
+            if 1 <= mm <= 12 and 1 <= dd <= 31:
+                continue   # 是 YYYYMMDD 日期
+        if num not in steam:
+            steam.append(num)
     return {"dlsite": dlsite, "pro": pro, "steam": steam}
 
 

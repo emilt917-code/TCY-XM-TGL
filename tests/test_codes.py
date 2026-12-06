@@ -55,6 +55,29 @@ def test_bare_number_fallback():
     assert r["steam"] == ["1380070"]
 
 
+def test_bracketed_appid_coexists_with_rj():
+    """案例6：RJ 共存时仍识别括号内的 7 位 AppID，主码仍优先 RJ。"""
+    r = c("[RJ01190055][4419990]勇者伊尔米娜英雄传0")
+    assert r["dlsite"] == ["RJ01190055"]
+    assert r["steam"] == ["4419990"]
+    assert primary_code(r) == "RJ01190055"
+
+
+def test_mixed_code_guards_against_version_and_pro_duplicates():
+    """多平台共存不放松无括号/6位数字；d_ 数字不能重复进 Steam。"""
+    assert c("[RJ01190055]游戏4419990")["steam"] == []
+    assert c("[RJ01190055][123456]游戏")["steam"] == []
+    assert c("[d_682026]Her Body Climber")["steam"] == []
+    assert c("[261202][RJ01190055]同日游戏")["steam"] == []
+
+
+def test_multiple_rj_does_not_create_steam_or_change_primary():
+    """案例7：双 RJ 不应误显 Steam，主平台来源仍为 DLsite。"""
+    r = c("[RJ01000001][RJ01000002]修道女ソフィーと魔女の呪い")
+    assert r["steam"] == []
+    assert primary_code(r) == "RJ01000001"
+
+
 def test_no_code():
     r = c("2023-8-29[社保RPG][おふろワークス]シエルと淫堕の魔窟")
     assert r == {"dlsite": [], "pro": [], "steam": []}

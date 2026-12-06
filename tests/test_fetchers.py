@@ -97,6 +97,51 @@ class TestSteamFetcher:
         assert f.cover_url({"cover_url": "http://x"}) == "http://x"
         assert f.cover_url({}) is None
 
+    def test_fetch_region_fallback(self, monkeypatch):
+        """3782910 实测形态：国区 false、美区有效，不能把区域限制误报成无效。"""
+        calls = []
+
+        class Resp:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return self.payload
+
+        def fake_get(url, params, proxies, timeout):
+            calls.append(params["cc"])
+            ok = params["cc"] == "us"
+            return Resp({"3782910": {"success": ok, "data": {
+                "type": "game", "name": "Goblin Nest", "release_date": {"date": ""}
+            } if ok else {}}})
+
+        monkeypatch.setattr("tgl.core.fetchers.steam_fetcher.requests.get", fake_get)
+        r = SteamFetcher().fetch("3782910")
+        assert r.ok is True
+        assert r.meta["title"] == "Goblin Nest"
+        assert r.meta["type"] == "game"
+        assert r.meta["store_region"] == "us"
+        assert r.meta["requested_region"] == "cn"
+        assert calls == ["cn", "us"]
+
+    def test_fetch_all_regions_missing_is_not_dlc_diagnosis(self, monkeypatch):
+        class Resp:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return {"9999999": {"success": False}}
+
+        monkeypatch.setattr("tgl.core.fetchers.steam_fetcher.requests.get",
+                            lambda *args, **kwargs: Resp())
+        r = SteamFetcher().fetch("9999999")
+        assert r.ok is False
+        assert "疑似无效或已下架" in r.error
+        assert "DLC" not in r.error
+
 
 # ---------- VndbFetcher ----------
 

@@ -277,10 +277,12 @@
           <input type="text" id="steam-appid" value="{{ g.codes.steam[0] if g.codes.steam else '' }}" placeholder="Steam AppID（纯数字）" style="width:180px">
           <button class="b-green" id="btn-steam-fetch"><span class="ic" data-icon="ph:globe"></span> 抓取 Steam 信息</button>
         </div>
+        <p class="hint">默认先查国区；国区无结果会自动尝试美区、日区。抓取失败不会保存或改动番号/主平台；成功补录 AppID，也不会覆盖已有主平台。</p>
         <span id="steam-msg" class="mono"></span>
         {% if g.steam_meta %}
         <div class="steam-meta-display">
           <p><b>{{ g.steam_meta.title }}</b></p>
+          {% if g.steam_meta.store_region %}<p class="hint">商店区域：{{ g.steam_meta.store_region | upper }}{% if g.steam_meta.requested_region and g.steam_meta.requested_region != g.steam_meta.store_region %}（国区无结果，已自动回退）{% endif %}</p>{% endif %}
           <p class="hint">发售：{{ g.steam_meta.release_date }} | 开发商：{{ g.steam_meta.developers | join(', ') }} | 发行：{{ g.steam_meta.publishers | join(', ') }}</p>
           <p class="hint">标签：{{ g.steam_meta.tags | join(', ') }}</p>
         </div>

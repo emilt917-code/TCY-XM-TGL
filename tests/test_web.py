@@ -99,6 +99,45 @@ def test_settings_page(tmp_path):
     assert r2.status_code == 200
 
 
+def test_steam_fetch_consistency_and_failure_guard(tmp_path, monkeypatch):
+    """成功补 codes 不覆盖主平台；失败不写番号、元数据或平台。"""
+    import json
+    from tgl.core.fetchers import FetchResult, FetcherRegistry
+    from tgl.core.scanner import scan
+
+    games_dir = _mk_game_dir(tmp_path)
+    app, db, st = _app(tmp_path)
+    gid = db.upsert_from_scan(scan(games_dir)[0])
+    db._set(gid, platform="dlsite", codes=json.dumps({
+        "dlsite": ["RJ299002"], "pro": [], "steam": []
+    }))
+
+    def success(code, **kwargs):
+        return FetchResult(ok=True, platform="steam", code=code,
+                           meta={"title": "Steam 测试", "appid": code, "type": "game"})
+
+    monkeypatch.setattr(FetcherRegistry.get("steam"), "fetch_with_retry", success)
+    c = app.test_client()
+    r = c.post(f"/api/steam_fetch/{gid}", json={"appid": "4419990"})
+    assert r.status_code == 200 and r.get_json()["ok"] is True
+    saved = db.get_game(gid)
+    assert saved["platform"] == "dlsite"
+    assert saved["codes"]["steam"] == ["4419990"]
+    assert json.loads(saved["steam_meta"])["appid"] == "4419990"
+    before_failure = (saved["codes"], saved["platform"], saved["steam_meta"])
+
+    def missing(code, **kwargs):
+        return FetchResult(ok=False, platform="steam", code=code,
+                           error="Steam 各区域均未返回有效数据（疑似无效或已下架）")
+
+    monkeypatch.setattr(FetcherRegistry.get("steam"), "fetch_with_retry", missing)
+    r = c.post(f"/api/steam_fetch/{gid}", json={"appid": "9999999"})
+    assert r.status_code == 400
+    assert "未保存，番号与平台未改动" in r.get_json()["message"]
+    after = db.get_game(gid)
+    assert (after["codes"], after["platform"], after["steam_meta"]) == before_failure
+
+
 def test_image_path_traversal_blocked(tmp_path):
     games_dir = _mk_game_dir(tmp_path)
     app, db, st = _app(tmp_path)

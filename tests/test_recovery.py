@@ -111,7 +111,7 @@ def test_scan_rename_recovery_e2e(tmp_path):
 
 
 def test_scan_rename_queue_and_confirm(tmp_path, monkeypatch):
-    """冲突进待确认队列 → api 人工确认合并 → 队列移除、人工数据迁移。"""
+    """冲突进待确认队列 → 设置页可见 → 人工确认合并 → 队列与页面同步移除。"""
     monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path))
     app, db, st = _mk_app(tmp_path)
     games = tmp_path / "games"
@@ -134,6 +134,11 @@ def test_scan_rename_queue_and_confirm(tmp_path, monkeypatch):
     new_g = db.get_game_by_path(str(games / "[261205][RJ01773277]新目录甲"))
     assert new_g is not None
     c = app.test_client()
+    # 页面实测：有冲突才出现队列，两个候选都能在下拉框选择
+    html = c.get("/settings").get_data(as_text=True)
+    assert "待确认找回（2）" in html
+    assert f'id="recover-sel-{new_g["id"]}"' in html
+    assert f'value="{gid_a}"' in html and f'value="{gid_b}"' in html
     r = c.post("/api/recover_confirm",
                data={"new_id": new_g["id"], "old_id": gid_a})
     assert r.get_json()["ok"] is True
@@ -141,9 +146,11 @@ def test_scan_rename_queue_and_confirm(tmp_path, monkeypatch):
     merged = db.get_game(new_g["id"])
     assert merged["rating"] == 4                  # A 的评分迁入
     assert len(recovery.load_queue()) == 1        # 队列只剩乙
-    # 忽略乙 → 队列清空且乙保持独立
+    assert "待确认找回（1）" in c.get("/settings").get_data(as_text=True)
+    # 忽略乙 → 队列清空且乙保持独立，页面不再显示队列
     new_g2 = db.get_game_by_path(str(games / "[261206][RJ01773277]新目录乙"))
     c.post("/api/recover_dismiss", data={"new_id": new_g2["id"]})
     assert recovery.load_queue() == []
     assert db.get_game(new_g2["id"]) is not None
     assert db.get_game(gid_b) is not None         # B 未被误合并
+    assert "待确认找回（" not in c.get("/settings").get_data(as_text=True)

@@ -26,32 +26,35 @@ class SteamFetcher(BaseFetcher):
             return FetchResult(ok=False, platform=self.platform, code=code,
                              error=f"invalid Steam AppID: {appid}")
 
-        params = {
-            "appids": appid,
-            "l": kwargs.get("lang", "schinese"),
-            "cc": kwargs.get("cc", "cn"),
-        }
+        requested_cc = (kwargs.get("cc") or "cn").lower()
         proxies = kwargs.get("proxies")
-        try:
-            r = requests.get(self._API, params=params, proxies=proxies, timeout=20)
-            r.raise_for_status()
-            data = r.json()
-        except requests.exceptions.HTTPError as e:
-            return FetchResult(ok=False, platform=self.platform, code=code,
-                             error=f"HTTP {r.status_code}: {str(e)[:100]}")
-        except Exception as e:
-            return FetchResult(ok=False, platform=self.platform, code=code,
-                             error=str(e)[:200])
+        # 国区 success=false 不等于 AppID 无效：成人/区域限制作品可能在其他区正常返回。
+        # 实测 3782910 Goblin Nest：cn=false，us/jp=true（2026-12-06）。
+        for cc in dict.fromkeys((requested_cc, "us", "jp")):
+            params = {"appids": appid, "l": kwargs.get("lang", "schinese"), "cc": cc}
+            try:
+                r = requests.get(self._API, params=params, proxies=proxies, timeout=20)
+                r.raise_for_status()
+                data = r.json()
+            except requests.exceptions.HTTPError as e:
+                return FetchResult(ok=False, platform=self.platform, code=code,
+                                 error=f"HTTP {r.status_code}: {str(e)[:100]}")
+            except Exception as e:
+                return FetchResult(ok=False, platform=self.platform, code=code,
+                                 error=str(e)[:200])
 
-        app_data = data.get(appid, {})
-        if not app_data.get("success"):
-            return FetchResult(ok=False, platform=self.platform, code=code,
-                             error="success=false（可能是 DLC/视频/已下架/无效 AppID）")
+            app_data = data.get(appid, {})
+            if not app_data.get("success"):
+                continue
+            meta = self.parse(json.dumps(app_data.get("data", {})))
+            meta["appid"] = appid
+            meta["store_region"] = cc
+            meta["requested_region"] = requested_cc
+            meta["fetch_ts"] = int(__import__("time").time())
+            return FetchResult(ok=True, platform=self.platform, code=code, meta=meta)
 
-        meta = self.parse(json.dumps(app_data.get("data", {})))
-        meta["appid"] = appid
-        meta["fetch_ts"] = int(__import__("time").time())
-        return FetchResult(ok=True, platform=self.platform, code=code, meta=meta)
+        return FetchResult(ok=False, platform=self.platform, code=code,
+                         error="Steam 各区域均未返回有效数据（疑似无效或已下架）")
 
     def parse(self, raw: str) -> dict:
         d = json.loads(raw)
