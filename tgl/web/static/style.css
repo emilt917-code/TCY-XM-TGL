@@ -1,7 +1,7 @@
 /* TGL style.css — 变量与全局风格对齐 TVD-Pipeline 看板（2026-11-29 照搬改造） */
 /* 多平台色板（TCY 2026-12-05 全局变量控制，改一处全生效） */
 :root {
-  --platform-dlsite-color: #1565c0;
+  --platform-dlsite-color: #071421;
   --platform-dlsite-bg: #e3f2fd;
   --platform-fanza-color: #c2185b;
   --platform-fanza-bg: #fce4ec;
@@ -52,7 +52,7 @@
 .platform-card-vndb { border-left-color:var(--platform-vndb-color); }
 .platform-card-head { display:flex;align-items:center;justify-content:space-between;gap:10px; }
 .platform-card-label { font-weight:700;color:var(--text); }
-.platform-card-dlsite .platform-card-label { color:var(--platform-dlsite-color); }
+.platform-card-dlsite .platform-card-label { color:#90caf9; }
 .platform-card-steam .platform-card-label { color:#6ea8fe; }
 .platform-card-fanza .platform-card-label { color:var(--platform-fanza-color); }
 .platform-card-vndb .platform-card-label { color:var(--platform-vndb-color); }
@@ -77,6 +77,7 @@
   border-bottom-color: var(--platform-dlsite-color);
   color: var(--platform-dlsite-color);
 }
+.platform-tab-dlsite.active { border-bottom-color: #90caf9; color: #90caf9; }
 .platform-tab-fanza.active { border-bottom-color: var(--platform-fanza-color); color: var(--platform-fanza-color); }
 .platform-tab-steam.active { border-bottom-color: var(--platform-steam-color); color: var(--platform-steam-color); }
 .platform-tab-vndb.active { border-bottom-color: var(--platform-vndb-color); color: var(--platform-vndb-color); }
