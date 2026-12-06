@@ -842,3 +842,15 @@ button.b-danger { border-left-color: #b71c1c; }
 #fp-apply.fp-dirty { outline:2px solid #ffb020; outline-offset:2px; animation:fpPulse 1.6s ease-in-out infinite; }
 @keyframes fpPulse { 0%,100% { box-shadow:0 0 0 0 rgba(255,176,32,.35);} 50% { box-shadow:0 0 0 6px rgba(255,176,32,0);} }
 #fp-dirty-hint { color:#ffb020; }
+
+/* P1 视频书签：HTML 文本节点渲染标题，禁止 JS 拼接 HTML。 */
+.video-bookmarks { margin-top:16px; }
+.video-bookmarks h2 { margin-top:0; }
+#bookmark-form input[type=number] { width:110px; flex:none; }
+#bookmark-form input[type=text],#pbf-form input { flex:1;min-width:140px; }
+.bookmark-row { display:grid;grid-template-columns:110px minmax(80px,1fr) auto auto auto;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line); }
+.bookmark-seek { background:transparent;border:1px solid var(--line);border-radius:6px;color:var(--accent);padding:5px;cursor:pointer; }
+.bookmark-title { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.pbf-import { margin-top:15px; }
+.pbf-import summary { cursor:pointer;color:var(--accent); }
+@media(max-width:700px) { .bookmark-row { grid-template-columns:100px minmax(70px,1fr) auto auto;gap:4px; } .bookmark-row .hint { display:none; } }

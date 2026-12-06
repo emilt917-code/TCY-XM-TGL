@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 
 
@@ -42,6 +43,19 @@ CREATE TABLE IF NOT EXISTS videos (
 );
 CREATE INDEX IF NOT EXISTS idx_videos_path ON videos(path);
 CREATE INDEX IF NOT EXISTS idx_videos_favorite ON videos(favorite);
+CREATE TABLE IF NOT EXISTS video_bookmarks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    seconds REAL NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual',
+    source_key TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_video_bookmarks_video ON video_bookmarks(video_id, seconds);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
+    ON video_bookmarks(video_id, source_key) WHERE source='pbf';
 """)
         # 后续新增列使用 ALTER，保证老视频库可升级。
         self.conn.commit()
@@ -142,6 +156,112 @@ CREATE INDEX IF NOT EXISTS idx_videos_favorite ON videos(favorite);
     def codecs(self) -> list[str]:
         return [r["video_codec"] for r in self.conn.execute(
             "SELECT DISTINCT video_codec FROM videos WHERE status='active' AND video_codec!='' ORDER BY video_codec")]
+
+    def bookmarks(self, video_id: int) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT id,video_id,seconds,title,source,source_key,created_at,updated_at "
+            "FROM video_bookmarks WHERE video_id=? ORDER BY seconds,id", (video_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+    def bookmark(self, video_id: int, bookmark_id: int) -> dict | None:
+        row = self.conn.execute(
+            "SELECT * FROM video_bookmarks WHERE id=? AND video_id=?",
+            (bookmark_id, video_id)).fetchone()
+        return dict(row) if row else None
+
+    def add_bookmark(self, video_id: int, seconds: float, title: str,
+                     source: str = "manual", source_key: str = "") -> int:
+        if not self.get(video_id):
+            raise ValueError("视频不存在")
+        if not math.isfinite(seconds) or not 0 <= seconds < 864000:
+            raise ValueError("书签时间超出合理范围")
+        now = time.time()
+        cur = self.conn.execute(
+            "INSERT INTO video_bookmarks(video_id,seconds,title,source,source_key,created_at,updated_at) "
+            "VALUES(?,?,?,?,?,?,?)",
+            (video_id, seconds, title.strip()[:500], source, source_key, now, now))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def update_bookmark(self, video_id: int, bookmark_id: int, seconds: float, title: str):
+        if not self.bookmark(video_id, bookmark_id):
+            raise ValueError("书签不存在或不属于此视频")
+        if not math.isfinite(seconds) or not 0 <= seconds < 864000:
+            raise ValueError("书签时间超出合理范围")
+        self.conn.execute(
+            "UPDATE video_bookmarks SET seconds=?,title=?,updated_at=? WHERE id=? AND video_id=?",
+            (seconds, title.strip()[:500], time.time(), bookmark_id, video_id))
+        self.conn.commit()
+
+    def delete_bookmark(self, video_id: int, bookmark_id: int) -> bool:
+        cur = self.conn.execute("DELETE FROM video_bookmarks WHERE id=? AND video_id=?",
+                                (bookmark_id, video_id))
+        self.conn.commit()
+        return cur.rowcount > 0
+
+    def import_pbf_bookmarks(self, video_id: int, bookmarks: list[dict]) -> dict:
+        """PBF 追加导入；只跳过同源同毫秒，绝不清空手工或既有 PBF 书签。"""
+        inserted = duplicate = 0
+        now = time.time()
+        self.conn.execute("BEGIN")
+        try:
+            for b in bookmarks:
+                key = str(b["source_key"])
+                exists = self.conn.execute(
+                    "SELECT 1 FROM video_bookmarks WHERE video_id=? AND source='pbf' AND source_key=?",
+                    (video_id, key)).fetchone()
+                if exists:
+                    duplicate += 1
+                    continue
+                self.conn.execute(
+                    "INSERT INTO video_bookmarks(video_id,seconds,title,source,source_key,created_at,updated_at) "
+                    "VALUES(?,?,?,'pbf',?,?,?)",
+                    (video_id, b["seconds"], b["title"][:500], key, now, now))
+                inserted += 1
+            self.conn.commit()
+        except Exception:
+            self.conn.execute("ROLLBACK")
+            raise
+        return {"imported": inserted, "duplicate": duplicate}
+
+    def all_bookmarks(self) -> list[dict]:
+        return [dict(r) for r in self.conn.execute(
+            "SELECT b.*,v.path AS video_path FROM video_bookmarks b "
+            "JOIN videos v ON v.id=b.video_id ORDER BY v.path,b.seconds,b.id")]
+
+    def restore_bookmarks(self, records: list[dict], by_path: dict[str, dict]) -> dict:
+        """按视频 path 恢复个人书签；source_key 去重，不删除库内现有记录。"""
+        inserted = duplicate = missing = 0
+        now = time.time()
+        self.conn.execute("BEGIN")
+        try:
+            for b in records:
+                video = by_path.get(b.get("video_path") or "")
+                if not video:
+                    missing += 1
+                    continue
+                source = "pbf" if b.get("source") == "pbf" else "manual"
+                key = str(b.get("source_key") or "") if source == "pbf" else ""
+                exists = self.conn.execute(
+                    "SELECT 1 FROM video_bookmarks WHERE video_id=? AND source=? AND source_key=? "
+                    "AND ((source='pbf') OR (seconds=? AND title=?))",
+                    (video["id"], source, key, float(b.get("seconds") or 0),
+                     str(b.get("title") or ""))).fetchone()
+                if exists:
+                    duplicate += 1
+                    continue
+                self.conn.execute(
+                    "INSERT INTO video_bookmarks(video_id,seconds,title,source,source_key,created_at,updated_at) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    (video["id"], max(0.0, float(b.get("seconds") or 0)),
+                     str(b.get("title") or "")[:500], source, key,
+                     float(b.get("created_at") or now), now))
+                inserted += 1
+            self.conn.commit()
+        except Exception:
+            self.conn.execute("ROLLBACK")
+            raise
+        return {"imported": inserted, "duplicate": duplicate, "missing": missing}
 
     def stats(self) -> dict:
         r = self.conn.execute("""SELECT COUNT(*) n,COALESCE(SUM(size_bytes),0) size,

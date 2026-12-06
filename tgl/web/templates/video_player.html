@@ -17,8 +17,9 @@
       <label>音量 <input type="range" id="video-volume" min="0" max="100" value="{{ preview_volume }}"><span id="video-volume-value">{{ preview_volume }}</span>%</label>
       <button class="mini" id="video-fullscreen" title="全屏"><span class="ic" data-icon="ph:arrows-out"></span> 全屏</button>
       <button class="mini b-blue" id="video-mpv" title="调用外部 mpv；IPC 逐帧控制链在后续阶段实现"><span class="ic" data-icon="ph:play-circle"></span> 使用 mpv 播放</button>
+      <button class="mini" id="bookmark-add" title="在当前播放时间添加内部书签，快捷键 B"><span class="ic" data-icon="ph:bookmark-simple"></span> 添加书签</button>
     </div>
-    <p class="hint">空格=播放/暂停；←/→=倒退/前进 5 秒。播放进度自动保存；重扫不会覆盖手写标题、收藏与进度。</p>
+    <p class="hint">空格=播放/暂停；←/→=倒退/前进 5 秒；B=添加书签。播放进度自动保存；重扫不会覆盖手写标题、收藏、进度与书签。</p>
     <p id="video-status" class="mono" aria-live="polite">准备播放</p>
     <table class="info dtable"><tbody>
       <tr><th>时长</th><td>{{ v.duration_seconds | durationfmt }}</td></tr>
@@ -27,6 +28,31 @@
       <tr><th>文件</th><td class="mono">{{ v.path }}</td></tr>
     </tbody></table>
   </div>
+  <aside class="video-bookmarks glass page-card">
+    <h2><span class="ic" data-icon="ph:bookmarks"></span> 书签 <span id="bookmark-count">{{ bookmarks | length }}</span></h2>
+    <p class="hint">点击时间跳转；书签存在 TGL 数据库，全量导出会备份。PBF 只读导入不改原文件、不回写 PotPlayer。</p>
+    <form id="bookmark-form" class="opsrow">
+      <input type="hidden" id="bookmark-id">
+      <input type="number" id="bookmark-seconds" min="0" step="0.001" required title="书签时间（秒，支持毫秒）" placeholder="秒">
+      <input type="text" id="bookmark-title" maxlength="500" placeholder="书签标题（可空）">
+      <button type="submit" class="mini">保存</button>
+      <button type="button" class="mini" id="bookmark-cancel" hidden>取消编辑</button>
+    </form>
+    <div id="bookmark-list">
+      {% for b in bookmarks %}<div class="bookmark-row" data-id="{{ b.id }}" data-seconds="{{ b.seconds }}" data-title="{{ b.title }}">
+        <button type="button" class="bookmark-seek mono" title="跳到此时间">{{ b.seconds | durationfmt }}</button>
+        <span class="bookmark-title" title="{{ b.title }}">{{ b.title or '未命名书签' }}</span>
+        <span class="hint">{{ 'PBF' if b.source == 'pbf' else '手动' }}</span>
+        <button type="button" class="mini bookmark-edit" title="编辑时间与标题"><span class="ic" data-icon="ph:pencil-simple"></span></button>
+        <button type="button" class="mini bookmark-delete" title="只删除 TGL 库内书签，不修改 PBF"><span class="ic" data-icon="ph:trash"></span></button>
+      </div>{% endfor %}
+    </div>
+    <details class="pbf-import">
+      <summary>导入 PotPlayer .pbf</summary>
+      <p class="hint">填写视频同目录下的「视频名.pbf」或「视频名.扩展名.pbf」完整路径。追加导入，同一毫秒只导入一次；内嵌图片不复制。</p>
+      <form id="pbf-form" class="opsrow"><input type="text" id="pbf-path" placeholder="例如：与视频同目录的 sample.pbf" required><button class="mini" type="submit">只读导入</button></form>
+    </details>
+  </aside>
 </div>
 <script>
 const vid = {{ v.id }};
@@ -35,6 +61,91 @@ const volume = document.getElementById('video-volume');
 const statusEl = document.getElementById('video-status');
 let countedPlay = false;
 let lastSaved = 0;
+const bookmarkForm = document.getElementById('bookmark-form');
+const bookmarkList = document.getElementById('bookmark-list');
+function bookmarkTime(seconds) {
+  const value = Math.max(0, Number(seconds));
+  const h = Math.floor(value / 3600);
+  const m = Math.floor(value % 3600 / 60);
+  const s = (value % 60).toFixed(3).padStart(6, '0');
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${s}`;
+}
+function bookmarkElement(b) {
+  const row = document.createElement('div');
+  row.className = 'bookmark-row';
+  row.dataset.id = b.id;
+  row.dataset.seconds = b.seconds;
+  row.dataset.title = b.title;
+  const seek = document.createElement('button');
+  seek.type = 'button'; seek.className = 'bookmark-seek mono';
+  seek.title = '跳到此时间'; seek.textContent = bookmarkTime(b.seconds);
+  const title = document.createElement('span');
+  title.className = 'bookmark-title'; title.title = b.title;
+  title.textContent = b.title || '未命名书签';
+  const source = document.createElement('span');
+  source.className = 'hint'; source.textContent = b.source === 'pbf' ? 'PBF' : '手动';
+  const edit = document.createElement('button');
+  edit.type = 'button'; edit.className = 'mini bookmark-edit'; edit.title = '编辑时间与标题'; edit.textContent = '编辑';
+  const remove = document.createElement('button');
+  remove.type = 'button'; remove.className = 'mini bookmark-delete'; remove.title = '只删除 TGL 库内书签，不修改 PBF'; remove.textContent = '删除';
+  row.append(seek, title, source, edit, remove);
+  return row;
+}
+function renderBookmarks(items) {
+  items.sort((a, b) => a.seconds - b.seconds || a.id - b.id);
+  bookmarkList.replaceChildren(...items.map(bookmarkElement));
+  document.getElementById('bookmark-count').textContent = items.length;
+}
+function cancelBookmarkEdit() {
+  document.getElementById('bookmark-id').value = '';
+  document.getElementById('bookmark-title').value = '';
+  document.getElementById('bookmark-seconds').value = player.currentTime.toFixed(3);
+  document.getElementById('bookmark-cancel').hidden = true;
+}
+async function saveBookmark(seconds, title) {
+  const id = document.getElementById('bookmark-id').value;
+  const j = await (await fetch(id ? `/api/video_bookmarks/${vid}/${id}` : `/api/video_bookmarks/${vid}`, {
+    method: id ? 'PATCH' : 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({seconds:Number(seconds), title})
+  })).json();
+  if (!j.ok) { tglToast('✗ ' + j.message, false); return false; }
+  tglToast('✓ ' + j.message);
+  const list = await (await fetch(`/api/video_bookmarks/${vid}`)).json();
+  if (list.ok) renderBookmarks(list.bookmarks);
+  cancelBookmarkEdit();
+  return true;
+}
+bookmarkForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  await saveBookmark(document.getElementById('bookmark-seconds').value, document.getElementById('bookmark-title').value);
+});
+document.getElementById('bookmark-add').onclick = () => { cancelBookmarkEdit(); saveBookmark(player.currentTime, ''); };
+document.getElementById('bookmark-cancel').onclick = cancelBookmarkEdit;
+bookmarkList.addEventListener('click', async event => {
+  const row = event.target.closest('.bookmark-row');
+  if (!row) return;
+  if (event.target.closest('.bookmark-seek')) {
+    player.currentTime = Number(row.dataset.seconds);
+    player.focus();
+  } else if (event.target.closest('.bookmark-edit')) {
+    document.getElementById('bookmark-id').value = row.dataset.id;
+    document.getElementById('bookmark-seconds').value = row.dataset.seconds;
+    document.getElementById('bookmark-title').value = row.dataset.title;
+    document.getElementById('bookmark-cancel').hidden = false;
+    document.getElementById('bookmark-title').focus();
+  } else if (event.target.closest('.bookmark-delete')) {
+    const j = await (await fetch(`/api/video_bookmarks/${vid}/${row.dataset.id}`, {method:'DELETE'})).json();
+    if (j.ok) { row.remove(); document.getElementById('bookmark-count').textContent = bookmarkList.children.length; }
+    tglToast((j.ok ? '✓ ' : '✗ ') + j.message, j.ok);
+  }
+});
+document.getElementById('pbf-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const j = await (await fetch(`/api/video_bookmarks/${vid}/import_pbf`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:document.getElementById('pbf-path').value})})).json();
+  if (j.ok) renderBookmarks(j.bookmarks);
+  tglToast((j.ok ? '✓ ' : '✗ ') + j.message, j.ok);
+});
+cancelBookmarkEdit();
 function setVolume(value) {
   const n = Math.max(0, Math.min(100, Number(value)));
   volume.value = n;
@@ -92,6 +203,7 @@ document.addEventListener('keydown', event => {
   if (event.code === 'Space') { event.preventDefault(); player.paused ? player.play() : player.pause(); }
   else if (event.code === 'ArrowLeft') { event.preventDefault(); player.currentTime = Math.max(0, player.currentTime - 5); }
   else if (event.code === 'ArrowRight') { event.preventDefault(); player.currentTime = Math.min(player.duration || Infinity, player.currentTime + 5); }
+  else if (event.code === 'KeyB' && !event.ctrlKey && !event.metaKey && !event.altKey) { event.preventDefault(); cancelBookmarkEdit(); saveBookmark(player.currentTime, ''); }
 });
 </script>
 {% endblock %}

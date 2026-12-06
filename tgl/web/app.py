@@ -710,6 +710,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not video:
             return redirect(url_for("videos_page"))
         return render_template("video_player.html", v=video,
+                               bookmarks=vdb.bookmarks(video_id),
                                mime_type=mimetypes.guess_type(video["path"])[0] or "application/octet-stream",
                                preview_volume=int(settings.get("video_preview_volume") or 0),
                                capabilities=capabilities(),
@@ -797,6 +798,61 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": f"mpv 启动失败：{e}"}), 400
         oplog.log("VIDEO-MPV", f"#{video_id} 请求启动 mpv")
         return jsonify({"ok": True, "message": "已请求启动 mpv（逐帧/IPC 控制链在后续阶段验证）"})
+
+    @app.route("/api/video_bookmarks/<int:video_id>", methods=["GET", "POST"])
+    def api_video_bookmarks(video_id: int):
+        if not vdb.get(video_id):
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        if request.method == "GET":
+            return jsonify({"ok": True, "bookmarks": vdb.bookmarks(video_id)})
+        data = request.get_json(silent=True) or {}
+        try:
+            seconds = float(data.get("seconds"))
+            bookmark_id = vdb.add_bookmark(video_id, seconds, str(data.get("title") or ""))
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e) if str(e) else "书签时间无效"}), 400
+        oplog.log("VIDEO-BOOKMARK", f"#{video_id} 新增书签 {seconds:.3f}s")
+        return jsonify({"ok": True, "bookmark": vdb.bookmark(video_id, bookmark_id),
+                        "message": "书签已保存（B 键也可在当前位置添加）"})
+
+    @app.route("/api/video_bookmarks/<int:video_id>/<int:bookmark_id>", methods=["PATCH", "DELETE"])
+    def api_video_bookmark(video_id: int, bookmark_id: int):
+        if not vdb.bookmark(video_id, bookmark_id):
+            return jsonify({"ok": False, "message": "书签不存在或不属于此视频"}), 404
+        if request.method == "DELETE":
+            vdb.delete_bookmark(video_id, bookmark_id)
+            oplog.log("VIDEO-BOOKMARK", f"#{video_id} 删除书签 #{bookmark_id}")
+            return jsonify({"ok": True, "message": "已删除库内书签，不影响 PotPlayer 原文件"})
+        data = request.get_json(silent=True) or {}
+        try:
+            seconds = float(data.get("seconds"))
+            title = str(data.get("title") or "")
+            vdb.update_bookmark(video_id, bookmark_id, seconds, title)
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e) if str(e) else "书签时间无效"}), 400
+        oplog.log("VIDEO-BOOKMARK", f"#{video_id} 编辑书签 #{bookmark_id}")
+        return jsonify({"ok": True, "bookmark": vdb.bookmark(video_id, bookmark_id),
+                        "message": "书签已更新"})
+
+    @app.route("/api/video_bookmarks/<int:video_id>/import_pbf", methods=["POST"])
+    def api_video_import_pbf(video_id: int):
+        from tgl.core.pbf import allowed_pbf_path, parse_pbf
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        path = str((request.get_json(silent=True) or {}).get("path") or "").strip()
+        if not allowed_pbf_path(video["path"], path):
+            return jsonify({"ok": False, "message": "只接受视频同目录、同名 .pbf 或 .mp4.pbf 文件"}), 400
+        if not os.path.isfile(path):
+            return jsonify({"ok": False, "message": "PBF 文件不存在或磁盘未挂载"}), 404
+        try:
+            parsed = parse_pbf(path)
+            result = vdb.import_pbf_bookmarks(video_id, parsed["bookmarks"])
+        except (OSError, ValueError, UnicodeError) as e:
+            return jsonify({"ok": False, "message": f"PBF 读取失败：{e}"}), 400
+        oplog.log("VIDEO-PBF", f"#{video_id} 只读导入 {result['imported']}，重复 {result['duplicate']}；原文件未修改")
+        return jsonify({"ok": True, **result, "bookmarks": vdb.bookmarks(video_id),
+                        "message": f"导入 {result['imported']} 条，跳过重复 {result['duplicate']} 条；PotPlayer 原文件未修改"})
 
     @app.route("/media/video/<int:video_id>", methods=["GET", "HEAD"])
     def video_stream(video_id: int):
@@ -2220,6 +2276,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                    "has_credentials": bool(cred_keys), "games": [],
                    "videos": [dict(v) for v in vdb.all()],
+                   "video_bookmarks": vdb.all_bookmarks(),
                    "settings": {k: settings.get(k) for k in
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts", "active_library", "video_scan_roots",
@@ -2251,7 +2308,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             for base, src in sorted(cover_bundles.items()):
                 z.write(src, f"covers/{base}")
         n_cover = len(cover_bundles)
-        oplog.log("FULL-EXPORT", f"导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部 + {n_cover} 张封面 → {path}")
+        oplog.log("FULL-EXPORT", f"导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部 + 书签 {len(payload['video_bookmarks'])} 条 + {n_cover} 张封面 → {path}")
         return jsonify({"ok": True,
                         "message": f"已导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部个人数据 + {n_cover} 张封面 → {path}"})
 
@@ -2370,8 +2427,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             if fields:
                 vdb.set(video["id"], **fields)
                 video_updated += 1
-        oplog.log("FULL-IMPORT", f"导入更新游戏 {updated} 款 + 视频 {video_updated} 部（游戏未匹配 {len(missing)}，视频未匹配 {video_missing}；path 兑底番号 {matched_by_code}）")
-        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部"
+        bookmark_result = vdb.restore_bookmarks(
+            payload.get("video_bookmarks") or [], {v["path"]: v for v in vdb.all()})
+        oplog.log("FULL-IMPORT", f"导入更新游戏 {updated} 款 + 视频 {video_updated} 部 + 书签 {bookmark_result['imported']} 条（游戏未匹配 {len(missing)}，视频未匹配 {video_missing}；path 兑底番号 {matched_by_code}）")
+        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部 + 书签 {bookmark_result['imported']} 条"
         if matched_by_code:
             msg += f"（其中 {matched_by_code} 款按番号匹配）"
         if st:

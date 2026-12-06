@@ -82,13 +82,17 @@ def c3_schema() -> str:
     tables = {r["name"] for r in db.conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert "videos" in tables, "缺少独立 videos 表"
+    assert "video_bookmarks" in tables, "缺少独立视频书签表"
+    bneed = {"id", "video_id", "seconds", "title", "source", "source_key"}
+    bcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(video_bookmarks)")}
+    assert not bneed - bcols, f"video_bookmarks 缺列: {bneed - bcols}"
     vneed = {"id", "path", "title", "title_manual", "duration_seconds", "video_codec",
              "favorite", "play_seconds", "play_count", "thumb_path", "status"}
     vcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(videos)")}
     db.close()
     if missing or vneed - vcols:
         raise AssertionError(f"games 缺列: {missing}；videos 缺列: {vneed - vcols}")
-    return f"games {len(cols)} 列 + videos {len(vcols)} 列齐"
+    return f"games {len(cols)} 列 + videos {len(vcols)} 列 + video_bookmarks {len(bcols)} 列齐"
 
 
 def c4_e2e() -> str:
@@ -266,6 +270,10 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/video_scanner.py", "def probe_video", "FFprobe 只读探测链"),
     ("tgl/web/templates/videos.html", "preview-volume", "墙内预览音量控制"),
     ("tgl/web/templates/video_player.html", "api/video_progress", "播放进度持久化"),
+    ("tgl/core/media_db.py", "CREATE TABLE IF NOT EXISTS video_bookmarks", "视频书签独立表与迁移"),
+    ("tgl/core/pbf.py", "def parse_pbf", "PotPlayer PBF 只读解析"),
+    ("tgl/web/templates/video_player.html", "textContent = b.title", "书签标题不注入 HTML"),
+    ("tgl/web/app.py", "vdb.restore_bookmarks", "全量备份恢复视频书签"),
     ("tgl/web/app.py", "oplog.log(\"LAUNCH\"", "启动操作落日志"),
     ("tgl/core/launcher.py", "_resolve_full", "相对路径 exe 补全（二次启动失败事故）"),
 ]
