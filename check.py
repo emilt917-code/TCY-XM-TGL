@@ -51,7 +51,8 @@ def c1_pytest() -> str:
 def c2_assets() -> str:
     required = [
         "tgl/web/templates/base.html", "tgl/web/templates/index.html",
-        "tgl/web/templates/game.html", "tgl/web/templates/settings.html",
+        "tgl/web/templates/game.html", "tgl/web/templates/_platform_card.html",
+        "tgl/web/templates/settings.html",
         "tgl/web/templates/stats.html", "tgl/web/static/style.css",
         "tgl/web/static/chart.umd.min.js",
     ]
@@ -73,6 +74,7 @@ def c3_schema() -> str:
             "title", "title_manual", "date", "size_bytes", "size_mb",
             "engine", "tags", "rating", "notes", "cover_path",
             "launch_mode", "exe_candidates", "exe_override", "dlsite_meta",
+            "platform", "platform_manual", "fanza_meta", "steam_meta", "vndb_meta",
             "status", "created_at", "updated_at"}
     missing = need - cols
     db.close()

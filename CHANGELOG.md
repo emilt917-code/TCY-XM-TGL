@@ -7,13 +7,17 @@
 新功能：
 - Steam 商店区域自动回退：国区无结果时依次尝试美区/日区，元数据记录实际商店区域；目录名中括号包裹的 7–8 位 AppID 可与 RJ 等编码共存识别
 - 设置页「待确认找回」补齐页面可见性回归锁：仅在改名冲突时出现，人工合并/忽略后同步消失
+- 详情页多平台主卡：左右切换并持久化主显示平台、并排比对、恢复自动优先级；原本地记录与编辑完整保留在折叠区
+- 新增 `platform_manual` 区分手动/自动主显示平台，同步 schema 迁移与全量导出导入；Steam 色值改为藏青，与 DLsite 亮蓝区分
 
 修复：
 - Steam AppID 3782910（Goblin Nest）不再因国区 `success=false` 被误报为 DLC/无效；所有区域均失败时不保存、不改番号或平台
 - Steam 抓取成功补录 `codes.steam`，但不再覆盖已有主平台；双 RJ 记录保持 DLsite 主码，不错误生成 Steam 码
+- 旧版被后抓平台覆盖的自动主平台按 DLsite > Steam > FANZA > VNDB 校正；手动选择不被启动迁移或后续 FANZA/VNDB 保存覆盖
 
 校验：
-- Phase 1 与队列针对性 53 项测试通过；全量 187 项测试全绿、check.py 10/10；真实 Steam API 复测 3782910 返回 `type=game`、标题 Goblin Nest、实际区域 US
+- Phase 1 与队列针对性 53 项测试通过；真实 Steam API 复测 3782910 返回 `type=game`、标题 Goblin Nest、实际区域 US
+- Phase 2 jsdom 真 DOM 实测通过：切换+持久化、比对+返回、恢复自动+持久化；全量 192 项测试全绿、check.py 10/10（43 列 schema、63 条路由对账）
 
 ## stable-v0.3.0.2 — 2026-12-01
 

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import '_platform_card.html' as platform_card %}
 {% block title %}{{ g.title_manual or g.title or g.folder_name }}{% endblock %}
 {% block content %}
 <div class="detail-wrap">
@@ -60,7 +61,32 @@
     </div>
 
     <div class="dsection">
-      <h3><span class="ic" data-icon="ph:table"></span> 元数据</h3>
+      <h3><span class="ic" data-icon="ph:table"></span> 平台元数据</h3>
+      {% if platform_cards %}
+      <div class="platform-displaybar">
+        <button class="mini" id="platform-prev" title="切换到上一个平台并保存为主显示平台" {% if platform_cards | length < 2 %}disabled{% endif %}><span class="ic" data-icon="ph:caret-left"></span> 上一平台</button>
+        <span class="platform-current" id="platform-current">{{ platform_labels[display_platform] }}{{ '（手动）' if g.platform_manual else '（自动）' }}</span>
+        <button class="mini" id="platform-next" title="切换到下一个平台并保存为主显示平台" {% if platform_cards | length < 2 %}disabled{% endif %}>下一平台 <span class="ic" data-icon="ph:caret-right"></span></button>
+        <button class="mini" id="platform-compare-toggle" {% if platform_cards | length < 2 %}disabled{% endif %} title="同时查看全部已识别平台的关键字段；比对模式不会改动主显示平台"><span class="ic" data-icon="ph:columns"></span> <span id="platform-compare-label">并排比对</span></button>
+        <button class="mini" id="platform-auto" {% if not g.platform_manual %}hidden{% endif %} title="清除手动选择，恢复 DLsite > Steam > FANZA > VNDB 自动优先级">恢复自动</button>
+      </div>
+      <p class="hint platform-display-hint">左右切换会选择并保存主显示平台，刷新后仍保留；「恢复自动」回到默认优先级。并排比对只临时展开全部卡片，不改保存值。本地字段与手动编辑在下方折叠区。</p>
+      <div id="platform-display-msg" class="hint platform-display-msg" aria-live="polite"></div>
+      <div id="platform-single">
+        {% for card in platform_cards %}
+        <div class="platform-main-card" data-platform-card="{{ card.key }}" {% if card.key != display_platform %}hidden{% endif %}>
+          {{ platform_card.render(card) }}
+        </div>
+        {% endfor %}
+      </div>
+      <div id="platform-compare" class="platform-compare-grid" hidden>
+        {% for card in platform_cards %}{{ platform_card.render(card) }}{% endfor %}
+      </div>
+      {% else %}
+      <p class="hint">尚未识别平台番号或元数据，可在下方「平台数据」手动补充。</p>
+      {% endif %}
+      <details class="imgbasket platform-local-details">
+        <summary>本地记录与手动编辑（目录、引擎、版本、游玩状态等）</summary>
       <table class="info dtable">
         <tbody>
         {% if dl_rating %}
@@ -151,6 +177,7 @@
         </td></tr>
         </tbody>
       </table>
+      </details>
     </div>
 
     <div class="dsection">
@@ -343,6 +370,65 @@
 
 <script>
 const gid = {{ g.id }};
+
+/* ── 主显示平台：左右切换持久化；并排比对只改临时视图 ── */
+const platformOrder = {{ platform_cards | map(attribute='key') | list | tojson }};
+let displayPlatform = {{ display_platform | tojson }};
+let platformComparing = false;
+const platformPrev = document.getElementById('platform-prev');
+const platformNext = document.getElementById('platform-next');
+const platformCompareToggle = document.getElementById('platform-compare-toggle');
+const platformAuto = document.getElementById('platform-auto');
+
+function platformSwitchDisabled(disabled) {
+  if (platformPrev) platformPrev.disabled = disabled || platformComparing || platformOrder.length < 2;
+  if (platformNext) platformNext.disabled = disabled || platformComparing || platformOrder.length < 2;
+  if (platformAuto) platformAuto.disabled = disabled || platformComparing;
+}
+
+async function chooseDisplayPlatform(target) {
+  if (!target || target === displayPlatform) return;
+  const msg = document.getElementById('platform-display-msg');
+  platformSwitchDisabled(true);
+  msg.textContent = '正在保存主显示平台…';
+  try {
+    const r = await fetch(`/api/platform_display/${gid}`, {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({platform:target})});
+    const j = await r.json();
+    if (!r.ok || !j.ok) throw new Error(j.message || '保存失败');
+    displayPlatform = j.platform;
+    document.querySelectorAll('.platform-main-card').forEach(card => {
+      card.hidden = card.dataset.platformCard !== displayPlatform;
+    });
+    document.getElementById('platform-current').textContent = j.label + (j.manual ? '（手动）' : '（自动）');
+    if (platformAuto) platformAuto.hidden = !j.manual;
+    msg.textContent = '✓ ' + j.message;
+  } catch (e) {
+    msg.textContent = '✗ ' + e.message;
+  } finally {
+    platformSwitchDisabled(false);
+  }
+}
+
+if (platformOrder.length) {
+  platformPrev.onclick = () => {
+    const i = platformOrder.indexOf(displayPlatform);
+    chooseDisplayPlatform(platformOrder[(i - 1 + platformOrder.length) % platformOrder.length]);
+  };
+  platformNext.onclick = () => {
+    const i = platformOrder.indexOf(displayPlatform);
+    chooseDisplayPlatform(platformOrder[(i + 1) % platformOrder.length]);
+  };
+  if (platformAuto) platformAuto.onclick = () => chooseDisplayPlatform('auto');
+  platformCompareToggle.onclick = () => {
+    platformComparing = !platformComparing;
+    document.getElementById('platform-single').hidden = platformComparing;
+    document.getElementById('platform-compare').hidden = !platformComparing;
+    document.getElementById('platform-compare-label').textContent = platformComparing ? '返回单卡' : '并排比对';
+    platformCompareToggle.setAttribute('aria-pressed', String(platformComparing));
+    platformSwitchDisabled(false);
+  };
+}
 
 /* ── 平台 tab 切换（TCY 2026-12-05 多平台集成） ── */
 document.querySelectorAll('.platform-tab').forEach(tab => {

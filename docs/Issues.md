@@ -14,14 +14,14 @@
 - [P1✓] **FB6 详情页作者/社团名跳转筛选** — 已闭环（2026-12-03）：首页 circle 筛选维度已存在（circles_sel/circles_all 齐全），只需详情页社团名包成链接 `url_for('index', circle=...)` + `.circle-link` 样式（蓝色虚线下划线，hover 实线）。手写优先（circle_manual or circle）。
 - [P1✓] **FB7 详情页返回按钮 + 标题间距** — 已闭环（2026-12-03）：detail-wrap 上方加 `.detail-topbar` 返回按钮（ph:arrow-left SVG，history.back() 智能回退/无历史回首页）；`.detail-title` margin-bottom 18px 拉开与下方卡片间距。纯 HTML/CSS。
 - [P1✓] **FB8 详情页图片目录/exe路径自定义** — 已闭环（2026-12-03）：①exe 手动输入框（exe-manual，与下拉共用 exe_override 后端，安全 path_within 兜底；launch 用 exeEffective() 优先读手动框）②新增 image_dir_manual 列（schema 迁移+注册表+set_image_dir_manual+api_image_dir 端点，绝对路径校验+目录存在校验），详情页九宫格图片目录自定义（有值扫该目录 subdirs=True，空恢复 list_all_cover_candidates）。测试锁 test_fb8_image_dir_manual。121 测试全绿。
-- [P2] **FB1 FANZA(d_848845)抓取游戏信息+封面** — d_ 是 DLsite Pro 码（codes.py `_PRO_RE` 已识别），FANZA 与 DLsite 同集团不同站。FANZA 作品页结构类似，需新增 fanza 抓取源（名称/封面/发售日）。来源：TCY 2026-12-03。状态：P2 待排期
+- [P2✓-手动] **FB1 FANZA(d_848845)抓取游戏信息+封面** — d_ 是 DLsite Pro 码（codes.py `_PRO_RE` 已识别）。登录墙已实测确认，TCY 拍板放弃自动抓取；详情页 FANZA 手动输入/封面 URL/保存已落地。来源：TCY 2026-12-03；状态更新：2026-12-06
 - [P2✓] **FB3 DLsite 发售日期抓取+排序+筛选** — 已闭环（2026-12-04）：双日期模型（入库日期 vs 发布日期）。dlsite.py 解析 release_date（旧テーブル + 新版 SPA dt/dd c-productInfo 双路径，RJ01578853 实测 2026/04/01）；新增 release_date 列（schema 迁移+导出导入注册表）+ 排序维度 + release_year 筛选。commit c34dbd2 + 36c1615。
 - [P2✓] **FB5 同作品其他版本识别健壮性（A+B 已闭环）** — 已闭环（2026-12-04）：①两个 bug 修复（误聚类+单向聚类，改码集合交集对称判定，commit 5d0c8b2）；②A 标题归一化聚类 normalize_title_for_cluster（剥版本/日期/体积/语言tag，同作不同番号二次匹配，commit 48bbf71）；③B 详情页手动关联同作 linked_ids 双向绑定（schema迁移+导出导入注册表+api_link_sibling+前端关联/解除按钮，commit cca8746）。C(DLsite同シリーズ)不做（成本高）。
 - [P2✓-archived] **FB5 原始需求存档（A+B 均已落地，补标 ✓ 2026-12-05：A=48bbf71 标题归一化聚类 normalize_title_for_cluster，B=cca8746 手动关联双向绑定；加固 5d0c8b2/a2689d9/c1b003b/718dc3e/7298db5）** — 现状：按主番号(primary_code)匹配 dlsite 码，漏因：①同作不同版本番号不同(RJ305687≠RJ411830) ②裸数字兜底全归 steam 桶互不互通 ③只比 dlsite 一码 ④无标题相似度兜底。TCY 拍板 **A+B 先做**：A 标题归一化聚类（剥版本号/日期/体积/语言 tag 后核心标题二次匹配）+ B 详情页手动「关联同作」绑定（人工兜底）。改动较大，先闭环简单项再做。C(DLsite同シリーズ字段)不做——成本高：额外HTTP请求加剧风控、DOM易碎、图关系维护复杂、跨语言不链。来源：TCY 2026-12-03 拍板。状态：方向明确，冻结期后大项
   - **FB5-bug-a 误聚类（TCY 2026-12-04 实测）**：「迷宮堕落譚 303M」和「RIALIVE Beta 2.0(官中汉化)」是不同游戏却被识别为同作。待查根因：很可能是裸数字兜底把两目录的 6-8 位数字都归进 steam 桶、或 primary_code 相同（如都无 RJ 时 fallback 到同值）导致误匹配。修时需加「不同标题不得仅凭裸数字/空码聚类」的防护。
   - **FB5-bug-b 单向聚类（TCY 2026-12-04 实测）**：「脳筋巫女カンナ 忍の里の危機 2026-02-25」(A) 能链到同名「2024-04-26」(B)，但 B 没链到 A。待查根因：siblings 用「pc in xcodes OR xpc==pc」双向判定但依赖各自 primary_code——若 A 的 primary_code 与 B 的 codes 集不一致（A 多码/B 单码、或主码选取顺序不同），则 A→B 成立而 B→A 不成立，聚类非对称。修时应基于「码集合交集」而非「主码单值」判定，保证对称。
   - 这两个 bug 在做 FB5 A+B 时一并查证根因并修复（先记录，不单独动手）。
-- [P2] **FB4 平台标签筛选/排序（不拆板块，已拍板）** — TCY 认可单库+平台标签，不拆 Steam/FANZA 独立板块。落地：codes 层已有 dlsite/steam/pro 基础，加 `platform` 维度做筛选+排序；封面比例差异用 CSS object-fit 统一容器。与 FB1(FANZA)/FB3 联动。来源：TCY 2026-12-03 拍板。状态：方向明确，P2
+- [P2-部分完成] **FB4 平台标签筛选/排序（不拆板块，已拍板）** — 首页平台 chips 筛选、卡片角标、详情页主卡切换/比对已落地；平台排序维度仍待做。来源：TCY 2026-12-03 拍板；状态更新：2026-12-06
 - [P3] **FB9 多媒体娱乐库（游戏/视频/图片三库）** — 大架构升级，独立大版本(0.4.x/1.0)规划，不混入当前迭代。需求要点（TCY 明确要求不漏项）：主菜单分游戏库/视频库/图片库+区分库颜色；视频墙可多选文件夹、悬停同位置播放+拖进度、点击全屏播放(书签/上下个/暂停停止/快进后退/加减速/自定义标签/收藏)+快捷键；图片墙多选文件夹。来源：TCY 2026-12-03。状态：记录待立项，冻结期后单独讨论
 - [P3✓] **FB10 设备监控卡片** — 已闭环（2026-12-04）：设置页「运行状态」卡片，工具进程（版本/PID/CPU/内存+发光进度条）+扫描根磁盘（容量+占比发光进度条），psutil双平台，手动刷新不轮询。commit 44fdc5b。
 - [P3✓-archived] **FB10 原始需求存档（已落地：设置页设备卡片 PID/运行时长/CPU多核制/内存/版本/根盘容量，补标 ✓ 2026-12-05）** — TCY 补充：内存指**工具自身占用**占比，只做关乎工具的信息，不做整机监控。方案：设备页卡片=TGL进程内存(psutil `Process.memory_info`)/CPU%/运行时长/PID/版本；磁盘卡=**扫描根所在盘**容量；发光色条进度条 + SVG 手动刷新图标。来源：TCY 2026-12-03 拍板。状态：方案明确，冻结期后做
@@ -50,8 +50,8 @@
 - [P3✓] **详情页点击封面/目录图片放大浏览** — 已闭环（2026-12-04 项2）：全局 tglLightbox(src) 放 base.html 复用；遮罩层放大 max94vw/vh，点击空白/ESC 关闭，淡入缩放动画；封面 .cover-big 单击放大，九宫格 .pick 双击放大（单击仍选封面不冲突）。commit 702906f。
 - [P3/bug✓] **游玩状态筛选 chips 圆点颜色** — 已闭环（2026-12-03）：chips 加 `<i class="ps-dot ps-dot-{status}">` 四色圆点（与卡片角标 ps-badge 同色：玩绿#2e7d32/通关蓝#1565c0/弃坑灰#616161/搁置橙#ef6c00，带发光 box-shadow）。
 - [P2✓] **版本检查 + 手动一键更新提示** — 已闭环（2026-12-04）：多渠道兜底只读检查不自动覆盖，commit c402d79。
-- [P2] **VNDB 刮削源** — galgame 元数据覆盖广、公开 API 无需 key，可补 DLsite 缺收作品。来源：论坛反馈③。状态：评估
-- [P2] **Steam 刮削源** — Steam App ID 提取已有基础，商店公开 API 可拿名称/封面。来源：论坛反馈③ + Steam 询问。状态：评估
+- [P2✓] **VNDB 刮削源** — 公开 API 搜索、候选人工选择绑定、详情页元数据卡已落地；低置信度专门待确认队列仍未实现。状态更新：2026-12-06
+- [P2✓] **Steam 刮削源** — Storefront API 元数据/封面、国区→美区/日区回退、AppID 与 RJ 共存提取、详情页元数据卡已落地。状态更新：2026-12-06
 - [P3✓] **DLsite 版本更新日期** — 已闭环（2026-12-05）：dlsite.py 解析最終更新日（旧文本+新 SPA dt/dd 双路径）存 dlsite_meta.update_date；>入库日期即「官方有新版」——首页卡片角标 + 详情页更新行（含去下载新版链接）+排序维度 update_date；批量刷新复用现有限速批量抓取通道。测试 test_parse_update_date/test_update_date_norm。来源：论坛反馈④ + TCY 2026-12-05 拍板。
 - [P3-不做] **自由输入任意路径手动框** — YAGNI（TCY 2026-12-05 拍板不加）：目录改名→自动找回覆盖，嵌套多版本→root_override 下拉覆盖；「换盘换根保数据链」属推演边缘场景非真实痛点，先不加。
 

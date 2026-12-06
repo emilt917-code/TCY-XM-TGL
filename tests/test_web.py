@@ -138,6 +138,45 @@ def test_steam_fetch_consistency_and_failure_guard(tmp_path, monkeypatch):
     assert (after["codes"], after["platform"], after["steam_meta"]) == before_failure
 
 
+def test_platform_cards_switch_compare_and_other_fetchers_preserve_choice(tmp_path):
+    """主卡接口持久化；FANZA/VNDB 后续保存不覆盖手动 Steam；可恢复自动。"""
+    import json
+    from tgl.core.scanner import scan
+    games_dir = _mk_game_dir(tmp_path)
+    app, db, st = _app(tmp_path)
+    gid = db.upsert_from_scan(scan(games_dir)[0])
+    db._set(gid, platform="dlsite", platform_manual=0,
+            codes=json.dumps({"dlsite": ["RJ299002"], "steam": ["3782910"], "pro": []}),
+            dlsite_meta=json.dumps({"title": "DL 标题", "circle": "DL 社团", "dl_rating": 4.5}),
+            steam_meta=json.dumps({"title": "Goblin Nest", "appid": "3782910",
+                                   "developers": ["Steam Dev"], "type": "game"}))
+    c = app.test_client()
+    html = c.get(f"/game/{gid}").get_data(as_text=True)
+    assert 'data-platform-card="dlsite"' in html
+    assert 'data-platform-card="steam"' in html
+    assert 'id="platform-compare-toggle"' in html
+    assert "本地记录与手动编辑" in html and 'id="btn-set-circle"' in html
+
+    r = c.post(f"/api/platform_display/{gid}", json={"platform": "steam"})
+    assert r.status_code == 200 and r.get_json()["manual"] is True
+    assert db.get_game(gid)["platform"] == "steam"
+    assert db.get_game(gid)["platform_manual"] == 1
+    db._migrate_platform()  # 模拟重启迁移：手动选择不能被默认优先级覆盖
+    assert db.get_game(gid)["platform"] == "steam"
+    assert c.post(f"/api/platform_display/{gid}", json={"platform": "unknown"}).status_code == 400
+
+    assert c.post(f"/api/fanza_manual/{gid}", json={"title": "FANZA 标题"}).get_json()["ok"]
+    assert c.post(f"/api/vndb_bind/{gid}", json={"meta": {"title": "VNDB 标题"}}).get_json()["ok"]
+    assert db.get_game(gid)["platform"] == "steam"
+    assert db.get_game(gid)["platform_manual"] == 1
+
+    r = c.post(f"/api/platform_display/{gid}", json={"platform": "auto"})
+    assert r.get_json()["platform"] == "dlsite"
+    assert db.get_game(gid)["platform_manual"] == 0
+    db._migrate_platform()
+    assert db.get_game(gid)["platform"] == "dlsite"
+
+
 def test_image_path_traversal_blocked(tmp_path):
     games_dir = _mk_game_dir(tmp_path)
     app, db, st = _app(tmp_path)

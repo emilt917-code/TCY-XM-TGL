@@ -5,8 +5,8 @@
   --platform-dlsite-bg: #e3f2fd;
   --platform-fanza-color: #c2185b;
   --platform-fanza-bg: #fce4ec;
-  --platform-steam-color: #1565c0;
-  --platform-steam-bg: #e3f2fd;
+  --platform-steam-color: #0d47a1;
+  --platform-steam-bg: #e8eef8;
   --platform-vndb-color: #7b1fa2;
   --platform-vndb-bg: #f3e5f5;
   --platform-none-color: #616161;
@@ -37,6 +37,30 @@
 .platform-chip:not(.sel):hover span {
   background: var(--platform-dlsite-bg); color: var(--platform-dlsite-color);
 }
+
+[hidden] { display: none !important; }
+
+/* 主显示平台卡片：单卡切换 / 并排比对 */
+.platform-displaybar { display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px; }
+.platform-displaybar .platform-current { min-width:170px;text-align:center;font-weight:600; }
+.platform-display-hint { margin:0 0 10px; }
+.platform-display-msg { min-height:20px; }
+.platform-data-card { border:1px solid var(--border);border-left:4px solid var(--platform-none-color);border-radius:8px;padding:12px 14px;background:var(--card-bg2); }
+.platform-card-dlsite { border-left-color:var(--platform-dlsite-color); }
+.platform-card-steam { border-left-color:var(--platform-steam-color); }
+.platform-card-fanza { border-left-color:var(--platform-fanza-color); }
+.platform-card-vndb { border-left-color:var(--platform-vndb-color); }
+.platform-card-head { display:flex;align-items:center;justify-content:space-between;gap:10px; }
+.platform-card-label { font-weight:700;color:var(--text); }
+.platform-card-dlsite .platform-card-label { color:var(--platform-dlsite-color); }
+.platform-card-steam .platform-card-label { color:#6ea8fe; }
+.platform-card-fanza .platform-card-label { color:var(--platform-fanza-color); }
+.platform-card-vndb .platform-card-label { color:var(--platform-vndb-color); }
+.platform-card-title { margin:8px 0;font-size:16px;line-height:1.4; }
+.platform-card-table th { width:90px; }
+.platform-compare-grid { display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:10px;align-items:start; }
+.platform-local-details { margin-top:12px; }
+.platform-local-details > summary { cursor:pointer;color:var(--muted); }
 
 /* 平台 tab 样式（详情页） */
 .platform-tabs {

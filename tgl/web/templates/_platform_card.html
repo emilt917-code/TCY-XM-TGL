@@ -1,0 +1,19 @@
+{% macro render(card) %}
+<article class="platform-data-card platform-card-{{ card.key }}">
+  <div class="platform-card-head">
+    <span class="platform-card-label">{{ card.label }}</span>
+    {% if card.url %}<a class="jump-link" href="{{ card.url }}" target="_blank" rel="noopener" title="在 {{ card.label }} 打开作品页"><span class="ic" data-icon="ph:arrow-square-out"></span> 作品页</a>{% endif %}
+  </div>
+  <h4 class="platform-card-title">{{ card.title }}</h4>
+  {% if not card.has_meta %}<p class="hint">目前仅识别到平台来源，尚未抓取元数据；可到下方「平台数据」对应页签操作。</p>{% endif %}
+  <table class="info platform-card-table"><tbody>
+    <tr><th>{{ '社团/品牌' if card.key in ('dlsite', 'fanza') else '开发商' }}</th><td>{{ card.circle or '—' }}</td></tr>
+    <tr><th>{{ 'AppID' if card.key == 'steam' else '番号/ID' }}</th><td class="mono">{{ card.code or '—' }}</td></tr>
+    <tr><th>发布日期</th><td>{{ card.release_date or '—' }}</td></tr>
+    <tr><th>评分</th><td>{% if card.rating is not none %}{% if card.key == 'dlsite' %}★{% endif %}{{ card.rating }}{% if card.key == 'vndb' %} / 100{% endif %}{% if card.rating_count %} <span class="src-badge">{{ card.rating_count }} 人评价</span>{% endif %}{% else %}—{% endif %}</td></tr>
+    {% if card.region %}<tr><th>商店区域</th><td>{{ card.region | upper }}</td></tr>{% endif %}
+    {% if card.length %}<tr><th>游戏长度</th><td>{{ card.length }}</td></tr>{% endif %}
+    <tr><th>标签</th><td>{% if card.tags %}{% for tag in card.tags %}<span class="tag">{{ tag }}</span>{% endfor %}{% else %}—{% endif %}</td></tr>
+  </tbody></table>
+</article>
+{% endmacro %}

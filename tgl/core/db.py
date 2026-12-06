@@ -7,6 +7,8 @@ import sqlite3
 import threading
 import time
 
+from .platforms import preferred_platform
+
 DEFAULT_DB = "tgl.db"
 
 SCHEMA = """
@@ -107,35 +109,36 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN excluded_ids TEXT DEFAULT '[]'")  # 人工排除同作名单（解除关联连自动聚类也屏蔽，TCY 2026-12-05）
         # 多平台刮削集成（FB1/FB4/VNDB/Steam，TCY 2026-12-05 方案书）
         if "platform" not in cols:
-            self.conn.execute("ALTER TABLE games ADD COLUMN platform TEXT DEFAULT ''")  # 主平台：dlsite/fanza/steam/vndb/空
+            self.conn.execute("ALTER TABLE games ADD COLUMN platform TEXT DEFAULT ''")  # 主显示平台：dlsite/steam/fanza/vndb/空
+        if "platform_manual" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN platform_manual INTEGER DEFAULT 0")  # 0=自动默认 1=用户手动主显示平台
         if "fanza_meta" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN fanza_meta TEXT DEFAULT ''")  # FANZA 手动输入元数据 JSON
         if "steam_meta" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN steam_meta TEXT DEFAULT ''")  # Steam API 元数据 JSON
         if "vndb_meta" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN vndb_meta TEXT DEFAULT ''")  # VNDB API 元数据 JSON
-        # 旧数据 platform 迁移：按 codes 自动判定主平台（TCY 2026-12-05 实机反馈卡片色点缺失）
+        # 自动主显示平台随可用数据校正；手动选择永不覆盖。旧版没有手动切换，
+        # 因此历史 platform 默认 platform_manual=0，可修复曾被后抓平台覆盖的错误值。
         self._migrate_platform()
 
     def _migrate_platform(self):
-        """旧记录 platform 为空时按 codes 自动判定：dlsite>steam>pro>vndb。"""
+        """自动记录按 dlsite>steam>fanza>vndb 校正；platform_manual=1 跳过。"""
         rows = self.conn.execute(
-            "SELECT id, codes, platform FROM games WHERE platform='' OR platform IS NULL").fetchall()
+            "SELECT * FROM games WHERE COALESCE(platform_manual, 0)=0").fetchall()
+        changed = False
         for r in rows:
+            game = dict(r)
             try:
-                codes = json.loads(r["codes"] or "{}")
-            except Exception:
-                codes = {}
-            platform = ""
-            if codes.get("dlsite"):
-                platform = "dlsite"
-            elif codes.get("steam"):
-                platform = "steam"
-            elif codes.get("pro"):
-                platform = "fanza"
-            if platform:
-                self.conn.execute("UPDATE games SET platform=? WHERE id=?", (platform, r["id"]))
-        if rows:
+                game["codes"] = json.loads(game.get("codes") or "{}")
+            except (TypeError, ValueError):
+                game["codes"] = {}
+            platform = preferred_platform(game)
+            if (game.get("platform") or "") != platform:
+                self.conn.execute("UPDATE games SET platform=? WHERE id=?",
+                                  (platform, game["id"]))
+                changed = True
+        if changed:
             self.conn.commit()
 
     def close(self):
@@ -166,7 +169,7 @@ class GameDB:
         now = time.time()
         existing = self.conn.execute(
             "SELECT id, rating, notes, cover_path, title_manual, codes, tags, "
-            "primary_code FROM games WHERE path=?",
+            "primary_code, platform, platform_manual FROM games WHERE path=?",
             (entry.path,)).fetchone()
         if existing:
             try:
@@ -181,6 +184,8 @@ class GameDB:
                         merged.append(v)
                 merged_codes[k] = merged
             primary = entry.primary_code or existing["primary_code"]
+            platform = existing["platform"] if existing["platform_manual"] else preferred_platform({
+                "codes": merged_codes, "platform": existing["platform"]})
             try:
                 old_tags = json.loads(existing["tags"] or "[]")
             except ValueError:
@@ -188,11 +193,11 @@ class GameDB:
             new_tags = (json.dumps(entry.genre_tags, ensure_ascii=False)
                         if not old_tags else existing["tags"])
             self.conn.execute(
-                "UPDATE games SET folder_name=?, codes=?, primary_code=?, title=?, "
+                "UPDATE games SET folder_name=?, codes=?, primary_code=?, platform=?, title=?, "
                 "date=?, size_bytes=?, size_mb=?, engine=?, tags=?, "
                 "exe_candidates=?, game_root=?, status='active', updated_at=?, "
                 "dir_mtime=?, version=? WHERE id=?",
-                (entry.folder_name, json.dumps(merged_codes), primary,
+                (entry.folder_name, json.dumps(merged_codes), primary, platform,
                  entry.title, entry.date, entry.size_bytes, entry.size_mb,
                  entry.engine, new_tags,
                  json.dumps(entry.exe_candidates), entry.game_root,
@@ -201,12 +206,13 @@ class GameDB:
             self.conn.commit()
             return existing["id"]
         cur = self.conn.execute(
-            "INSERT INTO games(path, folder_name, game_root, codes, primary_code, "
+            "INSERT INTO games(path, folder_name, game_root, codes, primary_code, platform, "
             "title, date, size_bytes, size_mb, engine, tags, exe_candidates, "
             "status, created_at, updated_at, dir_mtime, version) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (entry.path, entry.folder_name, entry.game_root,
-             json.dumps(entry.codes), entry.primary_code, entry.title,
+             json.dumps(entry.codes), entry.primary_code,
+             preferred_platform({"codes": entry.codes}), entry.title,
              entry.date, entry.size_bytes, entry.size_mb, entry.engine,
              json.dumps(entry.genre_tags), json.dumps(entry.exe_candidates),
              "active", now, now, getattr(entry, "dir_mtime", 0.0),

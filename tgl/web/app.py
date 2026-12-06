@@ -13,6 +13,8 @@ from tgl.core import covers
 from tgl.core.db import GameDB
 from tgl.core import dlsite as dlsite_mod
 from tgl.core.paths import data_file
+from tgl.core.platforms import (PLATFORM_LABELS, available_platforms, platform_meta,
+                                preferred_platform, selected_platform)
 from tgl.core import launcher as launcher_mod
 from tgl.core import pathguard
 from tgl.core import recovery as recovery_mod
@@ -187,7 +189,8 @@ _FULL_GAME_FIELDS = [
     ("fanza_meta", "fanza_meta", "fanza_meta"),  # TCY 2026-12-05 多平台集成 FANZA 手动输入
     ("steam_meta", "steam_meta", "steam_meta"),  # TCY 2026-12-05 多平台集成 Steam API
     ("vndb_meta", "vndb_meta", "vndb_meta"),    # TCY 2026-12-05 多平台集成 VNDB API
-    ("platform", "platform", None),              # TCY 2026-12-05 主平台标记
+    ("platform", "platform", None),              # 主显示平台
+    ("platform_manual", "platform_manual", None),  # 0=自动默认 1=用户手动选择（导出导入保留）
     ("version", "version_manual", None),
     ("date", "date_manual", None),
     ("engine", "engine_manual", None),
@@ -205,6 +208,39 @@ def _full_game_fields(db) -> list[tuple[str, str, str | None]]:
             if col not in registered:
                 fields.append((col, col, None))
     return fields
+
+
+def _platform_cards(g: dict, local_circle: str) -> list[dict]:
+    """统一平台卡片视图模型：缺失字段留空，不以一个平台覆盖另一个平台。"""
+    codes = g.get("codes") or {}
+    local_title = g.get("title_manual") or g.get("title") or g.get("folder_name") or "—"
+    cards = []
+    for key in available_platforms(g):
+        meta = platform_meta(g, key)
+        devs = meta.get("developers") or []
+        if isinstance(devs, str):
+            devs = [devs]
+        code_values = codes.get("pro" if key == "fanza" else key) or []
+        code = meta.get("appid") or ", ".join(code_values)
+        rating = meta.get("dl_rating") if key == "dlsite" else meta.get("rating")
+        card = {
+            "key": key, "label": PLATFORM_LABELS[key], "meta": meta,
+            "title": meta.get("title") or local_title,
+            "circle": (meta.get("circle") or local_circle) if key == "dlsite"
+                      else (meta.get("circle") or ", ".join(devs)),
+            "release_date": meta.get("release_date") or "",
+            "code": code, "rating": rating,
+            "rating_count": meta.get("dl_rating_count"),
+            "tags": meta.get("tags") or [], "has_meta": bool(meta),
+            "length": meta.get("length") or "", "region": meta.get("store_region") or "",
+            "url": meta.get("fanza_url") or meta.get("url") or "",
+        }
+        if key == "dlsite" and code_values:
+            card["url"] = f"https://www.dlsite.com/maniax/work/=/product_id/{code_values[0]}.html"
+        elif key == "steam" and code:
+            card["url"] = f"https://store.steampowered.com/app/{code}/"
+        cards.append(card)
+    return cards
 
 
 def create_app(db_path: str | None = None, settings_path: str | None = None) -> Flask:
@@ -679,7 +715,33 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                               cover_source=_cover_source(g),
                               release_date=_release_date_of(g),
                               entry_date=_date_of(g),
+                              platform_cards=_platform_cards(g, circle),
+                              display_platform=selected_platform(g),
+                              platform_labels=PLATFORM_LABELS,
                                version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/api/platform_display/<int:game_id>", methods=["POST"])
+    def api_platform_display(game_id: int):
+        """保存主显示平台；auto 恢复自动优先级，不影响任何平台元数据。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        data = request.get_json(silent=True) or request.form
+        target = (data.get("platform") or "").strip().lower()
+        if target == "auto":
+            target = preferred_platform(g)
+            db._set(game_id, platform=target, platform_manual=0)
+            mode = "自动默认"
+        else:
+            if target not in available_platforms(g):
+                return jsonify({"ok": False, "message": "该平台尚无可展示的番号或元数据"}), 400
+            db._set(game_id, platform=target, platform_manual=1)
+            mode = "手动选择"
+        label = PLATFORM_LABELS.get(target, "无平台")
+        oplog.log("PLATFORM-DISPLAY", f"#{game_id} 主显示平台={target or '无'}（{mode}）")
+        return jsonify({"ok": True, "platform": target, "label": label,
+                        "manual": target != "auto" and mode == "手动选择",
+                        "message": f"主显示平台：{label}（{mode}）"})
 
     @app.route("/settings", methods=["GET", "POST"])
     def settings_page():
@@ -1234,6 +1296,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
             db.set_tags(game_id, result["tags_new"])          # B5: 标签落库
         db.set_dlsite_meta(game_id, merged)
+        if not g.get("platform"):
+            db._set(game_id, platform="dlsite")
         # P1-标题（论坛反馈②）：DLsite 官方名回填 title 列（title_manual 手写优先展示，不受影响）
         if merged.get("title"):
             db._set(game_id, title=merged["title"])
@@ -1278,7 +1342,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not ok:
             return jsonify({"ok": False, "message": err}), 400
         meta = f.normalize_manual_input(data)
-        db._set(game_id, fanza_meta=json.dumps(meta, ensure_ascii=False), platform="fanza")
+        db._set(game_id, fanza_meta=json.dumps(meta, ensure_ascii=False))
+        if not g.get("platform"):
+            db._set(game_id, platform="fanza")
         oplog.log("FANZA-MANUAL", f"#{game_id} 手动输入 FANZA 信息：{meta.get('title', '')}")
         # 封面下载（如有 URL）
         cover_url = meta.get("cover_url")
@@ -1371,7 +1437,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         meta = data.get("meta")
         if not meta or not meta.get("title"):
             return jsonify({"ok": False, "message": "无效的 VNDB 数据"}), 400
-        db._set(game_id, vndb_meta=json.dumps(meta, ensure_ascii=False), platform="vndb")
+        db._set(game_id, vndb_meta=json.dumps(meta, ensure_ascii=False))
+        if not g.get("platform"):
+            db._set(game_id, platform="vndb")
         oplog.log("VNDB-BIND", f"#{game_id} 绑定 VNDB：{meta.get('title', '')}")
         # 封面下载
         cover_url = meta.get("cover_url")
