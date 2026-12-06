@@ -83,6 +83,7 @@ class ScanRunner:
             # 多根逐个扫描（TCY 2026-11-30：正版库等独立目录）；A1 逐根推广——
             # 某根不可读（盘没挂）只跳过该根并提示，不误伤其他根的游戏。
             nested_skip = [0]
+            steam_enriched = 0
             new_entries = []   # 本轮新建记录的目录（改名找回候选，TCY 2026-12-05）
             for root in roots:
                 try:
@@ -94,6 +95,10 @@ class ScanRunner:
                     _oplog("SCAN", f"⚠️ 跳过不可读根目录：{root}")
                     continue
                 scanned_roots.append(root)
+                from .steam_manifest import load_steam_manifest_map
+                steam_map = load_steam_manifest_map(root)
+                if steam_map:
+                    _oplog("STEAM-MANIFEST", f"{root}：官方清单唯一映射 {len(steam_map)} 个目录")
                 self.events.put({"type": "start", "root": root})
                 # 嵌套根防护：扫某根时，跳过与其他根重叠的一层子目录
                 # （yigou 场景：父根扫描自动让位给子根，不产生垃圾记录/重复体积）
@@ -102,9 +107,13 @@ class ScanRunner:
                 skip_under = [os.path.abspath(r) for r in roots if r != root]
                 for entry in iter_scan(root, extra, cancel_check, on_progress,
                                        unchanged_check, _on_system_skip,
-                                       skip_under, _on_nested_skip):
+                                       skip_under, _on_nested_skip,
+                                       manifest_map=steam_map):
                     seen.add(entry.path)
                     if entry.unchanged:
+                        if entry.codes.get("steam") and self.db.merge_steam_identity(
+                                entry.path, entry.codes, entry.title):
+                            steam_enriched += 1
                         skipped += 1
                     else:
                         is_new = self.db.get_game_by_path(entry.path) is None
@@ -153,11 +162,13 @@ class ScanRunner:
                             queued += 1
                             _oplog("RECOVER", f"待确认找回（{len(payload)} 候选）：{entry['folder_name']}")
             self.events.put({"type": "done", "done": done, "skipped": skipped,
-                             "recovered": recovered, "queued": queued})
+                             "recovered": recovered, "queued": queued,
+                             "steam_enriched": steam_enriched})
             _oplog("SCAN", f"✅ 扫描完成（{len(scanned_roots)}/{len(roots)} 根）：深度处理 {done}，"
                    f"跳过未变化 {skipped}，标缺失 {missing}"
                    + (f"，自动找回 {recovered}，待确认 {queued}" if (recovered or queued) else "")
                    + (f"，系统目录拦截 {skipped_system[0]}" if skipped_system[0] else "")
+                   + (f"，Steam 清单补录 {steam_enriched}" if steam_enriched else "")
                    + (f"，嵌套根跳过 {nested_skip[0]}" if nested_skip[0] else "")
                    + (f"；不可读跳过 {len(roots) - len(scanned_roots)} 根" if len(scanned_roots) < len(roots) else "")
                    + ("（全量模式）" if getattr(self, "force", False) else "（增量）"))

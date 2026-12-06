@@ -9,6 +9,7 @@ from dataclasses import dataclass, field
 from .codes import extract_codes, primary_code
 from .engine_detect import detect_engine
 from .parser import parse_name
+from .steam_manifest import apply_steam_manifest, load_steam_manifest_map
 
 # 默认工具白名单（实测发现，可被设置覆盖）
 DEFAULT_WHITELIST = [
@@ -140,6 +141,7 @@ def find_game_root(top: str, codes: dict) -> str:
 def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
     wl = set(DEFAULT_WHITELIST) | set(whitelist or [])
     wl_lower = {w.lower() for w in wl}
+    manifest_map = load_steam_manifest_map(root)
     entries: list[ScanEntry] = []
     for name in sorted(os.listdir(root)):
         full = os.path.join(root, name)
@@ -149,6 +151,7 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
             continue
         parsed = parse_name(name)
         codes = extract_codes(name)
+        codes, manifest_title, _ = apply_steam_manifest(name, codes, manifest_map)
         game_root = find_game_root(full, codes)
         try:
             dir_mtime = os.path.getmtime(full)
@@ -166,7 +169,7 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
             size_mb=parsed.size_mb,
             size_bytes=dir_size_bytes(full),
             circle=parsed.circle,
-            title=parsed.title,
+            title=manifest_title or parsed.title,
             version=parsed.version,
             engine=detect_engine(game_root),
             exe_candidates=_exe_candidates(game_root),
@@ -178,7 +181,7 @@ def scan(root: str, whitelist: list[str] | None = None) -> list[ScanEntry]:
 def iter_scan(root: str, whitelist: list[str] | None = None,
               cancel_check=None, on_progress=None, unchanged_check=None,
               on_system_skip=None, skip_under: list[str] | None = None,
-              on_nested_skip=None):
+              on_nested_skip=None, manifest_map=None):
     """统一扫描生成器（供 Web 后台线程使用）：支持取消/进度/增量跳过/系统目录防护。
 
     unchanged_check(path, mtime) 返回 True 时跳过深度统计，仅产出
@@ -195,6 +198,8 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
         names = sorted(os.listdir(root))
     except OSError:
         return
+    if manifest_map is None:
+        manifest_map = load_steam_manifest_map(root)
     dirs = [n for n in names if os.path.isdir(os.path.join(root, n))]
     if on_progress:
         on_progress(0, len(dirs), "")
@@ -240,11 +245,14 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
             done += 1
             if on_progress:
                 on_progress(done, len(dirs), name)
+            codes, manifest_title, _ = apply_steam_manifest(name, {}, manifest_map)
             yield ScanEntry(path=full, folder_name=name,
-                            dir_mtime=dir_mtime, unchanged=True)
+                            codes=codes, primary_code=primary_code(codes) if codes else None,
+                            title=manifest_title, dir_mtime=dir_mtime, unchanged=True)
             continue
         parsed = parse_name(name)
         codes = extract_codes(name)
+        codes, manifest_title, _ = apply_steam_manifest(name, codes, manifest_map)
         game_root = find_game_root(full, codes)
         entry = ScanEntry(
             path=full,
@@ -257,7 +265,7 @@ def iter_scan(root: str, whitelist: list[str] | None = None,
             size_mb=parsed.size_mb,
             size_bytes=dir_size_bytes(full),
             circle=parsed.circle,
-            title=parsed.title,
+            title=manifest_title or parsed.title,
             version=parsed.version,
             engine=detect_engine(game_root),
             exe_candidates=_exe_candidates(game_root),

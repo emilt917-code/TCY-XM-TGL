@@ -13,11 +13,26 @@
   </div>
   {% endif %}
 {% endmacro %}
+<div class="glass library-scope" id="library-scope">
+  <div class="scope-row">
+    <span class="scope-title"><span class="ic" data-icon="ph:books"></span> 平台库</span>
+    <div class="scope-options">
+      <button type="button" class="library-scope-option scope-total {% if not library_platforms %}sel{% endif %}" id="library-total" title="查看全部平台与未识别游戏"><span>总库</span></button>
+      {% for key in ('dlsite', 'steam', 'fanza', 'vndb') %}
+      <button type="button" class="library-scope-option platform-chip platform-chip-{{ key }} {% if key in library_platforms %}sel{% endif %}" data-scope="{{ key }}" title="在平台库范围中切换 {{ platform_labels[key] }}；可多选，点应用范围生效"><span>{{ platform_labels[key] }}</span></button>
+      {% endfor %}
+      <button type="button" class="library-scope-option platform-chip platform-chip-none {% if 'none' in library_platforms %}sel{% endif %}" data-scope="none" title="没有任何平台码或元数据的游戏；不能与其他平台同时选择"><span>未识别</span></button>
+    </div>
+    <button type="button" class="mini" id="library-scope-apply" title="应用当前平台范围；普通搜索和筛选保持，页码回到第一页">应用范围</button>
+  </div>
+  <div class="scope-summary"><strong>{{ scope_label }}</strong><span>当前范围：{{ scope_stats.total }} 款 · {{ scope_stats.total_bytes | sizefmt }} · 已评分 {{ scope_stats.rated }}</span></div>
+  <p class="hint">平台库是搜索/筛选的上层范围，多选为并集；一款多平台游戏可归属多个库。切换范围保留普通筛选，「清除筛选」不会清除这里的选择。</p>
+</div>
 <div class="statsbar">
-  <span>共 {{ stats.total }} 款</span>
+  <span title="全部记录，不受顶部平台范围影响">总库存 {{ stats.total }} 款</span>
   <span>{{ stats.total_bytes | sizefmt }}</span>
   <span>已评分 {{ stats.rated }}</span>
-  {% if active_count %}<span class="tag warn"><span class="ic" data-icon="ph:faders"></span> 筛选生效中 ×{{ active_count }}（{{ games | length }} 结果）</span>{% endif %}
+  {% if active_count %}<span class="tag warn"><span class="ic" data-icon="ph:faders"></span> 筛选生效中 ×{{ active_count}}（结果 {{ page_info.total }} / 当前范围 {{ scope_stats.total }}）</span>{% endif %}
 </div>
 
 <form class="toolbar" method="get" id="filterForm" autocomplete="off">
@@ -56,7 +71,7 @@
 </div>
 
 <details class="glass page-card" id="filterpanel">
-  <summary><span class="ic" data-icon="ph:faders"></span> 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ games | length }}/{{ stats.total }}{% else %}未启用 · 全部 {{ stats.total }} 款{% endif %}</span></summary>
+  <summary><span class="ic" data-icon="ph:faders"></span> 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ page_info.total }}/{{ scope_stats.total }}{% else %}未启用 · 当前范围 {{ scope_stats.total }} 款{% endif %}</span></summary>
   <form method="get" id="chipsForm" autocomplete="off">
     <input type="hidden" name="q" value="{{ q }}">
     <input type="hidden" name="sort" value="{{ sort_field }}:{{ sort_dir }}">
@@ -72,16 +87,6 @@
     </div>
     {% endif %}
 
-    <div class="fgroup"><div class="flabel"><span class="ic" data-icon="ph:globe"></span> 平台 <span class="flabel-note">按主平台筛选；无平台=无任何平台码/数据的游戏</span></div>
-      <div class="chips">
-        <label class="chip platform-chip {% if not platform_sel %}sel{% endif %}"><input type="radio" name="platform" value="" {% if not platform_sel %}checked{% endif %}><span>全部</span></label>
-        <label class="chip platform-chip platform-chip-dlsite {% if platform_sel == 'dlsite' %}sel{% endif %}"><input type="radio" name="platform" value="dlsite" {% if platform_sel == 'dlsite' %}checked{% endif %}><span>DLsite</span></label>
-        <label class="chip platform-chip platform-chip-fanza {% if platform_sel == 'fanza' %}sel{% endif %}"><input type="radio" name="platform" value="fanza" {% if platform_sel == 'fanza' %}checked{% endif %}><span>FANZA</span></label>
-        <label class="chip platform-chip platform-chip-steam {% if platform_sel == 'steam' %}sel{% endif %}"><input type="radio" name="platform" value="steam" {% if platform_sel == 'steam' %}checked{% endif %}><span>Steam</span></label>
-        <label class="chip platform-chip platform-chip-vndb {% if platform_sel == 'vndb' %}sel{% endif %}"><input type="radio" name="platform" value="vndb" {% if platform_sel == 'vndb' %}checked{% endif %}><span>VNDB</span></label>
-        <label class="chip platform-chip platform-chip-none {% if platform_sel == 'none' %}sel{% endif %}"><input type="radio" name="platform" value="none" {% if platform_sel == 'none' %}checked{% endif %}><span>无平台</span></label>
-      </div>
-    </div>
     <div class="fgroup"><div class="flabel"><span class="ic" data-icon="ph:puzzle-piece"></span> 引擎</div>
       <div class="chips scrollarea">
         {% for eng, n in engines_all %}
@@ -411,7 +416,41 @@ document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').
 document.querySelectorAll('#chipsForm input[type=number]').forEach(el => {
   el.addEventListener('change', () => _fpMarkDirty());
 });
-// 清除全部筛选（保留搜索词与排序）
+// 顶部平台库：独立于普通筛选的服务端范围记忆；应用后保留当前搜索/筛选，页码归一
+(() => {
+  const root = document.getElementById('library-scope');
+  if (!root) return;
+  const options = Array.from(root.querySelectorAll('[data-scope]'));
+  options.forEach(btn => btn.addEventListener('click', () => {
+    if (btn.dataset.scope === 'none' && !btn.classList.contains('sel')) {
+      options.forEach(x => { if (x !== btn) x.classList.remove('sel'); });
+    } else if (btn.dataset.scope !== 'none' && !btn.classList.contains('sel')) {
+      root.querySelector('[data-scope="none"]')?.classList.remove('sel');
+    }
+    btn.classList.toggle('sel');
+  }));
+  async function saveScope(platforms) {
+    const apply = document.getElementById('library-scope-apply');
+    apply.disabled = true;
+    try {
+      const r = await fetch('/api/library_platforms', {method:'POST',
+        headers:{'Content-Type':'application/json'}, body:JSON.stringify({platforms})});
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.message || '保存平台范围失败');
+      const params = new URLSearchParams(location.search);
+      params.delete('page'); params.delete('platform');
+      location.href = location.pathname + (params.toString() ? '?' + params.toString() : '');
+    } catch (e) {
+      tglToast('✗ ' + e.message, false);
+      apply.disabled = false;
+    }
+  }
+  document.getElementById('library-scope-apply').addEventListener('click', () => {
+    saveScope(options.filter(x => x.classList.contains('sel')).map(x => x.dataset.scope));
+  });
+  document.getElementById('library-total').addEventListener('click', () => saveScope([]));
+})();
+// 清除全部筛选（保留搜索词、排序与顶部平台库范围）
 document.getElementById('clearAll')?.addEventListener('click', () => {
   location.href = location.pathname + '?q=' + encodeURIComponent('{{ q }}') + '&sort=' + encodeURIComponent('{{ sort }}');
 });

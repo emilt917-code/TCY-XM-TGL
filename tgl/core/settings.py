@@ -14,6 +14,7 @@ DEFAULTS = {
     "port": 8081,
     "dlsite_cookie": "",
     "batch_platforms": ["dlsite"],  # 批量抓取平台（启动时记住上次勾选；FANZA 仅手动）
+    "library_platforms": [],        # 顶部平台库范围：[]=总库；多选并集；none=未识别（独立普通筛选）
     "cover_exts": [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"],
 }
 

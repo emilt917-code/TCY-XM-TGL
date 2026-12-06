@@ -450,7 +450,18 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         tags_sel = [t for t in request.args.getlist("tag") if t]
         versions_sel = [v for v in request.args.getlist("version") if v]
         play_status_sel = [p for p in request.args.getlist("play_status") if p]
-        platform_sel = request.args.get("platform", "").strip()  # TCY 2026-12-05 多平台筛选（单选）
+        # 顶部平台库是独立范围，不属于普通筛选；旧 ?platform= 链接兼容映射一次。
+        scope_allowed = {"dlsite", "steam", "fanza", "vndb", "none"}
+        if "platform" in request.args:
+            legacy = request.args.get("platform", "").strip()
+            if not legacy:
+                settings.update(library_platforms=[])
+            elif legacy in scope_allowed:
+                settings.update(library_platforms=[legacy])
+        library_platforms = [p for p in (settings.get("library_platforms") or [])
+                             if p in scope_allowed]
+        if "none" in library_platforms and len(library_platforms) > 1:
+            library_platforms = ["none"]
         rating_min = request.args.get("rating", "", type=str).strip()
         dl_rating_min = request.args.get("dl_rating", "", type=str).strip()
         size_min = request.args.get("size_min", "", type=str).strip()
@@ -460,7 +471,22 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         date_exact = request.args.get("date_exact", "", type=str).strip()  # TCY 2026-12-04：详情页点日期→同一天精确筛选
         release_year = request.args.get("release_year", "", type=str).strip()  # TCY 2026-12-04 项4：发布日期年份筛选
 
-        all_games = db.list_games(order="id")
+        library_games = db.list_games(order="id")
+        if library_platforms:
+            scope_set = set(library_platforms)
+            if scope_set == {"none"}:
+                all_games = [g for g in library_games if not available_platforms(g)]
+            else:
+                all_games = [g for g in library_games
+                             if scope_set & set(available_platforms(g))]
+        else:
+            all_games = library_games
+        scope_stats = {"total": len(all_games),
+                       "total_bytes": sum(g.get("size_bytes") or 0 for g in all_games),
+                       "rated": sum(bool(g.get("rating")) for g in all_games)}
+        scope_label = ("总库" if not library_platforms else
+                       " + ".join("未识别" if p == "none" else PLATFORM_LABELS[p]
+                                   for p in library_platforms))
         release_years_all = sorted({_release_date_of(g)[:4] for g in all_games if _release_date_of(g)}, reverse=True)
 
         # ── 筛选器候选项（基于全量库）──
@@ -503,12 +529,6 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             games = [g for g in games if g.get("version") in versions_sel]
         if play_status_sel:
             games = [g for g in games if g.get("play_status") in play_status_sel]
-        # 平台筛选（TCY 2026-12-05 多平台集成）：单选，none=无平台
-        if platform_sel:
-            if platform_sel == "none":
-                games = [g for g in games if not g.get("platform")]
-            else:
-                games = [g for g in games if g.get("platform") == platform_sel]
         if rating_min:
             try:
                 games = [g for g in games if g["rating"] >= int(rating_min)]
@@ -553,7 +573,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             or bool(year_to and years_all and year_to < years_all[-1])
         size_used = bool(size_min or size_max)
         active_count = sum(bool(x) for x in (engines_sel, circles_sel, tags_sel,
-                                             versions_sel, play_status_sel, platform_sel,
+                                             versions_sel, play_status_sel,
                                              rating_min, year_used, size_used, date_exact, release_year))
 
         # ── 排序（#2：字段字典 + 点击切向）──
@@ -608,7 +628,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                play_status_all=play_status_all.most_common(),
                                play_status_sel=play_status_sel,
                                play_status_meta=_PLAY_STATUS_META,
-                               platform_sel=platform_sel,  # TCY 2026-12-05 多平台筛选
+                               library_platforms=library_platforms,
+                               scope_stats=scope_stats, scope_label=scope_label,
+                               platform_labels=PLATFORM_LABELS,
                                engines_all=engines_all, circles_all=circles_all.most_common(),
                                tags_all=tags_all.most_common(), years_all=years_all,
                                size_max_gb=size_max_gb, q=q,
@@ -622,6 +644,24 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                active_count=active_count,
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running)
+
+    @app.route("/api/library_platforms", methods=["POST"])
+    def api_library_platforms():
+        """保存顶部平台库范围；普通筛选/清除筛选不修改此设置。"""
+        data = request.get_json(silent=True) or {}
+        selected = data.get("platforms") or []
+        if not isinstance(selected, list):
+            return jsonify({"ok": False, "message": "平台范围格式无效"}), 400
+        selected = list(dict.fromkeys(str(p) for p in selected))
+        allowed = {"dlsite", "steam", "fanza", "vndb", "none"}
+        if any(p not in allowed for p in selected):
+            return jsonify({"ok": False, "message": "平台范围无效"}), 400
+        if "none" in selected and len(selected) > 1:
+            return jsonify({"ok": False, "message": "未识别不能与其他平台同时选择"}), 400
+        settings.update(library_platforms=selected)
+        oplog.log("LIBRARY-SCOPE", f"顶部平台库范围：{'/'.join(selected) if selected else '总库'}")
+        return jsonify({"ok": True, "platforms": selected,
+                        "message": "已切换平台库范围（普通筛选保持不变）"})
 
     @app.route("/game/<int:game_id>")
     def game_page(game_id: int):

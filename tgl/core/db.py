@@ -8,6 +8,7 @@ import threading
 import time
 
 from .platforms import preferred_platform
+from .codes import primary_code as prioritized_code
 
 DEFAULT_DB = "tgl.db"
 
@@ -299,6 +300,35 @@ class GameDB:
     def get_game_by_path(self, path: str):
         row = self.conn.execute("SELECT * FROM games WHERE path=?", (path,)).fetchone()
         return self._rows_to_dicts([row])[0] if row else None
+
+    def merge_steam_identity(self, path: str, scanned_codes: dict, official_title: str = "") -> bool:
+        """增量跳过的老记录也可被官方清单补 AppID；只改身份，不碰扫描/人工字段。"""
+        incoming = (scanned_codes or {}).get("steam") or []
+        if len(incoming) != 1:
+            return False
+        appid = incoming[0]
+        game = self.get_game_by_path(path)
+        if not game:
+            return False
+        codes = dict(game.get("codes") or {})
+        steam = list(codes.get("steam") or [])
+        fields = {}
+        if appid not in steam:
+            steam.append(appid)
+            codes["steam"] = steam
+            fields["codes"] = json.dumps(codes, ensure_ascii=False)
+        if not game.get("primary_code"):
+            fields["primary_code"] = prioritized_code(codes)
+        if not game.get("platform_manual"):
+            auto = preferred_platform({"codes": codes, "platform": game.get("platform")})
+            if auto != (game.get("platform") or ""):
+                fields["platform"] = auto
+        if official_title and not game.get("title") and not game.get("title_manual"):
+            fields["title"] = official_title
+        if not fields:
+            return False
+        self._set(game["id"], **fields)
+        return True
 
     def bind_local(self, game_id: int, path: str):
         """虚拟记录绑定本地目录：path 实体化，状态恢复 active。"""
