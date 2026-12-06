@@ -7,16 +7,28 @@ PLATFORM_ORDER = ("dlsite", "steam", "fanza", "vndb")
 PLATFORM_LABELS = {"dlsite": "DLsite", "steam": "Steam", "fanza": "FANZA", "vndb": "VNDB"}
 
 
-def platform_meta(game: dict, platform: str) -> dict:
-    """数据库原始 JSON 与已解析字典都接受；坏数据按空元数据处理。"""
-    raw = game.get(f"{platform}_meta") or {}
+def _dict_value(raw) -> dict:
     if isinstance(raw, dict):
-        return raw
+        return dict(raw)
     try:
-        value = json.loads(raw)
+        value = json.loads(raw or "{}")
         return value if isinstance(value, dict) else {}
     except (TypeError, ValueError):
         return {}
+
+
+def platform_manual_overrides(game: dict, platform: str) -> dict:
+    """统一平台手写覆盖层：{platform: {field: value}}，坏数据按空处理。"""
+    all_manual = _dict_value(game.get("platform_meta_manual") or {})
+    values = all_manual.get(platform) or {}
+    return dict(values) if isinstance(values, dict) else {}
+
+
+def platform_meta(game: dict, platform: str) -> dict:
+    """有效平台元数据 = 原始抓取/手动表单 + 统一手写覆盖层（手写优先）。"""
+    raw = _dict_value(game.get(f"{platform}_meta") or {})
+    raw.update(platform_manual_overrides(game, platform))
+    return raw
 
 
 def available_platforms(game: dict) -> list[str]:

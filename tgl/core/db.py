@@ -113,6 +113,8 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN platform TEXT DEFAULT ''")  # 主显示平台：dlsite/steam/fanza/vndb/空
         if "platform_manual" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN platform_manual INTEGER DEFAULT 0")  # 0=自动默认 1=用户手动主显示平台
+        if "platform_meta_manual" not in cols:
+            self.conn.execute("ALTER TABLE games ADD COLUMN platform_meta_manual TEXT DEFAULT '{}'")  # 平台字段手写覆盖层
         if "fanza_meta" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN fanza_meta TEXT DEFAULT ''")  # FANZA 手动输入元数据 JSON
         if "steam_meta" not in cols:

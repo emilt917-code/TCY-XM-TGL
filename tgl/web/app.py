@@ -14,7 +14,7 @@ from tgl.core.db import GameDB
 from tgl.core import dlsite as dlsite_mod
 from tgl.core.paths import data_file
 from tgl.core.platforms import (PLATFORM_LABELS, available_platforms, platform_meta,
-                                preferred_platform, selected_platform)
+                                platform_manual_overrides, preferred_platform, selected_platform)
 from tgl.core import launcher as launcher_mod
 from tgl.core import pathguard
 from tgl.core import recovery as recovery_mod
@@ -191,6 +191,7 @@ _FULL_GAME_FIELDS = [
     ("vndb_meta", "vndb_meta", "vndb_meta"),    # TCY 2026-12-05 多平台集成 VNDB API
     ("platform", "platform", None),              # 主显示平台
     ("platform_manual", "platform_manual", None),  # 0=自动默认 1=用户手动选择（导出导入保留）
+    ("platform_meta_manual", "platform_meta_manual", "platform_meta_manual"),  # 平台字段手写覆盖层
     ("version", "version_manual", None),
     ("date", "date_manual", None),
     ("engine", "engine_manual", None),
@@ -225,6 +226,7 @@ def _platform_cards(g: dict, local_circle: str) -> list[dict]:
         rating = meta.get("dl_rating") if key == "dlsite" else meta.get("rating")
         card = {
             "key": key, "label": PLATFORM_LABELS[key], "meta": meta,
+            "manual_fields": sorted(platform_manual_overrides(g, key)),
             "title": meta.get("title") or local_title,
             "circle": (meta.get("circle") or local_circle) if key == "dlsite"
                       else (meta.get("circle") or ", ".join(devs)),
@@ -782,6 +784,63 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return jsonify({"ok": True, "platform": target, "label": label,
                         "manual": target != "auto" and mode == "手动选择",
                         "message": f"主显示平台：{label}（{mode}）"})
+
+    @app.route("/api/platform_meta/<int:game_id>/<platform>", methods=["POST"])
+    def api_platform_meta_edit(game_id: int, platform: str):
+        """平台字段手写覆盖：只写覆盖层，重抓原始元数据不会冲掉手写值。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        if platform not in available_platforms(g):
+            return jsonify({"ok": False, "message": "该平台尚无可编辑的番号或元数据"}), 400
+        data = request.get_json(silent=True) or {}
+        changes = data.get("changes")
+        if not isinstance(changes, dict):
+            return jsonify({"ok": False, "message": "修改内容格式无效"}), 400
+        allowed = {"title", "circle", "release_date", "rating", "tags"}
+        if any(field not in allowed for field in changes):
+            return jsonify({"ok": False, "message": "包含不允许编辑的字段"}), 400
+        try:
+            all_manual = json.loads(g.get("platform_meta_manual") or "{}")
+        except ValueError:
+            all_manual = {}
+        overrides = dict(all_manual.get(platform) or {})
+        normalized = {}
+        for field, value in changes.items():
+            if field == "rating" and value not in (None, ""):
+                try:
+                    value = float(value)
+                    if value < 0:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    return jsonify({"ok": False, "message": "评分必须是非负数字"}), 400
+            elif field == "release_date" and value:
+                value = _norm_meta_date(str(value))
+                if not value:
+                    return jsonify({"ok": False, "message": "发布日期格式应为 YYYY-MM-DD"}), 400
+            elif field == "tags":
+                if isinstance(value, str):
+                    value = [v.strip() for v in value.replace("，", ",").split(",") if v.strip()]
+                elif not isinstance(value, list):
+                    return jsonify({"ok": False, "message": "标签应为逗号分隔文本或列表"}), 400
+            elif isinstance(value, str):
+                value = value.strip()
+            normalized[field] = value
+        for field, value in normalized.items():
+            if value in (None, "", []):
+                overrides.pop(field, None)   # 清空=恢复平台原始值
+            else:
+                overrides[field] = value
+        if overrides:
+            all_manual[platform] = overrides
+        else:
+            all_manual.pop(platform, None)
+        db._set(game_id, platform_meta_manual=json.dumps(all_manual, ensure_ascii=False))
+        oplog.log("PLATFORM-META-EDIT", f"#{game_id} {platform} 手写字段：{','.join(normalized)}")
+        updated = db.get_game(game_id)
+        return jsonify({"ok": True, "message": "平台字段已保存（重抓保留手写值）",
+                        "meta": platform_meta(updated, platform),
+                        "manual_fields": sorted(overrides)})
 
     @app.route("/settings", methods=["GET", "POST"])
     def settings_page():
@@ -2045,7 +2104,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 elif conv == "tags":
                     fields[write_to] = _json.dumps(
                         sorted(set(val)), ensure_ascii=False)
-                elif conv in ("dlsite_meta", "fanza_meta", "steam_meta", "vndb_meta"):
+                elif conv in ("dlsite_meta", "fanza_meta", "steam_meta", "vndb_meta",
+                              "platform_meta_manual"):
                     fields[write_to] = _json.dumps(val, ensure_ascii=False)
                 else:
                     fields[write_to] = val

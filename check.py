@@ -74,7 +74,8 @@ def c3_schema() -> str:
             "title", "title_manual", "date", "size_bytes", "size_mb",
             "engine", "tags", "rating", "notes", "cover_path",
             "launch_mode", "exe_candidates", "exe_override", "dlsite_meta",
-            "platform", "platform_manual", "fanza_meta", "steam_meta", "vndb_meta",
+            "platform", "platform_manual", "platform_meta_manual",
+            "fanza_meta", "steam_meta", "vndb_meta",
             "status", "created_at", "updated_at"}
     missing = need - cols
     db.close()
@@ -274,9 +275,14 @@ def c10_routes() -> str:
             for p in routes:
                 rp_segs = p.strip("/").split("/")
                 px_segs = path.strip("/").split("/")
-                if len(rp_segs) == len(px_segs) and all(
-                        a == b or (a.startswith("<") and a.endswith(">") and b)
-                        for a, b in zip(rp_segs, px_segs)):
+                # 模板路径在第一个 ${...} 处截断；末段之后可能还有动态段
+                # （如 /api/platform_meta/${gid}/${platform}），多余路由段必须全是动态占位。
+                prefix_match = all(
+                    a == b or (a.startswith("<") and a.endswith(">") and b)
+                    for a, b in zip(rp_segs, px_segs))
+                extra_dynamic = all(a.startswith("<") and a.endswith(">")
+                                    for a in rp_segs[len(px_segs):])
+                if len(rp_segs) >= len(px_segs) and prefix_match and extra_dynamic:
                     hit = True
                     break
             if not hit:

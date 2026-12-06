@@ -155,7 +155,8 @@ def test_platform_cards_switch_compare_and_other_fetchers_preserve_choice(tmp_pa
     assert 'data-platform-card="dlsite"' in html
     assert 'data-platform-card="steam"' in html
     assert 'id="platform-compare-toggle"' in html
-    assert "本地记录与手动编辑" in html and 'id="btn-set-circle"' in html
+    assert "本地属性与手动编辑" in html and 'id="btn-set-circle"' in html
+    assert 'class="local-priority"' in html and 'class="platform-meta-form"' in html
 
     r = c.post(f"/api/platform_display/{gid}", json={"platform": "steam"})
     assert r.status_code == 200 and r.get_json()["manual"] is True

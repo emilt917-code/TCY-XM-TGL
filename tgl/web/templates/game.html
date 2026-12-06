@@ -60,9 +60,10 @@
       </div>
     </div>
 
-    <div class="dsection">
-      <h3><span class="ic" data-icon="ph:table"></span> 平台元数据</h3>
+    <div class="dsection game-info-section">
+      <h3><span class="ic" data-icon="ph:table"></span> 游戏信息</h3>
       {% if platform_cards %}
+      <h4 class="platform-info-subhead">平台信息（切换 / 比对 / 编辑）</h4>
       <div class="platform-displaybar">
         <button class="mini" id="platform-prev" title="切换到上一个平台并保存为主显示平台" {% if platform_cards | length < 2 %}disabled{% endif %}><span class="ic" data-icon="ph:caret-left"></span> 上一平台</button>
         <span class="platform-current" id="platform-current">{{ platform_labels[display_platform] }}{{ '（手动）' if g.platform_manual else '（自动）' }}</span>
@@ -70,7 +71,7 @@
         <button class="mini" id="platform-compare-toggle" {% if platform_cards | length < 2 %}disabled{% endif %} title="同时查看全部已识别平台的关键字段；比对模式不会改动主显示平台"><span class="ic" data-icon="ph:columns"></span> <span id="platform-compare-label">并排比对</span></button>
         <button class="mini" id="platform-auto" {% if not g.platform_manual %}hidden{% endif %} title="清除手动选择，恢复 DLsite > Steam > FANZA > VNDB 自动优先级">恢复自动</button>
       </div>
-      <p class="hint platform-display-hint">左右切换会选择并保存主显示平台，刷新后仍保留；「恢复自动」回到默认优先级。并排比对只临时展开全部卡片，不改保存值。本地字段与手动编辑在下方折叠区。</p>
+      <p class="hint platform-display-hint">左右切换会选择并保存主显示平台，刷新后仍保留；「恢复自动」回到默认优先级。并排比对只临时展开全部卡片，不改保存值。本地属性始终在上方完整显示，平台信息在下方直接展开，不再互相折叠或弱化。</p>
       <div id="platform-display-msg" class="hint platform-display-msg" aria-live="polite"></div>
       <div id="platform-single">
         {% for card in platform_cards %}
@@ -85,8 +86,24 @@
       {% else %}
       <p class="hint">尚未识别平台番号或元数据，可在下方「平台数据」手动补充。</p>
       {% endif %}
-      <details class="imgbasket platform-local-details">
-        <summary>本地记录与手动编辑（目录、引擎、版本、游玩状态等）</summary>
+      <div class="local-info-block">
+        <h4 class="local-info-title">本地属性与手动编辑（始终显示）</h4>
+        <div class="local-priority">
+          <div class="local-priority-item">
+            <span class="local-priority-label">游玩状态</span>
+            <select id="play-status" class="fctl ps-select" title="标记游玩状态（选择即保存，颜色区分：绿在玩/蓝通关/灰弃坑/橙搁置）">
+              <option value="" {% if not g.play_status %}selected{% endif %}>未标记</option>
+              <option value="playing" {% if g.play_status == 'playing' %}selected{% endif %}>在玩</option>
+              <option value="cleared" {% if g.play_status == 'cleared' %}selected{% endif %}>已通关</option>
+              <option value="dropped" {% if g.play_status == 'dropped' %}selected{% endif %}>弃坑</option>
+              <option value="on_hold" {% if g.play_status == 'on_hold' %}selected{% endif %}>搁置</option>
+            </select>
+            {% if g.play_status %}<span class="hint">（手写）</span>{% endif %}
+          </div>
+          {% if g.play_count %}
+          <div class="local-priority-item"><span class="local-priority-label">游戏时间</span><strong>{{ g.play_count }} 次 · {% if running_now %}进行中…{% elif g.play_seconds %}累计 {{ g.play_seconds | durationfmt }}{% else %}时长未记录{% endif %}</strong><span class="hint">最近 {{ (g.last_played | timestampdate) if g.last_played else '—' }}</span></div>
+          {% endif %}
+        </div>
       <table class="info dtable">
         <tbody>
         {% if dl_rating %}
@@ -140,16 +157,6 @@
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
-        <tr><th>游玩状态</th><td>
-          <select id="play-status" class="fctl ps-select" title="标记游玩状态（选择即保存，颜色区分：绿在玩/蓝通关/灰弃坑/橙搁置）">
-            <option value="" {% if not g.play_status %}selected{% endif %}>未标记</option>
-            <option value="playing" {% if g.play_status == 'playing' %}selected{% endif %}>在玩</option>
-            <option value="cleared" {% if g.play_status == 'cleared' %}selected{% endif %}>已通关</option>
-            <option value="dropped" {% if g.play_status == 'dropped' %}selected{% endif %}>弃坑</option>
-            <option value="on_hold" {% if g.play_status == 'on_hold' %}selected{% endif %}>搁置</option>
-          </select>
-          {% if g.play_status %}<span class="hint">（手写）</span>{% endif %}
-        </td></tr>
         {% if virtual %}
         <tr><th>本地目录</th><td>
           <span class="hint">未绑定（虚拟记录：网盘/远程资源场景）</span>
@@ -163,9 +170,6 @@
         {% else %}
         <tr><th>体积</th><td>{{ g.size_bytes | sizefmt }}</td></tr>
         {% endif %}
-        {% if g.play_count %}
-        <tr><th>游玩</th><td>{{ g.play_count }} 次 · {% if running_now %}进行中…{% elif g.play_seconds %}累计 {{ g.play_seconds | durationfmt }}{% else %}时长未记录{% endif %} · 最近 {{ (g.last_played | timestampdate) if g.last_played else '—' }}</td></tr>
-        {% endif %}
         <tr><th>标签</th><td>
           <span class="val tagval">{% if g.tags %}{% for t in g.tags %}<a class="tag tag-link" href="{{ url_for('index', tag=t) }}" title="筛选含「{{ t }}」标签的游戏">{{ t }}</a>{% endfor %}{% else %}—{% endif %}{% if g.tags_manual %} <span class="hint">（手写）</span>{% endif %}</span>
           <button class="mini edit-btn" data-edit="tags" title="编辑标签（逗号分隔；清空=恢复自动值）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
@@ -177,7 +181,7 @@
         </td></tr>
         </tbody>
       </table>
-      </details>
+      </div>
     </div>
 
     <div class="dsection">
@@ -370,6 +374,34 @@
 
 <script>
 const gid = {{ g.id }};
+
+/* ── 平台字段手写覆盖：仅提交实际改动，清空字段=恢复原始值 ── */
+document.querySelectorAll('.platform-meta-form').forEach(form => {
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const changes = {};
+    form.querySelectorAll('[data-field]').forEach(input => {
+      if (input.value !== input.dataset.original) changes[input.dataset.field] = input.value;
+    });
+    const msg = form.querySelector('.platform-meta-msg');
+    if (!Object.keys(changes).length) { msg.textContent = '没有改动'; return; }
+    const btn = form.querySelector('button[type="submit"]');
+    btn.disabled = true;
+    msg.textContent = '正在保存…';
+    try {
+      const r = await fetch(`/api/platform_meta/${gid}/${form.dataset.platform}`, {
+        method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({changes})});
+      const j = await r.json();
+      if (!r.ok || !j.ok) throw new Error(j.message || '保存失败');
+      msg.textContent = '✓ ' + j.message;
+      tglToast('✓ 平台字段已保存，重抓保留手写值');
+      setTimeout(() => location.reload(), 700);
+    } catch (e) {
+      msg.textContent = '✗ ' + e.message;
+      btn.disabled = false;
+    }
+  });
+});
 
 /* ── 主显示平台：左右切换持久化；并排比对只改临时视图 ── */
 const platformOrder = {{ platform_cards | map(attribute='key') | list | tojson }};

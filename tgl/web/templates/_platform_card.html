@@ -15,5 +15,21 @@
     {% if card.length %}<tr><th>游戏长度</th><td>{{ card.length }}</td></tr>{% endif %}
     <tr><th>标签</th><td>{% if card.tags %}{% for tag in card.tags %}<span class="tag">{{ tag }}</span>{% endfor %}{% else %}—{% endif %}</td></tr>
   </tbody></table>
+  {% if card.manual_fields %}<p class="hint">手写覆盖：{{ card.manual_fields | join(', ') }}（重抓不会覆盖）</p>{% endif %}
+  <details class="platform-meta-editor">
+    <summary title="编辑 {{ card.label }} 的标题、社团/开发商、发布日期、评分和标签；只写人手写覆盖层，不改原始抓取数据"><span class="ic" data-icon="ph:pencil-simple"></span> 编辑 {{ card.label }} 字段</summary>
+    <form class="platform-meta-form" data-platform="{{ card.key }}">
+      <div class="platform-edit-grid">
+        <label>标题<input type="text" data-field="title" data-original="{{ card.title }}" value="{{ card.title }}"></label>
+        <label>{{ '社团/品牌' if card.key in ('dlsite', 'fanza') else '开发商' }}<input type="text" data-field="circle" data-original="{{ card.circle }}" value="{{ card.circle }}"></label>
+        <label>发布日期<input type="date" data-field="release_date" data-original="{{ card.release_date }}" value="{{ card.release_date }}"></label>
+        <label>评分<input type="number" min="0" step="0.1" data-field="rating" data-original="{{ card.rating if card.rating is not none else '' }}" value="{{ card.rating if card.rating is not none else '' }}"></label>
+        <label class="platform-edit-wide">标签（逗号分隔）<input type="text" data-field="tags" data-original="{{ card.tags | join(', ') }}" value="{{ card.tags | join(', ') }}"></label>
+      </div>
+      <p class="hint">只保存改动的字段；清空某个手写值会恢复平台原始值。重抓只更新原始数据，手写覆盖始终优先。</p>
+      <button type="submit" class="mini b-blue"><span class="ic" data-icon="ph:floppy-disk"></span> 保存手写覆盖</button>
+      <span class="platform-meta-msg hint" aria-live="polite"></span>
+    </form>
+  </details>
 </article>
 {% endmacro %}

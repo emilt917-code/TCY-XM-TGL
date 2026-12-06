@@ -12,7 +12,8 @@ class TestPlatformMigration:
         with tempfile.TemporaryDirectory() as td:
             db = GameDB(os.path.join(td, "test.db"))
             cols = [r["name"] for r in db.conn.execute("PRAGMA table_info(games)")]
-            for col in ("platform", "platform_manual", "fanza_meta", "steam_meta", "vndb_meta"):
+            for col in ("platform", "platform_manual", "platform_meta_manual",
+                        "fanza_meta", "steam_meta", "vndb_meta"):
                 assert col in cols, f"missing column: {col}"
             db.close()
 
@@ -37,7 +38,8 @@ class TestPlatformMigration:
             # 用 GameDB 打开（触发迁移）
             db = GameDB(path)
             cols = [r["name"] for r in db.conn.execute("PRAGMA table_info(games)")]
-            for col in ("platform", "platform_manual", "fanza_meta", "steam_meta", "vndb_meta"):
+            for col in ("platform", "platform_manual", "platform_meta_manual",
+                        "fanza_meta", "steam_meta", "vndb_meta"):
                 assert col in cols, f"upgrade missing column: {col}"
             db.close()
 
@@ -91,7 +93,8 @@ class TestExportImportPlatform:
             from tgl.web.app import _full_game_fields
             fields = _full_game_fields(db)
             keys = [f[0] for f in fields]
-            for k in ("platform", "platform_manual", "fanza_meta", "steam_meta", "vndb_meta"):
+            for k in ("platform", "platform_manual", "platform_meta_manual",
+                      "fanza_meta", "steam_meta", "vndb_meta"):
                 assert k in keys, f"export field missing: {k}"
             db.close()
 
@@ -102,7 +105,7 @@ class TestExportImportPlatform:
             db = GameDB(os.path.join(td, "test.db"))
             fields = _full_game_fields(db)
             for key, write_to, conv in fields:
-                if key in ("fanza_meta", "steam_meta", "vndb_meta"):
-                    assert conv in ("fanza_meta", "steam_meta", "vndb_meta"), \
+                if key in ("fanza_meta", "steam_meta", "vndb_meta", "platform_meta_manual"):
+                    assert conv in ("fanza_meta", "steam_meta", "vndb_meta", "platform_meta_manual"), \
                         f"conv not set for {key}: {conv}"
             db.close()
