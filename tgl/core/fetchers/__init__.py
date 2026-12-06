@@ -94,9 +94,15 @@ class BaseFetcher(ABC):
         """从元数据提取封面 URL（子类可覆盖）。"""
         return meta.get("cover_url")
 
-    def fetch_with_retry(self, code: str, max_retries: int = 3, **kwargs) -> FetchResult:
-        """带重试的抓取（指数退避 1s→2s→4s）。"""
-        cached = self._get_cached(code)
+    def cache_key(self, code: str, **kwargs) -> str:
+        """缓存键默认只按作品码；搜索型 Fetcher 必须覆盖并包含查询条件。"""
+        return code
+
+    def fetch_with_retry(self, code: str, max_retries: int = 3,
+                         force: bool = False, **kwargs) -> FetchResult:
+        """带重试的抓取（指数退避 1s→2s→4s）；force=True 绕过读缓存并刷新缓存。"""
+        cache_key = self.cache_key(code, **kwargs)
+        cached = None if force else self._get_cached(cache_key)
         if cached:
             return FetchResult(ok=True, platform=self.platform, code=code,
                              meta=cached, cached=True)
@@ -107,7 +113,7 @@ class BaseFetcher(ABC):
                 self._throttle()
                 result = self.fetch(code, **kwargs)
                 if result.ok:
-                    self._set_cached(code, result.meta)
+                    self._set_cached(cache_key, result.meta)
                     return result
                 last_error = result.error
                 # 特定错误不重试（如 404 作品不存在）

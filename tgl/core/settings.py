@@ -13,6 +13,7 @@ DEFAULTS = {
     "mtool_path": "",
     "port": 8081,
     "dlsite_cookie": "",
+    "batch_platforms": ["dlsite"],  # 批量抓取平台（启动时记住上次勾选；FANZA 仅手动）
     "cover_exts": [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"],
 }
 

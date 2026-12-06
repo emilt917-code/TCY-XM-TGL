@@ -97,6 +97,15 @@ class TestSteamFetcher:
         assert f.cover_url({"cover_url": "http://x"}) == "http://x"
         assert f.cover_url({}) is None
 
+    def test_force_bypasses_cache(self, monkeypatch):
+        f = SteamFetcher()
+        f._cache = {"3782910": {"title": "旧缓存"}}
+        monkeypatch.setattr(f, "_throttle", lambda: None)
+        monkeypatch.setattr(f, "fetch", lambda code, **kwargs: FetchResult(
+            ok=True, platform="steam", code=code, meta={"title": "新抓取"}))
+        assert f.fetch_with_retry("3782910").meta["title"] == "旧缓存"
+        assert f.fetch_with_retry("3782910", force=True).meta["title"] == "新抓取"
+
     def test_fetch_region_fallback(self, monkeypatch):
         """3782910 实测形态：国区 false、美区有效，不能把区域限制误报成无效。"""
         calls = []
@@ -146,6 +155,19 @@ class TestSteamFetcher:
 # ---------- VndbFetcher ----------
 
 class TestVndbFetcher:
+    def test_search_cache_isolated_by_title(self, monkeypatch):
+        f = VndbFetcher()
+        f._cache = {}
+        monkeypatch.setattr(f, "_throttle", lambda: None)
+        monkeypatch.setattr(f, "fetch", lambda code, **kwargs: FetchResult(
+            ok=True, platform="vndb", code=code,
+            meta={"matches": [{"title": kwargs["search_title"], "confidence": 1.0}]}))
+        first = f.fetch_with_retry("search", search_title="Alpha")
+        second = f.fetch_with_retry("search", search_title="Beta")
+        assert first.meta["matches"][0]["title"] == "Alpha"
+        assert second.meta["matches"][0]["title"] == "Beta"
+        assert set(f._cache) == {"search:alpha", "search:beta"}
+
     def test_parse_normal(self):
         f = VndbFetcher()
         raw = json.dumps({

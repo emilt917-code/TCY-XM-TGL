@@ -75,21 +75,27 @@
   <h2 class="sec"><span class="ic" data-icon="ph:wrench"></span> 库操作</h2>
 
   <div class="opsgroup">
-    <div class="opsgroup-title"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 批量抓取 DLsite 元数据</div>
+    <div class="opsgroup-title"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 批量抓取平台元数据</div>
+    <div class="opsrow" title="启动时记住本次平台勾选。DLsite/Steam 按已有番号抓取；VNDB 只自动绑定置信度 1.0 的精确标题匹配，其余跳过并留日志，到详情页人工选择。FANZA 因登录墙只支持详情页手动保存。">
+      <span class="opsgroup-label">抓取平台：</span>
+      <label class="fenable"><input type="checkbox" class="batch-platform" value="dlsite" {% if 'dlsite' in s.batch_platforms %}checked{% endif %}>DLsite</label>
+      <label class="fenable"><input type="checkbox" class="batch-platform" value="steam" {% if 'steam' in s.batch_platforms %}checked{% endif %}>Steam</label>
+      <label class="fenable"><input type="checkbox" class="batch-platform" value="vndb" {% if 'vndb' in s.batch_platforms %}checked{% endif %}>VNDB（仅精确匹配）</label>
+    </div>
     <div class="opsrow">
-      <label class="fenable" title="勾选后忽略缓存并覆盖已有元数据（新版格式全量刷新，含 DLsite 评分）">
+      <label class="fenable" title="勾选后忽略缓存并覆盖所选平台的已有元数据">
         <input type="checkbox" id="batch-force">强制重抓
       </label>
-      <label class="fenable" title="勾选后抓取成功顺带下载官方封面到 covers/（默认关防风控；用户上传/已有官方封面不覆盖，仅替换目录自动识别的图）">
+      <label class="fenable" title="仅对 DLsite 生效：抓取成功顺带下载官方封面到 covers/（默认关防风控；用户上传/已有官方封面不覆盖，仅替换目录自动识别的图）">
         <input type="checkbox" id="batch-cover">顺带下载封面
       </label>
       <button class="b-danger" id="btn-clear-cache" title="清空 DLsite 缓存/元数据/游戏目录内 [DLFetch] 工具产物 + covers/ 里抓取来源的封面（手动上传的保留），配合批量全量重抓"><span class="ic" data-icon="ph:broom"></span> 清空抓取缓存</button>
-      <button class="b-green" id="btn-batch" title="批量抓取所有未抓取游戏的 DLsite 元数据（限速 3 秒/请求 + 抖动）"><span class="ic" data-icon="ph:play-fill"></span> 开始批量抓取</button>
+      <button class="b-green" id="btn-batch" title="按勾选平台抓取尚未获取的元数据，游戏×平台分别计进度；各平台独立限速，失败/跳过不阻塞其他项"><span class="ic" data-icon="ph:play-fill"></span> 开始批量抓取</button>
       <button class="b-danger" id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
       <span id="ops-status" class="mono">空闲</span>
     </div>
     <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
-    <p class="hint warn-hint"><span class="ic" data-icon="ph:warning"></span> 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。</p>
+    <p class="hint warn-hint"><span class="ic" data-icon="ph:warning"></span> 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。VNDB 非精确匹配只跳过，不会自动绑定；「顺带下载封面」仅用于 DLsite。</p>
     <pre id="ops-logs" class="diag" style="max-height:260px">（暂无日志）</pre>
   </div>
 
@@ -209,8 +215,9 @@ function renderLogs(logs) {
 async function pollOps() {
   const j = await (await fetch('/api/batch_fetch/status')).json();
   if (j.total) document.getElementById('ops-fill').style.width = (j.done / j.total * 100) + '%';
-  setOps(j.running ? `进行中 ${j.done}/${j.total}（成功 ${j.ok} / 失败 ${j.failed}）`
-                   : (j.done ? `已完成 ${j.done}/${j.total}（成功 ${j.ok} / 失败 ${j.failed}）` : '空闲'));
+  const counters = `成功 ${j.ok} / 跳过 ${j.skipped || 0} / 失败 ${j.failed}`;
+  setOps(j.running ? `进行中 ${j.done}/${j.total}（${counters}）`
+                   : (j.done ? `已完成 ${j.done}/${j.total}（${counters}）` : '空闲'));
   renderLogs(j.logs);
   document.getElementById('btn-batch').disabled = j.running;
   document.getElementById('btn-batch-stop').disabled = !j.running;
@@ -218,7 +225,10 @@ async function pollOps() {
 document.getElementById('btn-batch')?.addEventListener('click', async () => {
   const force = document.getElementById('batch-force')?.checked ? 'force=1' : '';
   const wc = document.getElementById('batch-cover')?.checked ? 'with_cover=1' : '';
-  const body = [force, wc].filter(Boolean).join('&');
+  const platforms = Array.from(document.querySelectorAll('.batch-platform:checked')).map(x => x.value);
+  if (!platforms.length) { setOps('✗ 请至少勾选一个抓取平台'); return; }
+  const body = [force, wc, 'platforms_present=1',
+    ...platforms.map(p => 'platforms=' + encodeURIComponent(p))].filter(Boolean).join('&');
   const j = await (await fetch('/api/batch_fetch/start', {method: 'POST',
     headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: body})).json();
   setOps(j.ok ? '已启动…' : '✗ ' + (j.message || ''));

@@ -32,6 +32,8 @@ class BatchFetchRunner:
         self._total = 0
         self._ok = 0
         self._failed = 0
+        self._skipped = 0
+        self._platforms = ["dlsite"]
         self._logs: list[str] = []
 
     def _log(self, msg: str):
@@ -55,26 +57,34 @@ class BatchFetchRunner:
             pass
 
     def start(self, include_fetched: bool = False,
-              force: bool = False, with_cover: bool = False) -> bool:
+              force: bool = False, with_cover: bool = False,
+              platforms: list[str] | None = None) -> bool:
         """include_fetched=False 只抓没有元数据的游戏（断点续传语义）；
-        force=True 忽略缓存并覆盖旧元数据（新版格式全量刷新，含评分）；
-        with_cover=True 顺带下载官方封面（TCY 2026-12-04 可选项，默认关防风控）。"""
+        force=True 忽略缓存并覆盖旧元数据；with_cover 仅用于 DLsite；
+        platforms 默认 [dlsite]，兼容旧调用。多平台任务按游戏×平台计进度。"""
         if self.running:
             return False
         self.cancel = False
+        self._done = self._total = self._ok = self._failed = self._skipped = 0
+        self._platforms = list(platforms or ["dlsite"])
         self.running = True
         self.thread = threading.Thread(target=self._run,
-                                       args=(include_fetched, force, with_cover), daemon=True)
+                                       args=(include_fetched, force, with_cover,
+                                             self._platforms), daemon=True)
         self.thread.start()
         return True
 
     def stop(self):
         self.cancel = True
 
-    def _run(self, include_fetched: bool, force: bool = False, with_cover: bool = False):
+    def _run(self, include_fetched: bool, force: bool = False, with_cover: bool = False,
+             platforms: list[str] | None = None):
         from .dlsite import fetch_with_cache, merge_meta
         import os as _os
 
+        platforms = list(platforms or ["dlsite"])
+        if platforms != ["dlsite"]:
+            return self._run_multi(include_fetched, force, with_cover, platforms)
         self.running = True
         try:
             fetcher = self.fetcher_factory()
@@ -148,6 +158,131 @@ class BatchFetchRunner:
         finally:
             self.running = False
 
+    def _run_multi(self, include_fetched: bool, force: bool,
+                   with_cover: bool, platforms: list[str]):
+        """多平台批量：Steam 用既有 AppID；VNDB 仅自动绑定置信度 1.0 精确匹配。
+
+        非精确 VNDB 结果记 skipped，不代替用户在详情页选择候选，避免批量误绑。
+        """
+        import json
+        import os as _os
+        from .dlsite import fetch_with_cache, merge_meta
+        from .fetchers import FetcherRegistry
+
+        try:
+            dlsite_fetcher = self.fetcher_factory() if "dlsite" in platforms else None
+            cache_path = self.data_file_fn("dlsite_cache.json")
+            tasks = []
+            for g in self.db.list_games():
+                for platform in platforms:
+                    if not include_fetched and g.get(f"{platform}_meta"):
+                        continue
+                    if platform in ("dlsite", "steam") and not g["codes"].get(platform):
+                        continue
+                    tasks.append((g, platform))
+            total = len(tasks)
+            self._total = total
+            self._log(f"开始多平台批量抓取：共 {total} 项（{' / '.join(platforms)}）")
+            self.events.put({"type": "start", "total": total, "platforms": platforms})
+            ok = failed = skipped = 0
+            for idx, (g, platform) in enumerate(tasks, 1):
+                if self.cancel:
+                    self._log(f"已停止（进行到 {idx - 1}/{total}），已抓取的保留")
+                    self.events.put({"type": "cancelled", "done": idx - 1, "total": total})
+                    return
+                meta = None
+                skip = False
+                error = ""
+                code_label = ""
+                try:
+                    if platform == "dlsite":
+                        codes = g["codes"]["dlsite"]
+                        code_label = codes[0]
+                        for code in codes[:2]:
+                            meta = fetch_with_cache(dlsite_fetcher, code, cache_path, force=force)
+                            if meta:
+                                break
+                    elif platform == "steam":
+                        codes = g["codes"]["steam"]
+                        code_label = codes[0]
+                        result = FetcherRegistry.get("steam").fetch_with_retry(
+                            code_label, force=force)
+                        if result.ok:
+                            meta = result.meta
+                        else:
+                            error = result.error or "抓取失败"
+                    elif platform == "vndb":
+                        title = (g.get("title_manual") or g.get("title")
+                                 or g.get("folder_name") or "").strip()
+                        code_label = title[:30]
+                        result = FetcherRegistry.get("vndb").fetch_with_retry(
+                            "search", search_title=title, force=force)
+                        if result.ok:
+                            matches = result.meta.get("matches") or []
+                            exact = next((m for m in matches
+                                          if float(m.get("confidence") or 0) >= 1.0), None)
+                            if exact:
+                                meta = exact
+                            else:
+                                skip = True
+                        else:
+                            error = result.error or "搜索失败"
+                except Exception as e:
+                    error = str(e)[:200]
+
+                title = (g.get("title_manual") or g.get("title")
+                         or g["folder_name"])[:24]
+                if skip:
+                    skipped += 1
+                    cur = f"- VNDB {code_label} 非精确匹配，转详情页人工确认"
+                elif meta:
+                    if platform == "dlsite":
+                        result = merge_meta(g.get("tags") or [], meta)
+                        self.db.set_tags(g["id"], result["tags_new"])
+                        self.db.set_dlsite_meta(g["id"], meta)
+                    else:
+                        self.db._set(g["id"], **{
+                            f"{platform}_meta": json.dumps(meta, ensure_ascii=False)})
+                        if not g.get("platform"):
+                            self.db._set(g["id"], platform=platform)
+                    ok += 1
+                    cur = f"✓ {platform} {code_label} 「{title}」"
+                    if platform == "dlsite" and with_cover and meta.get("cover_url"):
+                        cur_cover = g.get("cover_path") or ""
+                        cur_in_covers = cur_cover and _os.path.realpath(cur_cover).startswith(
+                            _os.path.realpath(self.data_file_fn("covers")) + _os.sep)
+                        if not cur_in_covers:
+                            try:
+                                from . import covers as _covers
+                                from .dlsite import DLsiteFetcher
+                                cdir = self.data_file_fn("covers")
+                                _os.makedirs(cdir, exist_ok=True)
+                                save_path = _os.path.join(cdir, f"{code_label}.jpg")
+                                if DLsiteFetcher.download_cover(
+                                        dlsite_fetcher, meta["cover_url"], save_path):
+                                    _covers.compress_image_file(save_path)
+                                    self.db.set_cover(g["id"], save_path)
+                                    self._log(f"  +封面 [{code_label}]")
+                            except Exception as ce:
+                                self._log(f"  封面失败(不影响抓取): {ce}")
+                else:
+                    failed += 1
+                    cur = f"✗ {platform} {code_label} {error or '未找到元数据'}"
+                self._log(cur)
+                self._done, self._ok = idx, ok
+                self._failed, self._skipped = failed, skipped
+                self.events.put({"type": "progress", "done": idx, "total": total,
+                                 "platform": platform, "current": cur, "ok": ok,
+                                 "failed": failed, "skipped": skipped})
+                time.sleep(random.uniform(1.5, 3.5))
+            self._log(f"多平台批量完成：成功 {ok} / 跳过 {skipped} / 失败 {failed} / 共 {total}")
+            self.events.put({"type": "done", "done": total, "ok": ok,
+                             "failed": failed, "skipped": skipped})
+        except Exception as e:
+            self.events.put({"type": "error", "message": str(e)})
+        finally:
+            self.running = False
+
     def drain(self) -> list[dict]:
         out = []
         while not self.events.empty():
@@ -162,6 +297,7 @@ class BatchFetchRunner:
         return {"running": self.running, "cancelled": self.cancel,
                 "done": self._done, "total": self._total,
                 "ok": self._ok, "failed": self._failed,
+                "skipped": self._skipped, "platforms": self._platforms,
                 "logs": self._logs[-30:]}
 
 

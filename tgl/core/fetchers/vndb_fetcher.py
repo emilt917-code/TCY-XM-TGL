@@ -16,6 +16,13 @@ class VndbFetcher(BaseFetcher):
     platform = "vndb"
     min_interval = 0.5
 
+    def cache_key(self, code: str, **kwargs) -> str:
+        """标题搜索不能共用常量 search 缓存，否则不同游戏会拿到上一标题候选。"""
+        if code == "search":
+            title = (kwargs.get("search_title") or "").strip().casefold()
+            return f"search:{title}"
+        return code
+
     _API = "https://api.vndb.org/kana/vn"
 
     def fetch(self, code: str, **kwargs) -> FetchResult:

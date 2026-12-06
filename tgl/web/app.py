@@ -1720,13 +1720,25 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/batch_fetch/start", methods=["POST"])
     def api_batch_start():
+        platforms = request.form.getlist("platforms")
+        if not platforms:
+            if request.form.get("platforms_present"):
+                return jsonify({"ok": False, "message": "请至少勾选一个抓取平台"}), 400
+            platforms = ["dlsite"]  # 旧 API/脚本兼容：未传平台时保持原 DLsite 行为
+        allowed = {"dlsite", "steam", "vndb"}
+        if any(p not in allowed for p in platforms):
+            return jsonify({"ok": False, "message": "平台无效；FANZA 仅支持详情页手动保存"}), 400
+        platforms = list(dict.fromkeys(platforms))
         runner = _get_batch_runner()
         started = runner.start(include_fetched=bool(request.form.get("all")),
                                force=bool(request.form.get("force")),
-                               with_cover=bool(request.form.get("with_cover")))
+                               with_cover=bool(request.form.get("with_cover")),
+                               platforms=platforms)
         if not started:
             return jsonify({"ok": False, "message": "批量抓取已在进行"}), 400
-        return jsonify({"ok": True})
+        settings.update(batch_platforms=platforms)
+        oplog.log("BATCH-FETCH-START", f"批量抓取平台：{'/'.join(platforms)}")
+        return jsonify({"ok": True, "platforms": platforms})
 
     @app.route("/api/batch_fetch/stop", methods=["POST"])
     def api_batch_stop():
