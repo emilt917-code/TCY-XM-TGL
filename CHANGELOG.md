@@ -30,6 +30,7 @@
 - 媒体子进程在 Windows 隐藏控制台窗口；自动进度保存不再刷无标题的 POST/status=200 日志，仅记录开始/看完及具体视频名
 - 播放器快捷键统一处理，在 video 捕获阶段阻止命中的原生重复行为，支持回车全屏/M 静音；设置页脚本纳入 Jinja 内容块
 - Windows 媒体准备脚本改全 ASCII，修复 PowerShell 5.1 将无 BOM UTF-8 中文按 ANSI 读取导致的乱码/解析失败，C11 锁定编码兼容
+- FFmpeg/FFprobe 改用 gyan `ffmpeg-release-essentials.zip`（ZIP 尾部目录实读同时含两个 exe），与 shinchiro mpv 分离下载，避免误选不含 ffprobe 的运行包
 
 修复：
 - Steam AppID 3782910（Goblin Nest）不再因国区 `success=false` 被误报为 DLC/无效；所有区域均失败时不保存、不改番号或平台

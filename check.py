@@ -349,6 +349,9 @@ def c11_branding_and_vendor_contract() -> str:
     # Windows PowerShell 5.1 无 BOM UTF-8 会按 ANSI 读取中文，TCY 实机解析错误回归锁。
     if not (ROOT / "prepare_media_win.ps1").read_bytes().isascii():
         raise AssertionError("prepare_media_win.ps1 必须全 ASCII，兼容 PS5.1/7")
+    # 官方 essentials ZIP 目录实读含 ffmpeg.exe/ffprobe.exe；不再误选无 ffprobe 的运行包。
+    if "ffmpeg-release-essentials.zip" not in (ROOT / "prepare_media_win.ps1").read_text(encoding="ascii"):
+        raise AssertionError("FFmpeg 来源必须同时包含 ffmpeg/ffprobe")
     return "品牌无旧工具名；媒体程序准备/随包/缺件失败链齐；PS 脚本 ASCII"
 
 

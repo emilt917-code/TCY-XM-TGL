@@ -95,7 +95,7 @@ build_win.bat            # 检查媒体缺件 → Windows 打包 → dist\TGL.ex
 
 ## Windows 媒体程序与打包
 
-在项目根目录执行 `build_win.bat`。缺少 `vendor/mpv.exe`、`ffmpeg.exe`、`ffprobe.exe` 时，脚本调用 `prepare_media_win.ps1`，从已核实的 shinchiro 官方 Windows x64 发布资产准备程序和必要 DLL；缺件或下载/解压失败即停止，不产出缺少媒体功能的假完整包。二进制与解压缓存不入 git，公开来源/许可文本可追踪。自定义 mpv 完整路径优先，默认则查随包 vendor，再查系统 PATH。实际打包与播放以 Windows 实机验证为准。
+在项目根目录执行 `build_win.bat`。缺少 `vendor/mpv.exe`、`ffmpeg.exe`、`ffprobe.exe` 时，脚本调用 `prepare_media_win.ps1`，从 shinchiro 的 mpv 与 gyan 的 FFmpeg/FFprobe 官方 Windows x64 构建准备程序和必要 DLL（essentials ZIP 目录已核实同时含两个 exe）；缺件或下载/解压失败即停止，不产出缺少媒体功能的假完整包。二进制与解压缓存不入 git，公开来源/许可文本可追踪。自定义 mpv 完整路径优先，默认则查随包 vendor，再查系统 PATH。实际打包与播放以 Windows 实机验证为准。
 
 ## 版本
 

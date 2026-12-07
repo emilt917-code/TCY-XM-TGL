@@ -7,14 +7,19 @@ $stage = Join-Path $vendor '_download'
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 $release = Invoke-RestMethod -Uri 'https://api.github.com/repos/shinchiro/mpv-winbuild-cmake/releases/latest' -Headers @{ 'User-Agent'='TGL-media-prepare' }
 $wanted = @(
-  @{ pattern='^mpv-x86_64-\d{8}-git-[0-9a-f]+\.7z$'; exe='mpv.exe' },
-  @{ pattern='^ffmpeg-x86_64-git-[0-9a-f]+\.7z$'; exe='ffmpeg.exe' },
-  @{ pattern='^ffmpeg-x86_64-git-[0-9a-f]+\.7z$'; exe='ffprobe.exe' }
+  @{ source='shinchiro'; pattern='^mpv-x86_64-\d{8}-git-[0-9a-f]+\.7z$'; exe='mpv.exe' },
+  @{ source='gyan'; exe='ffmpeg.exe' },
+  @{ source='gyan'; exe='ffprobe.exe' }
 )
-$source = @{ release=$release.html_url; files=@() }
+$source = @{ mpv_release=$release.html_url; files=@() }
 foreach ($item in $wanted) {
-  $asset = $release.assets | Where-Object { $_.name -match $item.pattern } | Select-Object -First 1
-  if (-not $asset) { throw "Official release is missing $($item.pattern). Stop; do not use an unverified mirror." }
+  if ($item.source -eq 'gyan') {
+    # Verified ZIP directory: contains both bin/ffmpeg.exe and bin/ffprobe.exe.
+    $asset = @{ name='ffmpeg-release-essentials.zip'; browser_download_url='https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' }
+  } else {
+    $asset = $release.assets | Where-Object { $_.name -match $item.pattern } | Select-Object -First 1
+    if (-not $asset) { throw "Official release is missing $($item.pattern). Stop; do not use an unverified mirror." }
+  }
   $archive = Join-Path $stage $asset.name
   if (-not (Test-Path $archive)) { Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive -UseBasicParsing }
   $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
