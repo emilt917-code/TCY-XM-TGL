@@ -45,6 +45,7 @@
 - VNDB 搜索缓存按规范化标题隔离，不再让不同标题共用常量 `search` 缓存而拿到上一作品候选
 
 校验：
+- Windows 晚间实证：真实截图字节一致、Steam 官方启动与实际进程计时、包内 mpv/视频组织、Windows Chrome 快捷键及集合 UI 通过；截图发现的多余 info-col 闭合已修复并复拍。最终 242 pytest + check 11/11；详见 `docs/验证记录-Windows晚间验收.md`
 - R08：241 项 pytest、check 11/11；95 路由、33 锚点。DOM 验证列表创建/排序/智能筛选/播放页加入；Windows 实机留晚间清单
 - R01–R10 首批切片：237 项 pytest 与 check.py 11/11；jsdom 实测预览触发/位置保存、双键全屏/书签、设置保存及固定导航。Windows 真实截图与 Steam 启动、新打包仍待实机，不以模拟测试替代
 - 2026-12-07 Windows 实证：媒体准备脚本、真实命名管道、PyInstaller 正式构建与隔离打包态均通过；新 exe 156280200 字节，包内缩略图与 HTTP 控制 mpv 成功，报告 `result=PASS`，详见 `docs/验证记录-Windows媒体打包.md`
