@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}TGL{% endblock %} — TCY's Game Library</title>
+  <title>{% block title %}TGL{% endblock %} — TCY's General Library</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='0.9em' font-size='90'%3E%F0%9F%8E%AE%3C/text%3E%3C/svg%3E">
   <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
@@ -53,10 +53,10 @@
 <body>
   <header class="nav">
     <div class="nav-header">
-      <a class="brand" href="{{ url_for('index') }}" title="TGL 首页"><span class="ic" data-icon="ph:game-controller"></span> TGL <span class="brand-full">TCY’s General Library</span> <span class="version">v{{ version }}</span></a>
+      <a class="brand" href="{{ url_for('home') }}" title="TGL 首页"><span class="ic" data-icon="ph:game-controller"></span> TGL <span class="brand-full">TCY’s General Library</span> <span class="version">v{{ version }}</span></a>
     </div>
     <nav class="nav-links">
-      <a href="{{ url_for('index') }}" title="所有游戏的封面墙首页">封面墙</a>
+      <a href="{{ url_for('home') }}" title="三库首页与工作区入口">首页</a>
       <a href="{{ url_for('stats_page') }}" title="库容量/引擎分布/评分统计">统计</a>
       <a href="{{ url_for('logs_page') }}" title="全局操作日志，可复盘">日志</a>
       <a href="{{ url_for('version_page') }}" title="工具简介与版本更新记录">版本</a>
@@ -65,11 +65,11 @@
       <button class="quit" onclick="tglToast('服务关闭中，页面即将刷新…',true,3000);fetch('/api/shutdown',{method:'POST'}).finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务"><span class="ic" data-icon="ph:power"></span></button>
     </nav>
   </header>
-  <nav class="library-switch" aria-label="媒体库切换">
+  {% if request.endpoint != 'home' %}<nav class="library-switch" aria-label="媒体库切换">
     <a class="library-block library-game {% if active_library == 'game' %}active{% endif %}" href="{{ url_for('switch_library', library='game') }}" title="游戏库：封面墙、平台元数据、启动与游玩统计"><span class="ic" data-icon="ph:game-controller"></span> 游戏</a>
     <a class="library-block library-video {% if active_library == 'video' %}active{% endif %}" href="{{ url_for('switch_library', library='video') }}" title="视频库：扫描、缩略图、悬停预览与播放"><span class="ic" data-icon="ph:video-camera"></span> 视频</a>
     <button class="library-block library-image" disabled title="图片库将在视频库之后实施"><span class="ic" data-icon="ph:images"></span> 图片（后续）</button>
-  </nav>
+  </nav>{% endif %}
   {% if scanning %}<div class="notice">⏳ 扫描进行中（见下方进度）</div>{% endif %}
   <main class="container">
     {% block content %}{% endblock %}
@@ -104,6 +104,6 @@
   });
   _icObserver.observe(document.body, {childList: true, subtree: true});
   </script>
-  <footer class="foot">TGL v{{ version }} — TCY's Game Library · 作者 {{ author }} · 本地数据库，不出网</footer>
+  <footer class="foot">TGL v{{ version }} — TCY's General Library · 作者 {{ author }} · 数据存本地，联网抓取由你触发</footer>
 </body>
 </html>

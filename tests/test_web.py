@@ -26,7 +26,7 @@ def _app(tmp_path):
 def test_index_empty(tmp_path):
     app, db, st = _app(tmp_path)
     c = app.test_client()
-    r = c.get("/")
+    r = c.get("/wall")
     assert r.status_code == 200
     import tgl
     assert tgl.VERSION.encode() in r.data and b"TCY-XM" in r.data
@@ -45,7 +45,7 @@ def test_scan_and_index_flow(tmp_path):
             break
         time.sleep(0.05)
     assert db.stats()["total"] == 1
-    r = c.get("/")
+    r = c.get("/wall")
     assert r.status_code == 200
     assert "RJ299002".encode() in r.data
 

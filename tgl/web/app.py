@@ -14,8 +14,10 @@ from tgl.core.db import GameDB
 from tgl.core import dlsite as dlsite_mod
 from tgl.core.paths import data_file
 from tgl.core.media_db import VideoDB
-from tgl.core.media_tools import capabilities, generate_thumbnail, placeholder_svg
+from tgl.core.media_tools import capabilities, generate_thumbnail, placeholder_svg, resolve_media_binary
 from tgl.core.mpv_ipc import MpvController, MpvError
+from tgl.core.thumb_runner import ThumbnailRunner
+from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_shortcuts
 from tgl.core.video_scanner import VideoScanRunner
 from tgl.core.platforms import (PLATFORM_LABELS, available_platforms, platform_meta,
                                 platform_manual_overrides, preferred_platform, selected_platform)
@@ -260,11 +262,15 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     _delete_runner = DeleteRunner(db)
     vdb = VideoDB(db.conn)
     mpv_controller = MpvController(data_file("mpv"), settings.get("mpv_path") or "mpv")
+    thumb_runner = ThumbnailRunner(vdb, data_file)
     _video_scan_runner = VideoScanRunner(vdb, settings)
     @app.context_processor
     def _bg_ctx():
         custom = settings.get("bg_custom") or ""
-        ctx = {"active_library": settings.get("active_library") or "game"}
+        # 只有当前库页面高亮；统计/日志/版本/设置不延续上次库的高亮。
+        page_library = {"index": "game", "game_page": "game",
+                        "videos_page": "video", "video_page": "video"}.get(request.endpoint, "")
+        ctx = {"active_library": page_library}
         if custom and os.path.isfile(custom):
             ctx.update({"bg_url": "/bg-image", "bg_ver": int(os.path.getmtime(custom))})
         else:
@@ -308,6 +314,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     app.config["DB"] = db
     app.config["VIDEO_DB"] = vdb
     app.config["MPV_CONTROLLER"] = mpv_controller
+    app.config["THUMB_RUNNER"] = thumb_runner
     app.config["SETTINGS"] = settings
     app.config["SCAN_RUNNER"] = _scan_runner
     app.config["VIDEO_SCAN_RUNNER"] = _video_scan_runner
@@ -356,6 +363,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.before_request
     def _oplog_request():
         request.environ["_oplog_t0"] = time.time()
+        if request.path.startswith("/api/video_progress/"):
+            return  # 自动进度保存不是扫描日志，禁止通用 POST 钩子刷屏
         if request.method == "POST" and request.path.startswith(("/api/", "/scan", "/settings")):
             tag = _oplog_tag(request.path)
             form_keys = {k for k in request.form if k not in
@@ -367,6 +376,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         """TVD 同款：POST 结果统一补一行，tag 从路径派生。"""
         try:
             if request.method != "POST" or not request.path.startswith(("/api/", "/scan", "/settings")):
+                return resp
+            if request.path.startswith("/api/video_progress/"):
                 return resp
             tag = "SETTINGS-SAVE" if request.path == "/settings" else _oplog_tag(request.path)
             body = resp.get_json(silent=True) or {}
@@ -410,6 +421,18 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                       "static", "hero_bg.jpg"), mimetype="image/jpeg")
 
     # ------------------------------------------------ 页面
+    @app.route("/")
+    def home():
+        # 旧封面墙筛选链接全部保留，自动迁移到 /wall，不让书签/分享链接失效。
+        if request.query_string:
+            return redirect(url_for("index", **request.args))
+        games = db.list_games()[:6]
+        videos = [v for v in vdb.list(sort="recent")
+                  if v.get("thumb_status") == "ok" and os.path.isfile(v.get("thumb_path") or "")][:6]
+        return render_template("home.html", games=games, videos=videos,
+                               game_stats=db.stats(), video_stats=vdb.stats(),
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
     @app.route("/icon/<path:icon_name>")
     def serve_icon(icon_name):
         """Iconify SVG 图标（MG 看板同款体系，TCY 2026-12-01 禁 emoji 规矩）。
@@ -444,7 +467,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                f'{icon.get("body", "")}</svg>')
         return Response(svg, mimetype="image/svg+xml")
 
-    @app.route("/")
+    @app.route("/wall")
     def index():
         """封面墙：搜索 + 多组并行筛选（引擎/作者/标签/评分/体积/年份）。"""
         from collections import Counter
@@ -716,6 +739,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                bookmarks=vdb.bookmarks(video_id),
                                mime_type=mimetypes.guess_type(video["path"])[0] or "application/octet-stream",
                                preview_volume=int(settings.get("video_preview_volume") or 0),
+                               playlist=vdb.list(), shortcuts=validated_shortcuts(settings.get("media_shortcuts") or {}),
                                capabilities=capabilities(),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
@@ -724,12 +748,26 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         video = vdb.get(video_id)
         if not video:
             return Response(placeholder_svg("记录不存在"), mimetype="image/svg+xml", status=404)
-        status, value = generate_thumbnail(video, data_file, force=bool(request.args.get("force")))
-        if status == "ok":
-            vdb.set(video_id, thumb_path=value, thumb_status="ok", thumb_error="")
-            return send_file(value)
-        vdb.set(video_id, thumb_status="error", thumb_error=value)
-        return Response(placeholder_svg("暂无缩略图"), mimetype="image/svg+xml")
+        if video.get("thumb_status") == "ok" and os.path.isfile(video.get("thumb_path") or ""):
+            return send_file(video["thumb_path"])
+        if request.args.get("force"):
+            status, value = generate_thumbnail(video, data_file, force=True)
+            if status == "ok":
+                vdb.set(video_id, thumb_path=value, thumb_status="ok", thumb_error="")
+                return send_file(value)
+            vdb.set(video_id, thumb_status="error", thumb_error=value)
+            return Response(placeholder_svg("暂无缩略图"), mimetype="image/svg+xml")
+        # 普通墙/首页绝不在请求线程执行 FFmpeg；骨架图由后台队列完成后替换。
+        thumb_runner.ensure(video_id)
+        return Response(placeholder_svg("封面生成中"), mimetype="image/svg+xml", status=202)
+
+    @app.route("/api/video_thumb_status")
+    def api_video_thumb_status():
+        try:
+            ids = list(dict.fromkeys(int(x) for x in request.args.get("ids", "").split(",") if x))[:200]
+        except ValueError:
+            return jsonify({"ok": False, "message": "视频 id 无效"}), 400
+        return jsonify({"ok": True, **thumb_runner.status(ids)})
 
     @app.route("/api/video_favorite/<int:video_id>", methods=["POST"])
     def api_video_favorite(video_id: int):
@@ -773,6 +811,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                   "last_played": time.time()}
         if data.get("count_play"):
             fields["play_count"] = int(video["play_count"] or 0) + 1
+            oplog.log("VIDEO-PROGRESS", f"开始播放《{video['title']}》：{seconds:.1f}s，第 {fields['play_count']} 次")
+        if status == "watched" and video.get("watch_status") != "watched":
+            oplog.log("VIDEO-PROGRESS", f"看完《{video['title']}》：{seconds:.1f}s / {duration:.1f}s")
         vdb.set(video_id, **fields)
         return jsonify({"ok": True, "seconds": seconds, "watch_status": status})
 
@@ -806,7 +847,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not video:
             return jsonify({"ok": False, "message": "视频不存在"}), 404
         controller = app.config["MPV_CONTROLLER"]
-        controller.mpv_bin = settings.get("mpv_path") or "mpv"
+        controller.mpv_bin = resolve_media_binary("mpv", settings.get("mpv_path") or "mpv")
         was_same = controller.video_id == video_id and controller.status().get("connected")
         try:
             state = controller.launch(video, int(settings.get("video_preview_volume") or 0))
@@ -836,7 +877,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": "当前视频没有已连接的 mpv，请先启动"}), 409
         data = request.get_json(silent=True) or {}
         action = str(data.get("action") or "")
-        if action not in {"pause", "seek", "seek_absolute", "frame_step", "frame_back", "volume", "mute", "quit"}:
+        if action not in {"pause", "seek", "seek_absolute", "frame_step", "frame_back", "volume", "mute", "fullscreen", "quit"}:
             return jsonify({"ok": False, "message": "不支持的 mpv 操作"}), 400
         try:
             state = controller.action(action, data.get("value"))
@@ -900,6 +941,36 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         oplog.log("VIDEO-PBF", f"#{video_id} 只读导入 {result['imported']}，重复 {result['duplicate']}；原文件未修改")
         return jsonify({"ok": True, **result, "bookmarks": vdb.bookmarks(video_id),
                         "message": f"导入 {result['imported']} 条，跳过重复 {result['duplicate']} 条；PotPlayer 原文件未修改"})
+
+    @app.route("/api/video_bookmarks/<int:video_id>/upload_pbf", methods=["POST"])
+    def api_video_upload_pbf(video_id: int):
+        from tgl.core.pbf import MAX_PBF_BYTES, parse_pbf
+        import uuid
+        if not vdb.get(video_id):
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        upload = request.files.get("file")
+        if not upload or not (upload.filename or "").casefold().endswith(".pbf"):
+            return jsonify({"ok": False, "message": "请选择 .pbf 文件"}), 400
+        blob = upload.read(MAX_PBF_BYTES + 1)
+        if len(blob) > MAX_PBF_BYTES:
+            return jsonify({"ok": False, "message": "PBF 超过 64MB 上限"}), 400
+        os.makedirs(data_file("imports"), exist_ok=True)
+        temp_path = data_file(os.path.join("imports", f"pbf_{uuid.uuid4().hex}.pbf"))
+        try:
+            with open(temp_path, "wb") as f:
+                f.write(blob)
+            parsed = parse_pbf(temp_path)
+            result = vdb.import_pbf_bookmarks(video_id, parsed["bookmarks"])
+        except (OSError, ValueError, UnicodeError) as e:
+            return jsonify({"ok": False, "message": f"PBF 读取失败：{e}"}), 400
+        finally:
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+        oplog.log("VIDEO-PBF", f"#{video_id} 上传只读导入 {result['imported']}，重复 {result['duplicate']}；原文件未修改")
+        return jsonify({"ok": True, **result, "bookmarks": vdb.bookmarks(video_id),
+                        "message": f"导入 {result['imported']} 条，跳过重复 {result['duplicate']} 条；原 PBF 未覆盖，上传暂存已清理"})
 
     @app.route("/media/video/<int:video_id>", methods=["GET", "HEAD"])
     def video_stream(video_id: int):
@@ -978,8 +1049,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         g = db.get_game(game_id)
         if not g:
             return redirect(url_for("index"))
-        # TCY 2026-12-03 FB8：手写图片目录优先（覆盖详情页九宫格来源，空串恢复自动扫描）
-        _img_dir = (g.get("image_dir_manual") or "").strip()
+        from tgl.core.steam_screenshots import default_steam_client_roots
+        steam_roots = (settings.get("steam_client_roots") or []) or default_steam_client_roots()
+        steam_ids = (g.get("codes") or {}).get("steam") or []
+        db.bind_steam_screenshot(g["path"], steam_ids, steam_roots)
+        g = db.get_game(game_id)
+        # 手写目录 > 唯一 Steam 官方截图目录 > 原目录图片识别；均只读。
+        _img_dir = (g.get("image_dir_manual") or g.get("screenshot_dir") or "").strip()
         if _img_dir and os.path.isdir(_img_dir):
             imgs = covers.list_images(_img_dir, subdirs=True)
         else:
@@ -1176,6 +1252,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 settings.update(bg_custom="")
             video_roots = [ln.strip() for ln in
                            request.form.get("video_scan_roots", "").splitlines() if ln.strip()]
+            steam_roots = [ln.strip() for ln in
+                           request.form.get("steam_client_roots", "").splitlines() if ln.strip()]
             try:
                 preview_volume = max(0, min(100, int(request.form.get("video_preview_volume", 0) or 0)))
             except ValueError:
@@ -1183,6 +1261,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             settings.update(
                 scan_roots=scan_roots,
                 video_scan_roots=video_roots,
+                steam_client_roots=steam_roots,
                 video_preview_volume=preview_volume,
                 mpv_path=request.form.get("mpv_path", "").strip() or "mpv",
                 page_size=page_size,
@@ -1204,11 +1283,35 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                roots_show=roots_show,
                                bg_custom=bg_custom,
                                saved=request.args.get("saved"),
+                               shortcut_actions=SHORTCUT_ACTIONS,
+                               shortcuts=validated_shortcuts(settings.get("media_shortcuts") or {}),
                                missing_n=db.count_missing(),
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running,
                                recovery_queue=recovery_mod.load_queue(),
                                trash_items=trash_mod.list_items())
+
+    @app.route("/api/media_shortcuts", methods=["POST"])
+    def api_media_shortcuts():
+        data = request.get_json(silent=True) or {}
+        try:
+            normalized = validated_shortcuts(data)
+        except ValueError as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+        settings.update(media_shortcuts={} if not data else normalized)
+        oplog.log("SHORTCUTS", "播放器快捷键设置已保存" if data else "播放器快捷键恢复默认")
+        return jsonify({"ok": True, "shortcuts": normalized, "message": "快捷键已保存"})
+
+    @app.route("/api/video_playlist/<int:video_id>")
+    def api_video_playlist(video_id: int):
+        videos = vdb.list()
+        index = next((i for i, v in enumerate(videos) if v["id"] == video_id), -1)
+        if index < 0:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        return jsonify({"ok": True, "videos": [{"id": v["id"], "title": v["title"]} for v in videos],
+                        "current_index": index,
+                        "prev_id": videos[index - 1]["id"] if index > 0 else None,
+                        "next_id": videos[index + 1]["id"] if index + 1 < len(videos) else None})
 
     # ------------------------------------------------ 动作
     @app.route("/api/recover_confirm", methods=["POST"])
@@ -2328,7 +2431,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts", "active_library", "video_scan_roots",
                                  "video_preview_volume", "mpv_path", "library_platforms",
-                                 "batch_platforms") + cred_keys
+                                 "steam_client_roots", "media_shortcuts", "batch_platforms") + cred_keys
                                 if settings.get(k) is not None}}
         cover_bundles: dict[str, str] = {}   # basename -> 绝对路径（zip 收录）
         for g in db.list_games():
@@ -2389,7 +2492,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                if k in ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                         "port", "dlsite_cookie", "proxy", "cover_exts",
                                         "active_library", "video_scan_roots", "video_preview_volume",
-                                        "mpv_path", "library_platforms", "batch_platforms")})
+                                        "mpv_path", "library_platforms", "steam_client_roots",
+                                        "media_shortcuts", "batch_platforms")})
         by_path = {g["path"]: g for g in db.list_games()}
         # A3（外部审查）：换盘/路径变后 path 匹配失效——加番号兑底匹配
         by_code = {}

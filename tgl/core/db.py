@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS games (
     rating         INTEGER DEFAULT 0,          -- 0-5
     notes          TEXT DEFAULT '',
     cover_path     TEXT DEFAULT '',
+    screenshot_dir TEXT DEFAULT '',            -- Steam 官方截图目录（自动发现，只读）
     launch_mode    TEXT DEFAULT 'direct',      -- direct / mtool
     exe_candidates TEXT NOT NULL DEFAULT '[]', -- JSON 数组
     status         TEXT DEFAULT 'active',      -- active / missing
@@ -70,6 +71,8 @@ class GameDB:
         os.makedirs(os.path.dirname(os.path.abspath(db_path)) or ".", exist_ok=True)
         self.conn = _LockedConn(sqlite3.connect(db_path, check_same_thread=False))
         self.conn.executescript(SCHEMA)
+        if "screenshot_dir" not in [r["name"] for r in self.conn.execute("PRAGMA table_info(games)")]:
+            self.conn.execute("ALTER TABLE games ADD COLUMN screenshot_dir TEXT DEFAULT ''")
         # 轻量迁移：exe_override 列（老库兼容）
         cols = [r["name"] for r in self.conn.execute("PRAGMA table_info(games)")]
         if "exe_override" not in cols:
@@ -305,6 +308,18 @@ class GameDB:
     def get_game_by_path(self, path: str):
         row = self.conn.execute("SELECT * FROM games WHERE path=?", (path,)).fetchone()
         return self._rows_to_dicts([row])[0] if row else None
+
+    def bind_steam_screenshot(self, path: str, appids: list[str], client_roots: list[str]) -> bool:
+        """唯一官方截图目录可自动绑定；多账号不猜，手写目录在视图层另行优先。"""
+        from .steam_screenshots import auto_screenshot_dir
+        game = self.get_game_by_path(path)
+        if not game:
+            return False
+        target = auto_screenshot_dir(appids[0], client_roots) if len(appids or []) == 1 else ""
+        if target == (game.get("screenshot_dir") or ""):
+            return False
+        self._set(game["id"], screenshot_dir=target)
+        return True
 
     def merge_steam_identity(self, path: str, scanned_codes: dict, official_title: str = "") -> bool:
         """增量跳过的老记录也可被官方清单补 AppID；只改身份，不碰扫描/人工字段。"""

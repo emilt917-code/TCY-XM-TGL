@@ -4,15 +4,36 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 import threading
 from html import escape
 
 _THUMBNAIL_SLOTS = threading.BoundedSemaphore(2)
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+
+
+def resolve_media_binary(name: str, configured: str = "") -> str:
+    """自定义路径优先，其次随包 vendor，最后 PATH；绝不静默改成另一个播放器。"""
+    if configured and configured.casefold() not in {name.casefold(), (name + ".exe").casefold()}:
+        return configured
+    exe = name + ".exe" if os.name == "nt" else name
+    roots = [getattr(sys, "_MEIPASS", ""), os.path.dirname(sys.executable),
+             os.path.dirname(os.path.dirname(os.path.dirname(__file__)))]
+    for root in roots:
+        if not root:
+            continue
+        for candidate in (os.path.join(root, "vendor", exe), os.path.join(root, exe)):
+            if os.path.isfile(candidate):
+                return candidate
+    return shutil.which(name) or configured or name
 
 
 def capabilities() -> dict:
-    return {name: {"available": bool(shutil.which(name)), "path": shutil.which(name) or ""}
-            for name in ("ffmpeg", "ffprobe", "mpv")}
+    result = {}
+    for name in ("ffmpeg", "ffprobe", "mpv"):
+        path = resolve_media_binary(name)
+        result[name] = {"available": bool(shutil.which(path) or os.path.isfile(path)), "path": path}
+    return result
 
 
 def placeholder_svg(text: str = "视频") -> str:
@@ -36,9 +57,10 @@ def generate_thumbnail(video: dict, data_file_fn, ffmpeg_bin: str = "ffmpeg",
         seconds = max(0.0, min(10.0, (video.get("duration_seconds") or 0) * 0.1))
         with _THUMBNAIL_SLOTS:
             result = subprocess.run([
-                ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-ss", f"{seconds:.3f}",
+                resolve_media_binary("ffmpeg", ffmpeg_bin), "-hide_banner", "-loglevel", "error", "-ss", f"{seconds:.3f}",
                 "-i", video["path"], "-frames:v", "1", "-vf", "scale=480:-2",
-                "-q:v", "3", "-y", temp], capture_output=True, timeout=25, check=False)
+                "-q:v", "3", "-y", temp], capture_output=True, timeout=25, check=False,
+                creationflags=NO_WINDOW)
         if result.returncode != 0 or not os.path.isfile(temp) or os.path.getsize(temp) == 0:
             err = (result.stderr or b"").decode("utf-8", "replace").strip()
             raise RuntimeError(err[:200] or "FFmpeg 未生成有效图片")

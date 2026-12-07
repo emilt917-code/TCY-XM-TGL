@@ -17,6 +17,8 @@ DEFAULTS = {
     "library_platforms": [],        # 顶部平台库范围：[]=总库；多选并集；none=未识别（独立普通筛选）
     "active_library": "game",       # 当前媒体库：game/video（image 后续）
     "video_scan_roots": [],         # 视频扫描根（与游戏根完全分离）
+    "steam_client_roots": [],       # Steam 客户端路径（截图 userdata；非库 common）
+    "media_shortcuts": {},          # 播放器动作→键位；空值用默认动作注册表
     "video_preview_volume": 0,      # 墙内预览默认静音，用户可开启 0-100
     "mpv_path": "mpv",              # 完整播放器路径（未安装不阻塞扫描/预览）
     "cover_exts": [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"],

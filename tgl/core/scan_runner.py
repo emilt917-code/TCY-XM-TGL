@@ -84,6 +84,8 @@ class ScanRunner:
             # 某根不可读（盘没挂）只跳过该根并提示，不误伤其他根的游戏。
             nested_skip = [0]
             steam_enriched = 0
+            from .steam_screenshots import default_steam_client_roots
+            steam_client_roots = (self.settings.get("steam_client_roots") or []) or default_steam_client_roots()
             new_entries = []   # 本轮新建记录的目录（改名找回候选，TCY 2026-12-05）
             for root in roots:
                 try:
@@ -110,6 +112,7 @@ class ScanRunner:
                                        skip_under, _on_nested_skip,
                                        manifest_map=steam_map):
                     seen.add(entry.path)
+                    self.db.bind_steam_screenshot(entry.path, (entry.codes or {}).get("steam") or [], steam_client_roots)
                     if entry.unchanged:
                         if entry.codes.get("steam") and self.db.merge_steam_identity(
                                 entry.path, entry.codes, entry.title):

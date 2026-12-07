@@ -57,3 +57,9 @@ repro_*
 TGL全量导出*.zip
 TGL全量导出*.json
 TGL评分导出*.csv
+
+# 公开媒体二进制与解压缓存不入库；来源/许可文本可追踪
+vendor/
+!vendor/SOURCES.json
+!vendor/licenses/
+!vendor/licenses/**

@@ -80,7 +80,7 @@ def test_b8_invalid_sort_safe_fallback(tmp_path):
     app = create_app(db_path=str(tmp_path / "db.sqlite"),
                      settings_path=str(tmp_path / "st.json"))
     # 排序重构后：未知/注入参数安全回退默认排序（不进 SQL 层，注入天然无效）
-    r = app.test_client().get("/?sort=DROP%20TABLE")
+    r = app.test_client().get("/wall?sort=DROP%20TABLE")
     assert r.status_code == 200
     assert "DROP TABLE" not in r.data.decode()[:2000]
 
@@ -748,10 +748,10 @@ def test_version_extract_filter_manual(tmp_path):
     runner.force = True
     runner._run()
     c = app.test_client()
-    html = c.get("/").data.decode()
+    html = c.get("/wall").data.decode()
     assert "v1.06" in html and "v2.0" in html, "版本 chips 渲染"
     # 筛选 v1.06 → 只剩 a（新排序参数下 filters 仍生效）
-    r = c.get("/?version=1.06")
+    r = c.get("/wall?version=1.06")
     data = r.data.decode()
     assert "RJ01576207" in data and "RJ01576208" not in data
     # 手写覆盖 c（无目录名版本）+ 重扫不丢
@@ -941,14 +941,14 @@ def test_pager_after_track_and_sort_dropdown(tmp_path):
     app.config["SETTINGS"].update(scan_root=str(games), page_size=2)
     runner = app.config["SCAN_RUNNER"]; runner.force = True; runner._run()
     c = app.test_client()
-    html = c.get("/").data.decode()
+    html = c.get("/wall").data.decode()
     assert html.find("scanbar-track") < html.find('class="pager"'), \
         "分页条应在进度条下方"
     assert "下一页" in html and "第 1 / 2 页" in html
     # 排序下拉：单字段 + 方向按钮 + sort_defaults
     assert 'id="sort-field"' in html and 'id="sort-dir"' in html
     assert "sort_defaults" not in html  # tojson 只留数据
-    r = c.get("/?sortfield=rating&sortdir=asc")
+    r = c.get("/wall?sortfield=rating&sortdir=asc")
     assert r.status_code == 200
 
 
@@ -998,7 +998,7 @@ def test_play_status_filter_and_edit(tmp_path):
     # 非法值 400
     assert c.post(f"/api/edit_meta/{ida}", data={"play_status": "xxx"}).status_code == 400
     # 首页筛选 playing → 只显示 a，角标渲染
-    html = c.get("/?play_status=playing").data.decode()
+    html = c.get("/wall?play_status=playing").data.decode()
     assert "RJ01576207" in html and "RJ01576208" not in html
     assert "ps-playing" in html
     # chips 渲染
@@ -1210,10 +1210,10 @@ def test_manual_record_visible_after_create(tmp_path):
     r = c.post("/api/create_manual", data={"name": "11"})
     gid = r.get_json()["id"]
     # 搜索命中（可发现性核心保证）
-    html = c.get("/?q=11").data.decode()
+    html = c.get("/wall?q=11").data.decode()
     assert str(gid) in set(_re.findall(r"/game/(\d+)", html)), "搜索 q=11 应命中"
     # 空结果提示存在
-    html = c.get("/?q=不存在关键词zzz").data.decode()
+    html = c.get("/wall?q=不存在关键词zzz").data.decode()
     assert "empty-hint" in html and "清除筛选" in html
 
 
@@ -1787,7 +1787,7 @@ def test_play_status_block_label_rendered(tmp_path):
     st.update(scan_root=str(games))
     gid = db.upsert_from_scan(scan(str(games))[0])
     db._set(gid, play_status="playing")
-    r = app.test_client().get("/")
+    r = app.test_client().get("/wall")
     assert r.status_code == 200
     assert "ps-block-label".encode() in r.data and "在玩".encode() in r.data
 
@@ -1807,12 +1807,12 @@ def test_filter_group_auto_open_when_selected(tmp_path):
     db.upsert_from_scan(scan(str(games))[0])
     import re as _re
     c = app.test_client()
-    html = c.get("/").data.decode()
+    html = c.get("/wall").data.decode()
     # 默认：分组折叠（无 open 属性；Jinja 空属性留尾空格）
     tags = _re.findall(r'<details class="fsub"[^>]*>', html)
     assert tags and all("open" not in t for t in tags)
     # 选中标签后：仍默认折叠（TCY 2026-12-05 拍板恢复简单，撤销 d76a0ab 选中自动展开）
-    html = c.get("/?tag=ADV").data.decode()
+    html = c.get("/wall?tag=ADV").data.decode()
     assert '<details class="fsub" open>' not in html
 
 
@@ -1857,12 +1857,12 @@ def test_filter_panel_manual_apply(tmp_path):
     st.update(scan_root=str(games))
     db.upsert_from_scan(scan(str(games))[0])
     c = app.test_client()
-    html = c.get("/").data.decode()
+    html = c.get("/wall").data.decode()
     assert 'id="fp-apply"' in html                          # 应用按钮存在
     assert "chipsForm').submit()" not in html               # 无自动提交
     assert "_fpMarkDirty" in html                           # 点选仅标记待应用
     assert 'id="filterpanel" open' not in html              # 默认折叠
-    html2 = c.get("/?_fp=1&play_status=playing").data.decode()
+    html2 = c.get("/wall?_fp=1&play_status=playing").data.decode()
     assert 'id="filterpanel" open' not in html2             # _fp 记忆已撤，始终默认折叠
 
 

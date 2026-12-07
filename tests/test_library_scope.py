@@ -26,7 +26,7 @@ def _app(tmp_path):
 def test_scope_uses_platform_membership_not_single_main_platform(tmp_path):
     app = _app(tmp_path)
     app.config["SETTINGS"].update(library_platforms=["steam"])
-    html = app.test_client().get("/").get_data(as_text=True)
+    html = app.test_client().get("/wall").get_data(as_text=True)
     assert "双平台游戏" in html       # 主显示为 DLsite，但仍属于 Steam 库
     assert "Steam独立游戏" in html
     assert "无平台游戏" not in html and "FANZA游戏" not in html
@@ -38,9 +38,9 @@ def test_scope_multi_select_stats_and_regular_filter_and(tmp_path):
     app = _app(tmp_path)
     app.config["SETTINGS"].update(library_platforms=["dlsite", "steam"])
     c = app.test_client()
-    html = c.get("/").get_data(as_text=True)
+    html = c.get("/wall").get_data(as_text=True)
     assert "当前范围：2 款" in html and "3.00 GB" in html
-    filtered = c.get("/?engine=Unity").get_data(as_text=True)
+    filtered = c.get("/wall?engine=Unity").get_data(as_text=True)
     assert "双平台游戏" in filtered and "Steam独立游戏" not in filtered
     assert "无平台游戏" not in filtered
     assert "结果 1 / 当前范围 2" in filtered
@@ -52,8 +52,8 @@ def test_scope_none_api_persistence_and_legacy_mapping(tmp_path):
     c = app.test_client()
     assert c.post("/api/library_platforms", json={"platforms": ["none"]}).get_json()["ok"]
     assert Settings(st.path).get("library_platforms") == ["none"]
-    html = c.get("/").get_data(as_text=True)
+    html = c.get("/wall").get_data(as_text=True)
     assert "无平台游戏" in html and "双平台游戏" not in html
     assert c.post("/api/library_platforms", json={"platforms": ["none", "steam"]}).status_code == 400
-    assert c.get("/?platform=steam").status_code == 200
+    assert c.get("/wall?platform=steam").status_code == 200
     assert Settings(st.path).get("library_platforms") == ["steam"]

@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}首页 · TGL 综合媒体库{% endblock %}
+{% block content %}
+<style>
+.home-main{max-width:1500px}.home-hero{min-height:calc(100vh - 130px);display:flex;flex-direction:column;justify-content:center;position:relative;padding:42px 0 64px;overflow:hidden}.home-orb{position:absolute;width:500px;height:500px;border-radius:50%;filter:blur(100px);opacity:.18;pointer-events:none;animation:homeFloat 14s ease-in-out infinite alternate}.home-orb.one{background:#5e5ce6;top:-160px;right:2%}.home-orb.two{background:#0a84ff;bottom:-240px;left:-100px;animation-delay:-6s}.home-eyebrow{color:#a9a9b5;letter-spacing:.12em;font-size:13px;margin:0 0 20px}.home-title{font-size:clamp(44px,6vw,84px);line-height:1.04;letter-spacing:-.055em;max-width:950px;margin:0 0 22px;background:linear-gradient(120deg,#fff 20%,#b5c8ff 60%,#d6b5ff);-webkit-background-clip:text;background-clip:text;color:transparent}.home-subtitle{color:#aaaab7;font-size:clamp(16px,1.8vw,23px);max-width:720px;line-height:1.6;margin:0 0 42px}.home-libraries{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;position:relative;z-index:1}.home-library{position:relative;min-height:290px;padding:24px;border-radius:24px;border:1px solid rgba(255,255,255,.14);overflow:hidden;color:#fff;text-decoration:none;background:linear-gradient(145deg,rgba(43,45,68,.82),rgba(18,19,29,.88));box-shadow:0 20px 60px rgba(0,0,0,.24);transition:transform .35s cubic-bezier(.2,.7,.2,1),border-color .3s,box-shadow .3s}.home-library:hover{transform:translateY(-8px);border-color:rgba(163,192,255,.55);box-shadow:0 30px 70px rgba(0,0,0,.4)}.home-library.video:hover{border-color:rgba(198,166,255,.6)}.home-library.future{opacity:.55;cursor:default}.home-library.future:hover{transform:none}.home-library-icon{font-size:36px;color:#91c9ff;margin-bottom:24px}.home-library.video .home-library-icon{color:#ceb0ff}.home-library-name{font-size:28px;font-weight:700;margin:0 0 6px;letter-spacing:-.03em}.home-library-count{font-size:14px;color:#b9bac7}.home-library-description{font-size:13px;color:#9b9dad;line-height:1.65;max-width:90%;margin-top:12px}.home-covers{position:absolute;bottom:-18px;right:-15px;display:flex;align-items:flex-end;height:145px;transform:rotate(-8deg);opacity:.7;transition:transform .4s}.home-library:hover .home-covers{transform:rotate(-5deg) translateY(-6px)}.home-covers img{width:86px;height:112px;object-fit:cover;border-radius:9px;margin-left:-26px;border:2px solid rgba(255,255,255,.16);box-shadow:0 10px 24px #0008}.home-covers img:nth-child(2n){transform:translateY(-18px)}.home-empty-cover{display:flex;align-items:flex-end;justify-content:center;width:190px;height:100px;color:#757b91;font-size:12px}.home-scroll{display:flex;justify-content:center;margin-top:38px;color:#858796;font-size:13px;text-decoration:none}.home-scroll .ic{font-size:22px;animation:homeDown 2s infinite}.home-story{padding:8vh 0 14vh}.home-story-heading{text-align:center;font-size:clamp(30px,4vw,52px);letter-spacing:-.035em;margin:0 0 12px}.home-story-intro{text-align:center;color:#9698a8;margin:0 auto 54px;max-width:660px;line-height:1.8}.home-story-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.home-story-card{padding:28px 24px;min-height:210px;border:1px solid rgba(255,255,255,.1);border-radius:20px;background:rgba(21,23,34,.6)}.home-story-number{color:#87bfff;font:12px Consolas,monospace;letter-spacing:.15em}.home-story-card h3{font-size:22px;margin:18px 0 12px}.home-story-card p{color:#999eae;line-height:1.8;font-size:14px}.home-reveal{opacity:0;transform:translateY(24px);transition:opacity .7s,transform .7s}.home-reveal.visible{opacity:1;transform:translateY(0)}.home-story-card:nth-child(2){transition-delay:.08s}.home-story-card:nth-child(3){transition-delay:.16s}body.home-leaving{opacity:0;transform:translateY(8px);transition:opacity .16s,transform .16s}@keyframes homeFloat{to{transform:translate(50px,60px) scale(1.15)}}@keyframes homeDown{50%{transform:translateY(6px)}}@media(max-width:950px){.home-libraries{grid-template-columns:1fr}.home-library{min-height:210px}.home-story-grid{grid-template-columns:1fr}.home-covers{height:120px;opacity:.4}.home-title{font-size:52px}}@media(prefers-reduced-motion:reduce){.home-orb,.home-scroll .ic{animation:none}.home-library,.home-covers,body.home-leaving{transition:none}.home-reveal{opacity:1;transform:none;transition:none}}
+</style>
+<div class="home-main">
+<section class="home-hero" aria-labelledby="home-title">
+  <div class="home-orb one"></div><div class="home-orb two"></div>
+  <p class="home-eyebrow">TGL · TCY’S GENERAL LIBRARY</p>
+  <h1 class="home-title" id="home-title">你的媒体，<br>各得其所。</h1>
+  <p class="home-subtitle">One library for your games, videos, and photos.<br>游戏、视频与图片，各自有适合它的浏览方式。</p>
+  <div class="home-libraries">
+    <a class="home-library game" href="{{ url_for('index') }}" title="进入游戏库封面墙，浏览、筛选、管理与启动游戏">
+      <div class="home-library-icon"><span class="ic" data-icon="ph:game-controller"></span></div>
+      <h2 class="home-library-name">游戏库</h2>
+      <div class="home-library-count"><span class="home-count" data-target="{{ game_stats.total }}">0</span> 款游戏 · 进入封面墙</div>
+      <p class="home-library-description">多平台元数据、封面、启动与游玩统计。</p>
+      <div class="home-covers" aria-hidden="true">{% for g in games %}<img src="{{ url_for('cover', game_id=g.id) }}" alt="" loading="lazy">{% endfor %}</div>
+    </a>
+    <a class="home-library video" href="{{ url_for('videos_page') }}" title="进入视频库，扫描、预览、书签与播放">
+      <div class="home-library-icon"><span class="ic" data-icon="ph:video-camera"></span></div>
+      <h2 class="home-library-name">视频库</h2>
+      <div class="home-library-count"><span class="home-count" data-target="{{ video_stats.total }}">0</span> 部视频 · 进入视频墙</div>
+      <p class="home-library-description">本地扫描、预览、播放进度与书签。</p>
+      <div class="home-covers" aria-hidden="true">{% for v in videos %}<img src="{{ url_for('video_cover', video_id=v.id) }}" alt="" loading="lazy">{% endfor %}{% if not videos %}<div class="home-empty-cover">已生成的视频缩略图将在这里展示</div>{% endif %}</div>
+    </a>
+    <div class="home-library future" title="图片库尚未实施，待视频工作区完善后建设" aria-disabled="true">
+      <div class="home-library-icon"><span class="ic" data-icon="ph:images"></span></div>
+      <h2 class="home-library-name">图片库</h2>
+      <div class="home-library-count">后续建设 · 独立工作区</div>
+      <p class="home-library-description">相册、图片、标签与自定义分类。不是视频页的附属列表。</p>
+    </div>
+  </div>
+  <a class="home-scroll" href="#home-story"><span class="ic" data-icon="ph:arrow-down"></span> 向下了解当前框架</a>
+</section>
+<section class="home-story" id="home-story">
+  <h2 class="home-story-heading home-reveal">统一入口，不混在一起。</h2>
+  <p class="home-story-intro home-reveal">这是三库工作区的入口框架。后续内容会随真实媒体能力逐步补齐，不在这里把规划写成已完成。</p>
+  <div class="home-story-grid">
+    <article class="home-story-card home-reveal"><span class="home-story-number">01 / 游戏</span><h3>保留熟悉的工作流</h3><p>原来的游戏封面墙完整保留为独立工作区。多平台资料、启动、筛选和统计仍在这里，不被媒体库改造打断。</p></article>
+    <article class="home-story-card home-reveal"><span class="home-story-number">02 / 视频</span><h3>从库到播放器</h3><p>视频扫描、缩略图、观看进度、书签和 mpv 控制正在逐步形成完整链路。网页预览与外部播放器各司其职。</p></article>
+    <article class="home-story-card home-reveal"><span class="home-story-number">03 / 图片</span><h3>留给专业的分类方式</h3><p>图片库将采用独立数据表与相册结构。EXIF、收藏、标签和自定义分类等能力，将在后续阶段单独验收。</p></article>
+  </div>
+</section>
+</div>
+<script>
+(() => {
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const reveals = document.querySelectorAll('.home-reveal');
+  if (reduced || !('IntersectionObserver' in window)) reveals.forEach(el => el.classList.add('visible'));
+  else { const observer = new IntersectionObserver(entries => entries.forEach(entry => { if (entry.isIntersecting) { entry.target.classList.add('visible'); observer.unobserve(entry.target); } }), {threshold:.12}); reveals.forEach(el => observer.observe(el)); }
+  document.querySelectorAll('.home-count').forEach(el => {
+    const target = Number(el.dataset.target || 0);
+    if (reduced || !target) { el.textContent = target; return; }
+    const start = performance.now();
+    function tick(now) { const p = Math.min(1, (now - start) / 650); el.textContent = Math.floor(target * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(tick); }
+    requestAnimationFrame(tick);
+  });
+  if (!reduced) document.querySelectorAll('.home-library[href]').forEach(link => link.addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault(); document.body.classList.add('home-leaving'); setTimeout(() => { window.location.href = link.href; }, 150);
+  }));
+})();
+</script>
+{% endblock %}

@@ -1,6 +1,10 @@
-# TGL — TCY's Game Library
+# TGL 综合媒体库 — TCY's General Library
 
-本地游戏库可视化管理工具（便携单文件，本地 Web，数据不出网）。
+本地优先的游戏、视频与图片管理工具（便携单文件，本地 Web）。个人数据保存在本地；仅主动抓取元数据或检查更新时联网。图片库后续独立建设。
+
+- `/`：三库入口首页，大卡、封面与滚动介绍框架；`/wall`：完整游戏封面墙，旧筛选链接自动迁移。
+- 游戏：多平台元数据、筛选、启动、游玩统计；Steam 官方截图目录唯一候选自动绑定（手写图片目录优先）。
+- 视频：扫描、后台缩略图、观看进度、书签/PBF、播放列表、mpv IPC；快捷键可在设置页编辑。
 
 ![status](https://img.shields.io/badge/status-stable--v0.1.3.0-blue)
 
@@ -83,10 +87,15 @@ Flask + Jinja2 + 原生 JS + Chart.js + SQLite。打包：PyInstaller。
 
 ```powershell
 python run.py            # 开发运行 http://127.0.0.1:8081
-.venv\Scripts\python check.py   # 功能完整性校验（9 项，改码后必须全绿）
+.venv\Scripts\python check.py   # 功能完整性校验（11 项，改码后必须全绿）
 pytest tests/ -q                # 单元测试
-build_win.bat            # Windows 打包 → dist\TGL.exe
+prepare_media_win.ps1    # 准备官方 x64 mpv/FFmpeg/FFprobe 到 vendor，记录来源与 SHA256
+build_win.bat            # 检查媒体缺件 → Windows 打包 → dist\TGL.exe
 ```
+
+## Windows 媒体程序与打包
+
+在项目根目录执行 `build_win.bat`。缺少 `vendor/mpv.exe`、`ffmpeg.exe`、`ffprobe.exe` 时，脚本调用 `prepare_media_win.ps1`，从已核实的 shinchiro 官方 Windows x64 发布资产准备程序和必要 DLL；缺件或下载/解压失败即停止，不产出缺少媒体功能的假完整包。二进制与解压缓存不入 git，公开来源/许可文本可追踪。自定义 mpv 完整路径优先，默认则查随包 vendor，再查系统 PATH。实际打包与播放以 Windows 实机验证为准。
 
 ## 版本
 

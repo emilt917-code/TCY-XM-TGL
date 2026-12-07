@@ -50,7 +50,7 @@ def c1_pytest() -> str:
 
 def c2_assets() -> str:
     required = [
-        "tgl/web/templates/base.html", "tgl/web/templates/index.html",
+        "tgl/web/templates/base.html", "tgl/web/templates/home.html", "tgl/web/templates/index.html",
         "tgl/web/templates/game.html", "tgl/web/templates/_platform_card.html",
         "tgl/web/templates/settings.html", "tgl/web/templates/videos.html",
         "tgl/web/templates/video_player.html",
@@ -74,7 +74,7 @@ def c3_schema() -> str:
     need = {"path", "folder_name", "game_root", "codes", "primary_code",
             "title", "title_manual", "date", "size_bytes", "size_mb",
             "engine", "tags", "rating", "notes", "cover_path",
-            "launch_mode", "exe_candidates", "exe_override", "dlsite_meta",
+            "launch_mode", "exe_candidates", "exe_override", "dlsite_meta", "screenshot_dir",
             "platform", "platform_manual", "platform_meta_manual",
             "fanza_meta", "steam_meta", "vndb_meta",
             "status", "created_at", "updated_at"}
@@ -279,6 +279,13 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/video_player.html", "mpv-controls", "mpv 播放页控制链"),
     ("tgl/web/app.py", "oplog.log(\"LAUNCH\"", "启动操作落日志"),
     ("tgl/core/launcher.py", "_resolve_full", "相对路径 exe 补全（二次启动失败事故）"),
+    ("tgl/web/templates/home.html", "home-libraries", "三库首页大卡与滚动框架"),
+    ("tgl/core/thumb_runner.py", "class ThumbnailRunner", "后台缩略图去重队列"),
+    ("tgl/core/steam_screenshots.py", "auto_screenshot_dir", "Steam 官方截图目录唯一绑定"),
+    ("tgl/core/shortcuts.py", "DEFAULT_SHORTCUTS", "播放器快捷键单一注册表"),
+    ("tgl/web/templates/video_player.html", "playlist-select", "播放列表与前后切换"),
+    ("tgl/web/app.py", "upload_pbf", "PBF 文件选择上传与暂存清理"),
+    ("tgl/core/media_tools.py", "CREATE_NO_WINDOW", "Windows 媒体子进程隐藏窗口"),
 ]
 
 
@@ -326,6 +333,22 @@ def c10_routes() -> str:
     return f"{len(routes)} 条路由与模板调用全部对齐"
 
 
+def c11_branding_and_vendor_contract() -> str:
+    stale = []
+    for path in (ROOT / "tgl" / "web" / "templates").glob("*.html"):
+        if "TCY's Game Library" in path.read_text(encoding="utf-8"):
+            stale.append(path.name)
+    if stale:
+        raise AssertionError(f"模板仍含旧工具名: {stale}")
+    for name in ("mpv.exe", "ffmpeg.exe", "ffprobe.exe"):
+        if name not in (ROOT / "build_win.bat").read_text(encoding="utf-8"):
+            raise AssertionError(f"构建缺件门禁漏 {name}")
+    spec = (ROOT / "TGL.spec").read_text(encoding="utf-8")
+    if "vendor_binaries" not in spec:
+        raise AssertionError("TGL.spec 未收集 vendor 媒体程序")
+    return "品牌无旧工具名；媒体程序准备/随包/缺件失败链齐"
+
+
 def main() -> int:
     print("=" * 56)
     print("TGL 功能完整性校验")
@@ -340,6 +363,7 @@ def main() -> int:
     check("C8 跨模块 import AST 校验（幽灵 import 锁）", c8_imports)
     check("C9 行为特征锚点（调用链断裂锁）", c9_anchors)
     check("C10 路由对账锁（分段手术丢路由事故）", c10_routes)
+    check("C11 品牌与媒体随包约束", c11_branding_and_vendor_contract)
     print("=" * 56)
     failed = [r for r in RESULTS if not r[1]]
     print(f"结果: {len(RESULTS) - len(failed)}/{len(RESULTS)} 通过")

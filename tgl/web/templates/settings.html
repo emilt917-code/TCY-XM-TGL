@@ -17,6 +17,11 @@
       <span class="hint">递归扫描常见视频文件，不改写原视频或目录；不可读根单独跳过，不误标其他根的视频缺失。</span>
     </div>
     <div class="field">
+      <span class="field-title">Steam 客户端目录（用于官方截图，不是游戏库 common）</span>
+      <textarea name="steam_client_roots" rows="2" placeholder="C:\\Program Files (x86)\\Steam（留空自动查默认安装位置）">{{ s.steam_client_roots | join('\n') }}</textarea>
+      <span class="hint">只读扫描其 userdata/&lt;用户ID&gt;/760/remote/&lt;AppID&gt;/screenshots。唯一候选自动显示在对应游戏详情页；多账号不猜，手写图片目录仍优先。</span>
+    </div>
+    <div class="field">
       <span class="field-title">MTool 路径</span>
       <input type="text" name="mtool_path" value="{{ s.mtool_path }}" placeholder="MTool.exe 路径">
       <span class="hint">mtool 启动模式生效；填 MTool.exe 完整路径</span>
@@ -24,8 +29,9 @@
     <div class="field">
       <span class="field-title">视频播放</span>
       <input type="text" name="mpv_path" value="{{ s.mpv_path }}" placeholder="mpv 或 mpv.exe 完整路径">
-      <span class="hint">外部完整播放器路径；未安装不阻塞视频扫描与网页预览。逐帧/IPC 控制链后续验证。</span>
-      <label class="fenable" title="墙内悬停预览默认静音，可在视频墙调整并自动保存">预览音量（0–100）<input type="number" name="video_preview_volume" min="0" max="100" value="{{ s.video_preview_volume }}"></label>
+      <span class="hint">自定义 mpv 完整路径优先；留默认 mpv 时依次查找随包 vendor/mpv.exe 与系统 PATH。网页预览无需 mpv，IPC/逐帧需实际播放器。</span>
+      <label class="fenable" title="拖动滑块或输入数字，两边同步；墙内预览默认静音">预览音量（0–100）</label>
+      <div class="opsrow"><input type="range" id="settings-preview-volume" min="0" max="100" value="{{ s.video_preview_volume }}"><input type="number" id="preview-volume-number" style="width:130px" name="video_preview_volume" min="0" max="100" value="{{ s.video_preview_volume }}"></div>
     </div>
     <div class="field">
       <span class="field-title">每页显示数量</span>
@@ -55,6 +61,16 @@
     </div>
     <p class="hint foot-note">数据文件：数据库与设置存储于程序数据目录（便携，与 exe 同目录）</p>
   </form>
+</div>
+
+<div class="glass page-card" id="shortcut-settings">
+  <h2 class="sec"><span class="ic" data-icon="ph:keyboard"></span> 播放器快捷键</h2>
+  <p class="hint">点击某个键位输入框后按下组合键；Escape 取消录入。默认 PgUp/PgDn=上/下一视频，Shift+PgUp/PgDn=上/下一书签。保存时检查重复冲突，以后图片播放器复用同一注册表。</p>
+  <div class="shortcut-grid">
+  {% for action, label in shortcut_actions.items() %}<label class="shortcut-row"><span>{{ label }}</span><input type="text" readonly class="shortcut-input" data-action="{{ action }}" value="{{ shortcuts[action] }}" title="点击后按新快捷键"></label>
+  {% endfor %}
+  </div>
+  <div class="opsrow"><button class="mini" id="shortcut-save">保存快捷键</button><button class="mini" id="shortcut-reset">恢复默认</button><span id="shortcut-msg" class="hint"></span></div>
 </div>
 
 <div class="glass page-card">
@@ -395,4 +411,37 @@ opsTimer = setInterval(pollOps, 1500);
 pollOps();
 {% if saved %}if (window.tglToast) tglToast('✓ 设置已保存');{% endif %}
 </script>
+<script>
+(() => {
+  const slider = document.getElementById('settings-preview-volume');
+  const number = document.getElementById('preview-volume-number');
+  slider.addEventListener('input', () => { number.value = slider.value; });
+  number.addEventListener('input', () => { slider.value = Math.max(0, Math.min(100, Number(number.value) || 0)); });
+})();
+</script>
+<script>
+(() => {
+  const msg = document.getElementById('shortcut-msg');
+  const keyOf = e => (e.ctrlKey?'Ctrl+':'')+(e.altKey?'Alt+':'')+(e.shiftKey?'Shift+':'')+(e.metaKey?'Meta+':'')+e.code;
+  document.querySelectorAll('.shortcut-input').forEach(input => {
+    input.addEventListener('keydown', e => {
+      e.preventDefault(); e.stopPropagation();
+      if (e.code === 'Escape') { input.blur(); return; }
+      if (['ControlLeft','ControlRight','ShiftLeft','ShiftRight','AltLeft','AltRight','MetaLeft','MetaRight'].includes(e.code)) return;
+      input.value = keyOf(e); input.dataset.dirty = '1'; msg.textContent = '尚未保存';
+    });
+  });
+  async function save(reset) {
+    const data = {};
+    if (!reset) document.querySelectorAll('.shortcut-input').forEach(input => { data[input.dataset.action] = input.value; });
+    const j = await (await fetch('/api/media_shortcuts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
+    msg.textContent = j.message;
+    if (j.ok) document.querySelectorAll('.shortcut-input').forEach(input => { input.value = j.shortcuts[input.dataset.action]; delete input.dataset.dirty; });
+    else tglToast('✗ ' + j.message,false);
+  }
+  document.getElementById('shortcut-save').onclick = () => save(false);
+  document.getElementById('shortcut-reset').onclick = () => save(true);
+})();
+</script>
+
 {% endblock %}

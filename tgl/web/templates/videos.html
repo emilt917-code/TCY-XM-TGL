@@ -23,7 +23,7 @@
   </form>
   <div class="opsrow">
     <span id="video-scan-status" class="mono">{% if scanning %}扫描中…{% else %}空闲{% endif %}</span>
-    <label class="fenable" title="墙内悬停预览音量，默认静音；完整播放器有自己的音量控制">预览音量 <input type="range" id="preview-volume" min="0" max="100" value="{{ preview_volume }}"><span id="preview-volume-value">{{ preview_volume }}</span>%</label>
+    <label class="fenable volume-control" title="墙内悬停预览音量，默认静音；完整播放器有自己的音量控制">预览音量 <input type="range" id="preview-volume" min="0" max="100" value="{{ preview_volume }}"><span id="preview-volume-value">{{ preview_volume }}</span>%</label>
   </div>
   <pre id="video-scan-logs" class="diag" style="max-height:140px">（暂无日志）</pre>
 </div>
@@ -31,8 +31,9 @@
 <div class="video-grid">
 {% for v in videos %}
   <article class="video-card" data-vid="{{ v.id }}">
-    <a class="video-thumb-link" href="/video/{{ v.id }}" title="打开 {{ v.title }}">
-      <video class="video-thumb" muted playsinline preload="none" data-src="/media/video/{{ v.id }}" poster="/video_cover/{{ v.id }}"></video>
+    <a class="video-thumb-link {% if v.thumb_status != 'ok' %}loading{% endif %}" href="/video/{{ v.id }}" title="打开 {{ v.title }}" data-thumb-id="{{ v.id }}">
+      <img class="video-poster" src="/video_cover/{{ v.id }}" alt="{{ v.title }} 缩略图" loading="lazy">
+      <video class="video-thumb" muted playsinline preload="none" data-src="/media/video/{{ v.id }}" aria-label="{{ v.title }} 悬停预览"></video>
       <span class="video-duration">{{ v.duration_seconds | durationfmt }}</span>
       {% if v.play_seconds and v.duration_seconds %}<span class="video-progress"><span style="width:{{ [100, (v.play_seconds / v.duration_seconds * 100) | round | int] | min }}%"></span></span>{% endif %}
     </a>
@@ -86,24 +87,48 @@ document.querySelectorAll('.video-fav').forEach(btn => btn.addEventListener('cli
   if (j.ok) { btn.classList.toggle('active', !!j.favorite); tglToast('✓ ' + j.message); }
   else tglToast('✗ ' + (j.message || '操作失败'), false);
 }));
-async function pollVideoScan() {
+let scanWasRunning = {{ scanning | tojson }};
+async function pollVideoScan(force = false) {
+  if (!scanWasRunning && !force) return;
   const j = await (await fetch('/video_scan/status')).json();
   const counters = `成功 ${j.ok} / 失败 ${j.failed} / 跳过 ${j.skipped}`;
   document.getElementById('video-scan-status').textContent = j.running ? `扫描中 ${j.done}/${j.total}（${counters}）` : (j.done ? `已完成 ${j.done}/${j.total}（${counters}）` : '空闲');
   if (j.logs && j.logs.length) document.getElementById('video-scan-logs').textContent = j.logs.join('\n');
   document.getElementById('video-scan-start').disabled = j.running;
   document.getElementById('video-scan-stop').disabled = !j.running;
+  scanWasRunning = !!j.running;
 }
 document.getElementById('video-scan-start').onclick = async () => {
   const force = document.getElementById('video-scan-force').checked ? 'force=1' : '';
   const j = await (await fetch('/video_scan/start', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:force})).json();
   if (!j.ok) { tglToast('✗ ' + (j.message || '扫描启动失败'), false); return; }
-  pollVideoScan();
+  scanWasRunning = true;
+  pollVideoScan(true);
 };
 document.getElementById('video-scan-stop').onclick = async () => {
   document.getElementById('video-scan-stop').disabled = true;
   await fetch('/video_scan/stop', {method:'POST'});
+  scanWasRunning = true;
+  pollVideoScan(true);
 };
 setInterval(pollVideoScan, 1500);
+let thumbTimer = null;
+async function pollThumbnails() {
+  const pending = [...document.querySelectorAll('.video-thumb-link.loading')];
+  if (!pending.length) { if (thumbTimer) clearInterval(thumbTimer); thumbTimer = null; return; }
+  const ids = pending.map(el => el.dataset.thumbId).join(',');
+  const j = await (await fetch(`/api/video_thumb_status?ids=${ids}`)).json();
+  if (!j.ok) return;
+  (j.ready || []).forEach(id => {
+    const link = document.querySelector(`.video-thumb-link[data-thumb-id="${id}"]`);
+    if (link) { link.querySelector('.video-poster').src = `/video_cover/${id}?ready=1`; link.classList.remove('loading'); }
+  });
+  if (!(j.pending || []).length && thumbTimer) { clearInterval(thumbTimer); thumbTimer = null; }
+}
+if (document.querySelector('.video-thumb-link.loading')) { thumbTimer = setInterval(pollThumbnails, 2000); pollThumbnails(); }
+document.querySelectorAll('.video-poster').forEach(img => {
+  img.addEventListener('load', () => img.closest('.video-thumb-link').classList.remove('loading'));
+  if (img.complete) img.closest('.video-thumb-link').classList.remove('loading');
+});
 </script>
 {% endblock %}

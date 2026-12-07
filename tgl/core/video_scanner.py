@@ -9,6 +9,7 @@ import threading
 from dataclasses import dataclass
 
 from .scanner import DEFAULT_WHITELIST, SYSTEM_DIRS
+from .media_tools import NO_WINDOW, resolve_media_binary
 
 VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".ts", ".m2ts"}
 
@@ -34,9 +35,10 @@ def probe_video(path: str, ffprobe_bin: str = "ffprobe") -> dict:
     """只读探测；无 FFprobe/损坏/超时都返回可入库的错误状态，不阻塞整库。"""
     try:
         result = subprocess.run([
-            ffprobe_bin, "-v", "error", "-show_entries",
+            resolve_media_binary("ffprobe", ffprobe_bin), "-v", "error", "-show_entries",
             "format=duration:stream=codec_type,codec_name,width,height",
-            "-of", "json", path], capture_output=True, timeout=15, check=False)
+            "-of", "json", path], capture_output=True, timeout=15, check=False,
+            creationflags=NO_WINDOW)
     except FileNotFoundError:
         return {"probe_status": "unavailable", "probe_error": f"未找到 FFprobe：{ffprobe_bin}"}
     except subprocess.TimeoutExpired:
@@ -77,7 +79,7 @@ class VideoScanRunner:
     def __init__(self, db, settings, ffprobe_bin: str = "ffprobe"):
         self.db = db
         self.settings = settings
-        self.ffprobe_bin = ffprobe_bin
+        self.ffprobe_bin = resolve_media_binary("ffprobe", ffprobe_bin)
         self.running = False
         self.cancel = False
         self.thread = None

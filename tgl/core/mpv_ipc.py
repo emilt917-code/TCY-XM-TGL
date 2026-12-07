@@ -168,6 +168,8 @@ class MpvController:
             self.request(["set_property", "volume", max(0, min(100, int(value)))])
         elif name == "mute":
             self.request(["cycle", "mute"])
+        elif name == "fullscreen":
+            self.request(["cycle", "fullscreen"])
         elif name == "quit":
             self.request(["quit"])
         else:
