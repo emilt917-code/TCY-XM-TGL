@@ -44,7 +44,8 @@
       <span class="video-duration">{{ v.duration_seconds | durationfmt }}</span>
       {% if v.play_seconds and v.duration_seconds %}<span class="video-progress"><span style="width:{{ [100, (v.play_seconds / v.duration_seconds * 100) | round | int] | min }}%"></span></span>{% endif %}
     </a>
-    <div class="video-preview-progress" title="悬停预览位置，与正式观看进度分开"><span style="width:0%"></span></div>
+    {% set preview_pct = [100, (v.preview_seconds / v.duration_seconds * 100) | round | int] | min if v.preview_seconds and v.duration_seconds else 0 %}
+    <div class="video-preview-progress" data-position="{{ '%.1f' | format(v.preview_seconds or 0) }}" title="独立预览进度：{{ v.preview_seconds | durationfmt }} / {{ v.duration_seconds | durationfmt }}；悬停预览时实时更新，与正式观看进度分开"><span style="width:{{ preview_pct }}%"></span></div>
     <div class="video-card-info">
       <a href="/video/{{ v.id }}{{ '?' + queue_query[1:] if queue_query else '' }}" class="video-card-title" data-video-id="{{ v.id }}">{{ v.title }}</a>
       {% if playlist %}<span class="playlist-order"><button class="mini" data-move="-1" data-id="{{ v.id }}" title="在播放列表中前移">↑</button><button class="mini" data-move="1" data-id="{{ v.id }}" title="在播放列表中后移">↓</button></span>{% endif %}
@@ -79,6 +80,10 @@ function stopPreview() {
   const duration = Number(video.duration || video.dataset.duration || 0);
   fetch(`/api/video_preview_progress/${video.closest('.video-card').dataset.vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seconds,duration}),keepalive:true}).catch(() => {});
   video.dataset.previewSeconds = seconds;
+  const bar = video.closest('.video-card').querySelector('.video-preview-progress');
+  bar.dataset.position = String(seconds);
+  bar.querySelector('span').style.width = `${duration ? Math.min(100, seconds / duration * 100) : 0}%`;
+  bar.title = `独立预览进度：${seconds.toFixed(1)} 秒 / ${duration.toFixed(1)} 秒；与正式观看进度分开`;
   currentPreview.pause();
   currentPreview.removeAttribute('src');
   currentPreview.load();
@@ -92,6 +97,7 @@ document.querySelectorAll('.video-thumb').forEach(video => {
   video.addEventListener('timeupdate', () => {
     const bar = video.closest('.video-card').querySelector('.video-preview-progress span');
     bar.style.width = `${video.duration ? Math.min(100, video.currentTime / video.duration * 100) : 0}%`;
+    bar.parentElement.dataset.position = String(video.currentTime);
   });
   video.closest('.video-thumb-link').addEventListener('mouseenter', () => {
     if (!window.matchMedia('(hover:hover)').matches) return;

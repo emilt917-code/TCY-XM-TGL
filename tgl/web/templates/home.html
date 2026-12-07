@@ -46,6 +46,14 @@
 </div>
 <script>
 (() => {
+  let leaveTimer = null;
+  function restoreHome() {
+    if (leaveTimer !== null) { clearTimeout(leaveTimer); leaveTimer = null; }
+    document.body.classList.remove('home-leaving');
+  }
+  window.addEventListener('pageshow', restoreHome);
+  window.addEventListener('pagehide', restoreHome);
+  restoreHome();
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const reveals = document.querySelectorAll('.home-reveal');
   if (reduced || !('IntersectionObserver' in window)) reveals.forEach(el => el.classList.add('visible'));
@@ -59,7 +67,8 @@
   });
   if (!reduced) document.querySelectorAll('.home-library[href]').forEach(link => link.addEventListener('click', event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    event.preventDefault(); document.body.classList.add('home-leaving'); setTimeout(() => { window.location.href = link.href; }, 150);
+    event.preventDefault(); document.body.classList.add('home-leaving');
+    leaveTimer = setTimeout(() => { leaveTimer = null; window.location.href = link.href; }, 150);
   }));
 })();
 </script>

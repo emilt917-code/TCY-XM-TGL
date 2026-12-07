@@ -265,10 +265,16 @@ document.getElementById('video-title-form').addEventListener('submit', async eve
 });
 function keyText(event) {
   if (event.type === 'mousedown') return event.button === 1 ? 'MouseMiddle' : '';
-  return (event.ctrlKey ? 'Ctrl+' : '') + (event.altKey ? 'Alt+' : '') + (event.shiftKey ? 'Shift+' : '') + (event.metaKey ? 'Meta+' : '') + event.code;
+  // code 优先保持物理键一致；少数嵌入浏览器/远程桌面缺 code 时用 key 兜底。
+  const aliases = {PageUp:'PageUp',PageDown:'PageDown',ArrowLeft:'ArrowLeft',ArrowRight:'ArrowRight',ArrowUp:'ArrowUp',ArrowDown:'ArrowDown',Enter:'Enter',Escape:'Escape',' ':'Space',Home:'Home',End:'End',Tab:'Tab',Backspace:'Backspace',Delete:'Delete',',':'Comma','.':'Period','[':'BracketLeft',']':'BracketRight','-':'Minus','=':'Equal','/':'Slash',';':'Semicolon',"'":'Quote','`':'Backquote','\\':'Backslash'};
+  let code = event.code || aliases[event.key] || '';
+  if (!code && /^[a-z]$/i.test(event.key || '')) code = `Key${event.key.toUpperCase()}`;
+  if (!code && /^[0-9]$/.test(event.key || '')) code = `Digit${event.key}`;
+  return (event.ctrlKey ? 'Ctrl+' : '') + (event.altKey ? 'Alt+' : '') + (event.shiftKey ? 'Shift+' : '') + (event.metaKey ? 'Meta+' : '') + code;
 }
 function handleMediaKey(event) {
   if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return false;
+  if (event.repeat) return false;
   const action = Object.keys(shortcutMap).find(name => shortcutMap[name].includes(keyText(event)));
   if (!action) return false;
   event.preventDefault();
@@ -301,6 +307,7 @@ function videoNeighbor(direction, bookmark) {
     const target = direction > 0 ? rows.find(seconds => seconds > current + .001) : rows.reverse().find(seconds => seconds < current - .001);
     if (target === undefined) { tglToast(direction > 0 ? '已经是最后一个书签' : '已经是第一个书签'); return; }
     if (mpvActive) mpvCommand('seek_absolute', target); else player.currentTime = target;
+    tglToast(`已跳转书签：${target.toFixed(3)} 秒`);
     return;
   }
   const index = playlistIds.indexOf(vid);
@@ -329,6 +336,8 @@ pbfDrop.addEventListener('drop', event => { event.preventDefault(); pbfDrop.clas
 player.addEventListener('keydown', event => { if (handleMediaKey(event)) event.stopImmediatePropagation(); }, true);
 player.addEventListener('mousedown', event => { if (handleMediaKey(event)) event.stopImmediatePropagation(); }, true);
 document.addEventListener('mousedown', handleMediaKey);
+// 捕获阶段已处理的 video 事件会被停止；其余目标在 document 只处理一次。
 document.addEventListener('keydown', handleMediaKey);
+// 不阻断未注册按键，也不把浏览器级 Ctrl+PgUp/PgDn 宣称为必然可覆盖。
 </script>
 {% endblock %}
