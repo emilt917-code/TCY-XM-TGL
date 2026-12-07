@@ -57,7 +57,7 @@ def test_volume_controls_and_keyboard_capture_are_wired(tmp_path, monkeypatch):
     assert '"fullscreen": "Enter"' in player and '"mute": "KeyM"' in player
     # 直接读仓库静态资源，避免测试环境变量改变资源路径。
     from pathlib import Path
-    text = (Path(__file__).parents[1] / "tgl" / "web" / "static" / "style.css").read_text()
+    text = (Path(__file__).parents[1] / "tgl" / "web" / "static" / "style.css").read_text(encoding="utf-8")
     assert ".fenable input[type=range]" in text and "width:190px" in text
     assert "thumbShimmer" in text
 
@@ -108,6 +108,9 @@ def test_media_binary_vendor_and_windows_no_window(tmp_path, monkeypatch):
     exe.parent.mkdir()
     exe.write_bytes(b"binary")
     monkeypatch.setattr(tools.sys, "executable", str(tmp_path / "TGL"))
+    # 不受开发/构建机真实 vendor 或 PATH 影响，只认临时夹具。
+    monkeypatch.setattr(tools.os.path, "isfile", lambda path: path == str(exe))
+    monkeypatch.setattr(tools.shutil, "which", lambda name: None)
     assert resolve_media_binary("ffmpeg") == str(exe)
     custom = str(tmp_path / "custom-mpv")
     assert resolve_media_binary("mpv", custom) == custom
