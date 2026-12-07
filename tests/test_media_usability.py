@@ -104,7 +104,7 @@ def test_cover_request_is_nonblocking_and_queue_deduplicates(tmp_path, monkeypat
 
 def test_media_binary_vendor_and_windows_no_window(tmp_path, monkeypatch):
     import tgl.core.media_tools as tools
-    exe = tmp_path / "vendor" / "ffmpeg"
+    exe = tmp_path / "vendor" / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
     exe.parent.mkdir()
     exe.write_bytes(b"binary")
     monkeypatch.setattr(tools.sys, "executable", str(tmp_path / "TGL"))
