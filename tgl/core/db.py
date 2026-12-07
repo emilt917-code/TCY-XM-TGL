@@ -53,6 +53,10 @@ class _LockedConn:
         with self._lock:
             return self._conn.execute(sql, params)
 
+    def executemany(self, sql, params):
+        with self._lock:
+            return self._conn.executemany(sql, params)
+
     def commit(self):
         with self._lock:
             self._conn.commit()

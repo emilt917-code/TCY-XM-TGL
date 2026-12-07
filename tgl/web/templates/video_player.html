@@ -2,7 +2,7 @@
 {% block title %}{{ v.title }}{% endblock %}
 {% block content %}
 <div class="video-player-head">
-  <a class="back-btn" href="{{ url_for('videos_page') }}"><span class="ic" data-icon="ph:arrow-left"></span> 返回视频库</a>
+  <a class="back-btn" href="{{ url_for('videos_page') }}{{ '?' + queue_query[1:] if queue_query else '' }}"><span class="ic" data-icon="ph:arrow-left"></span> 返回视频库</a>
   <h1>{{ v.title }}</h1>
   <button class="mini" id="video-title-edit" title="手写标题，重扫不覆盖"><span class="ic" data-icon="ph:pencil-simple"></span></button>
   <form id="video-title-form" hidden><input type="text" id="video-title-input" value="{{ v.title_manual or v.title_scan }}" placeholder="清空恢复文件名"><button type="submit" class="mini">保存</button></form>
@@ -45,6 +45,8 @@
   <section class="video-playlist glass page-card">
     <h2><span class="ic" data-icon="ph:list-numbers"></span> 播放列表</h2>
     <p class="hint">按视频库标题顺序切换；Ctrl+PgUp/PgDn 为上一/下一视频，Shift+PgUp/PgDn 为上一/下一书签。</p>
+    <p class="hint">队列保留当前目录、智能筛选或自定义列表；物理目录队列不会自动保存为播放列表。</p>
+    <div class="opsrow"><select id="add-to-playlist" title="选择自定义播放列表"><option value="">加入自定义播放列表…</option>{% for p in playlists %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select><button class="mini" id="add-current-playlist">加入当前视频</button></div>
     <div class="opsrow"><button class="mini" id="video-prev">上一视频</button><select id="playlist-select" title="选择要播放的视频">{% for item in playlist %}<option value="{{ item.id }}" {% if item.id == v.id %}selected{% endif %}>{{ item.title }}</option>{% endfor %}</select><button class="mini" id="video-next">下一视频</button></div>
   </section>
   <aside class="video-bookmarks glass page-card">
@@ -80,6 +82,7 @@ const vid = {{ v.id }};
 const shortcutMap = {{ shortcuts | tojson }};
 const playlistData = {{ playlist | map(attribute='title') | list | tojson }};
 const playlistIds = {{ playlist | map(attribute='id') | list | tojson }};
+const queueQuery = {{ queue_query | tojson }};
 const player = document.getElementById('main-video');
 const volume = document.getElementById('video-volume');
 const statusEl = document.getElementById('video-status');
@@ -289,7 +292,7 @@ async function switchPlaylistVideo(target) {
     const j = await (await fetch(`/api/video_play_mpv/${target}`, {method:'POST'})).json();
     if (!j.ok) { tglToast('✗ ' + j.message, false); return; }
   }
-  window.location.assign(`/video/${target}`);
+  window.location.assign(`/video/${target}${queueQuery}`);
 }
 function videoNeighbor(direction, bookmark) {
   if (bookmark) {
@@ -303,6 +306,10 @@ function videoNeighbor(direction, bookmark) {
   const index = playlistIds.indexOf(vid);
   switchPlaylistVideo(playlistIds[index + direction]);
 }
+document.getElementById('add-current-playlist').onclick = async () => {
+  const id=document.getElementById('add-to-playlist').value;if(!id)return;
+  const r=await fetch(`/api/video_playlists/${id}/items`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({video_id:vid})});const j=await r.json();tglToast((j.ok?'✓ ':'✗ ')+j.message,j.ok);
+};
 document.getElementById('video-prev').onclick = () => videoNeighbor(-1, false);
 document.getElementById('video-next').onclick = () => videoNeighbor(1, false);
 document.getElementById('playlist-select').addEventListener('change', event => switchPlaylistVideo(Number(event.target.value)));

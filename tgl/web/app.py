@@ -1,5 +1,7 @@
 """TGL Flask 应用工厂与路由。"""
 from __future__ import annotations
+import sqlite3
+from urllib.parse import urlencode
 
 import json
 import os
@@ -695,21 +697,110 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         oplog.log("LIBRARY", f"切换媒体库：{library}")
         return redirect(url_for("index") if library == "game" else url_for("videos_page"))
 
+    def _video_query(params):
+        from tgl.core.video_collections import filter_folder, folder_tree
+        filters = params.to_dict() if hasattr(params, "to_dict") else dict(params)
+        smart_id = int(filters.get("smart") or 0)
+        smart = vdb.smart_folder(smart_id) if smart_id else None
+        if smart_id and not smart:
+            raise ValueError("智能文件夹不存在")
+        if smart:
+            filters.update(smart["filters"])
+        roots = settings.get("video_scan_roots") or []
+        folder = str(filters.get("folder") or "")
+        recursive = str(filters.get("recursive", "1")) != "0"
+        playlist_id = int(filters.get("playlist") or 0)
+        playlist = vdb.playlist(playlist_id) if playlist_id else None
+        if playlist_id and not playlist:
+            raise ValueError("播放列表不存在")
+        if playlist:
+            videos = vdb.playlist_items(playlist_id)
+        else:
+            videos = vdb.list(q=str(filters.get("q") or "").strip(), codec=str(filters.get("codec") or ""),
+                              favorite=str(filters.get("favorite") or "") == "1",
+                              watched=str(filters.get("watched") or ""), sort=str(filters.get("sort") or "title"))
+            videos = filter_folder(videos, roots, folder, recursive=recursive)
+        queue = {key: filters[key] for key in ("playlist", "folder", "smart", "recursive", "q", "codec", "favorite", "watched", "sort") if filters.get(key) not in (None, "")}
+        return videos, {"filters": filters, "roots": roots, "folder": folder, "recursive": recursive,
+                        "playlist": playlist, "smart": smart,
+                        "folders": folder_tree([v for v in vdb.all() if v.get("status") == "active"], roots),
+                        "queue_query": "&" + urlencode(queue) if queue else ""}
+
     @app.route("/videos")
     def videos_page():
-        q = request.args.get("q", "").strip()
-        codec = request.args.get("codec", "").strip()
-        favorite = request.args.get("favorite") == "1"
-        watched = request.args.get("watched", "")
-        sort = request.args.get("sort", "title")
-        videos = vdb.list(q=q, codec=codec, favorite=favorite, watched=watched, sort=sort)
-        return render_template("videos.html", videos=videos, stats=vdb.stats(),
-                               codecs=vdb.codecs(), q=q, codec=codec, favorite=favorite,
-                               watched=watched, sort=sort,
-                               scanning=_video_scan_runner.running,
-                               capabilities=capabilities(),
-                               preview_volume=int(settings.get("video_preview_volume") or 0),
-                               version=tgl.VERSION, author=tgl.AUTHOR)
+        try:
+            videos, context = _video_query(request.args)
+        except (ValueError, TypeError) as e:
+            return str(e), 400
+        return render_template("videos.html", videos=videos, stats=vdb.stats(), codecs=vdb.codecs(), **context,
+                               q=context["filters"].get("q", ""), codec=context["filters"].get("codec", ""),
+                               favorite=context["filters"].get("favorite") == "1",
+                               watched=context["filters"].get("watched", ""), sort=context["filters"].get("sort", "title"),
+                               scanning=_video_scan_runner.running, capabilities=capabilities(),
+                               playlists=vdb.playlists(), smart_folders=vdb.smart_folders(),
+                               preview_volume=int(settings.get("video_preview_volume") or 0), version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/api/video_playlists", methods=["POST"])
+    def api_video_playlist_create():
+        data = request.get_json(silent=True) or {}
+        try:
+            playlist_id = vdb.create_playlist(data.get("name"), data.get("video_ids") or [])
+            oplog.log("VIDEO-PLAYLIST", f"新建播放列表 #{playlist_id}")
+            return jsonify({"ok": True, "id": playlist_id, "message": "播放列表已创建"})
+        except (ValueError, sqlite3.IntegrityError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_playlists/<int:playlist_id>", methods=["PATCH", "DELETE"])
+    def api_video_playlist_update(playlist_id: int):
+        if request.method == "DELETE":
+            if not vdb.playlist(playlist_id):
+                return jsonify({"ok": False, "message": "播放列表不存在"}), 404
+            vdb.delete_playlist(playlist_id)
+            return jsonify({"ok": True, "message": "播放列表已删除，不影响原视频"})
+        data = request.get_json(silent=True) or {}
+        try:
+            vdb.replace_playlist_items(playlist_id, data.get("video_ids") or [])
+            return jsonify({"ok": True, "message": "播放顺序已保存"})
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_playlists/<int:playlist_id>/items", methods=["POST"])
+    def api_video_playlist_add(playlist_id: int):
+        data = request.get_json(silent=True) or {}
+        try:
+            video_id = int(data.get("video_id") or 0)
+            if not vdb.get(video_id):
+                raise ValueError("视频不存在")
+            ids = [v["id"] for v in vdb.playlist_items(playlist_id)]
+            if video_id in ids:
+                raise ValueError("该视频已在播放列表中")
+            vdb.replace_playlist_items(playlist_id, ids + [video_id])
+            return jsonify({"ok": True, "message": "已加入播放列表"})
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_playlists/<int:playlist_id>/items/<int:video_id>", methods=["DELETE"])
+    def api_video_playlist_remove(playlist_id: int, video_id: int):
+        if not vdb.playlist(playlist_id):
+            return jsonify({"ok": False, "message": "播放列表不存在"}), 404
+        vdb.replace_playlist_items(playlist_id, [v["id"] for v in vdb.playlist_items(playlist_id) if v["id"] != video_id])
+        return jsonify({"ok": True, "message": "已从播放列表移除，不删除视频"})
+
+    @app.route("/api/video_smart_folders", methods=["POST"])
+    def api_video_smart_folder_create():
+        data = request.get_json(silent=True) or {}
+        try:
+            folder_id = vdb.create_smart_folder(data.get("name"), data.get("filters") or {})
+            return jsonify({"ok": True, "id": folder_id, "message": "智能文件夹已保存，只保存筛选规则"})
+        except (ValueError, sqlite3.IntegrityError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_smart_folders/<int:folder_id>", methods=["DELETE"])
+    def api_video_smart_folder_delete(folder_id: int):
+        if not vdb.smart_folder(folder_id):
+            return jsonify({"ok": False, "message": "智能文件夹不存在"}), 404
+        vdb.delete_smart_folder(folder_id)
+        return jsonify({"ok": True, "message": "智能文件夹已删除，不影响视频或播放列表"})
 
     @app.route("/video_scan/start", methods=["POST"])
     def video_scan_start():
@@ -740,7 +831,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                bookmarks=vdb.bookmarks(video_id),
                                mime_type=mimetypes.guess_type(video["path"])[0] or "application/octet-stream",
                                preview_volume=int(settings.get("video_preview_volume") or 0),
-                               playlist=vdb.list(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
+                               playlist=_video_query(request.args)[0] if any(request.args.get(k) for k in ("playlist","folder","smart")) else vdb.list(),
+                               queue_query=_video_query(request.args)[1]["queue_query"],
+                               playlists=vdb.playlists(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
                                capabilities=capabilities(),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
@@ -2465,6 +2558,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                    "has_credentials": bool(cred_keys), "games": [],
                    "videos": [dict(v) for v in vdb.all()],
                    "video_bookmarks": vdb.all_bookmarks(),
+                   "video_playlists": [dict(p, items=[{"video_path": v["path"], "position": i}
+                                                       for i, v in enumerate(vdb.playlist_items(p["id"]))])
+                                       for p in vdb.playlists()],
+                   "video_smart_folders": vdb.smart_folders(),
                    "settings": {k: settings.get(k) for k in
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts", "active_library", "video_scan_roots",
@@ -2616,10 +2713,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             if fields:
                 vdb.set(video["id"], **fields)
                 video_updated += 1
-        bookmark_result = vdb.restore_bookmarks(
-            payload.get("video_bookmarks") or [], {v["path"]: v for v in vdb.all()})
+        by_video_path = {v["path"]: v for v in vdb.all()}
+        bookmark_result = vdb.restore_bookmarks(payload.get("video_bookmarks") or [], by_video_path)
+        collection_result = vdb.restore_collections(payload.get("video_playlists") or [],
+                                                    payload.get("video_smart_folders") or [], by_video_path)
         oplog.log("FULL-IMPORT", f"导入更新游戏 {updated} 款 + 视频 {video_updated} 部 + 书签 {bookmark_result['imported']} 条（游戏未匹配 {len(missing)}，视频未匹配 {video_missing}；path 兑底番号 {matched_by_code}）")
-        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部 + 书签 {bookmark_result['imported']} 条"
+        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部 + 书签 {bookmark_result['imported']} 条 + 播放列表 {collection_result['playlists']} 个"
         if matched_by_code:
             msg += f"（其中 {matched_by_code} 款按番号匹配）"
         if st:

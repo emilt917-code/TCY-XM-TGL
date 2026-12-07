@@ -102,8 +102,32 @@ def test_steam_launch_uses_official_client_without_fake_process_success(tmp_path
     assert effective_launch_mode(g)=="direct"
 
 
-def test_existing_process_wrapper_is_compatible_with_watch(tmp_path):
+def test_existing_process_wrapper_is_compatible_with_watch(tmp_path, monkeypatch):
     import time
     import psutil
-    proc=launcher._find_steam_process(psutil.Process(os.getpid()).exe(),time.time()-10)
-    assert proc is not None and proc.pid==os.getpid() and proc.poll() is None
+    exe=str(tmp_path/'Game.exe');created=time.time()
+    class Row:
+        pid=456
+        info={'exe':exe,'create_time':created}
+    monkeypatch.setattr(psutil,'process_iter',lambda attrs:[Row()])
+    class Existing:
+        def __init__(self,pid): self.pid=pid
+        def is_running(self): return True
+        def create_time(self): return created
+    monkeypatch.setattr(psutil,'Process',Existing)
+    proc=launcher._find_steam_process(exe,created)
+    assert proc is not None and proc.pid==456 and proc.poll() is None
+    assert proc.exe==exe
+
+
+def test_steam_process_matches_actual_candidate_not_arbitrary_process(tmp_path, monkeypatch):
+    import time
+    import psutil
+    main=_game(tmp_path)
+    actual=tmp_path/'Launcher.exe';actual.write_bytes(b'MZ')
+    class Row:
+        pid=456
+        info={'exe':str(actual),'create_time':time.time()-1}
+    monkeypatch.setattr(psutil,'process_iter',lambda attrs:[Row()])
+    proc=launcher._find_steam_process(str(tmp_path/'Game.exe'),time.time(),[str(tmp_path/'Game.exe'),str(actual)])
+    assert proc.pid==456 and proc.exe==str(actual)

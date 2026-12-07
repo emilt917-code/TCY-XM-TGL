@@ -901,3 +901,14 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
 .video-preview-progress span { display:block;height:100%;width:0;background:#b39ddb;transition:width .15s linear; }
 @media (max-width:700px) { .nav .library-block { min-width:0; } .nav-tools { flex-wrap:wrap;gap:4px; } .nav-header { margin-bottom:5px; } }
 @media (prefers-reduced-motion:reduce) { .video-preview-progress span { transition:none; } }
+
+/* R08：物理目录、固定列表与智能规则明确分区 */
+.video-organization { display:flex;gap:18px;flex-wrap:wrap;margin:12px 0; }
+.video-organization details { flex:1;min-width:230px; }
+.video-organization summary { cursor:pointer;font-weight:600; }
+.video-organization input:not([type=checkbox]) { max-width:170px; }
+.folder-tree { list-style:none;padding-left:12px;margin:8px 0; }
+.folder-tree a { color:var(--text);text-decoration:none; }
+.folder-tree a.active { color:var(--library-accent);font-weight:700; }
+.folder-tree .folder-tree { border-left:1px solid var(--border);margin-left:5px; }
+.playlist-order { display:inline-flex;gap:3px;margin-left:6px; }

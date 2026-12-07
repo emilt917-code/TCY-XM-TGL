@@ -62,6 +62,28 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(videos)")}
         if "preview_seconds" not in cols:
             self.conn.execute("ALTER TABLE videos ADD COLUMN preview_seconds REAL NOT NULL DEFAULT 0")
+        self.conn.executescript("""
+CREATE TABLE IF NOT EXISTS video_playlists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS video_playlist_items (
+    playlist_id INTEGER NOT NULL REFERENCES video_playlists(id) ON DELETE CASCADE,
+    video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
+    position INTEGER NOT NULL,
+    PRIMARY KEY(playlist_id, video_id)
+);
+CREATE INDEX IF NOT EXISTS idx_video_playlist_order ON video_playlist_items(playlist_id, position);
+CREATE TABLE IF NOT EXISTS video_smart_folders (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    filters_json TEXT NOT NULL DEFAULT '{}',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+""")
         self.conn.commit()
 
     def upsert(self, entry) -> int:
@@ -146,6 +168,95 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
         self.conn.execute(
             f"UPDATE videos SET {', '.join(f'{k}=?' for k in fields)} WHERE id=?",
             (*fields.values(), video_id))
+        self.conn.commit()
+
+    def playlists(self) -> list[dict]:
+        rows = self.conn.execute("SELECT * FROM video_playlists ORDER BY name COLLATE NOCASE").fetchall()
+        return [dict(r) for r in rows]
+
+    def playlist(self, playlist_id: int) -> dict | None:
+        row = self.conn.execute("SELECT * FROM video_playlists WHERE id=?", (playlist_id,)).fetchone()
+        return dict(row) if row else None
+
+    def create_playlist(self, name: str, video_ids: list[int] | None = None) -> int:
+        name = " ".join(str(name or "").split())[:200]
+        if not name:
+            raise ValueError("播放列表名称不能为空")
+        now = time.time()
+        cur = self.conn.execute("INSERT INTO video_playlists(name,created_at,updated_at) VALUES(?,?,?)", (name,now,now))
+        self.conn.commit()
+        self.replace_playlist_items(cur.lastrowid, video_ids or [])
+        return cur.lastrowid
+
+    def playlist_items(self, playlist_id: int) -> list[dict]:
+        rows = self.conn.execute("""SELECT v.* FROM video_playlist_items i JOIN videos v ON v.id=i.video_id
+            WHERE i.playlist_id=? AND v.status='active' ORDER BY i.position,i.video_id""", (playlist_id,)).fetchall()
+        return [self._dict(r) for r in rows]
+
+    def replace_playlist_items(self, playlist_id: int, video_ids: list[int], _transaction: bool = True):
+        ids = list(dict.fromkeys(int(v) for v in video_ids))
+        if _transaction:
+            with self.conn._lock:
+                self._replace_playlist_transaction(playlist_id, ids)
+        else:
+            self._replace_playlist_unlocked(playlist_id, ids)
+
+    def _replace_playlist_unlocked(self, playlist_id: int, ids: list[int]):
+        # 调用方负责事务边界；恢复流程可在一个完整事务中调用多次。
+        self.conn._conn.execute("DELETE FROM video_playlist_items WHERE playlist_id=?", (playlist_id,))
+        self.conn._conn.executemany("INSERT INTO video_playlist_items(playlist_id,video_id,position) VALUES(?,?,?)",
+                                    [(playlist_id, video_id, position) for position, video_id in enumerate(ids)])
+        self.conn._conn.execute("UPDATE video_playlists SET updated_at=? WHERE id=?", (time.time(), playlist_id))
+
+    def _replace_playlist_transaction(self, playlist_id: int, ids: list[int]):
+        # execute() 的锁只覆盖单条 SQL；整段重排必须独占连接，防止并发 BEGIN 交错。
+        try:
+            self.conn._conn.execute("BEGIN")
+            if not self.conn._conn.execute("SELECT 1 FROM video_playlists WHERE id=?", (playlist_id,)).fetchone():
+                raise ValueError("播放列表不存在")
+            for video_id in ids:
+                if not self.conn._conn.execute("SELECT 1 FROM videos WHERE id=?", (video_id,)).fetchone():
+                    raise ValueError("播放列表包含不存在的视频")
+            self._replace_playlist_unlocked(playlist_id, ids)
+            self.conn._conn.execute("COMMIT")
+        except Exception:
+            self.conn._conn.execute("ROLLBACK")
+            raise
+
+    def delete_playlist(self, playlist_id: int):
+        self.conn.execute("DELETE FROM video_playlist_items WHERE playlist_id=?", (playlist_id,))
+        self.conn.execute("DELETE FROM video_playlists WHERE id=?", (playlist_id,))
+        self.conn.commit()
+
+    def smart_folders(self) -> list[dict]:
+        rows = self.conn.execute("SELECT * FROM video_smart_folders ORDER BY name COLLATE NOCASE").fetchall()
+        return [dict(r) | {"filters": self._filters(r["filters_json"])} for r in rows]
+
+    def smart_folder(self, folder_id: int) -> dict | None:
+        row = self.conn.execute("SELECT * FROM video_smart_folders WHERE id=?", (folder_id,)).fetchone()
+        return dict(row) | {"filters": self._filters(row["filters_json"])} if row else None
+
+    @staticmethod
+    def _filters(raw: str) -> dict:
+        try:
+            return json.loads(raw or "{}")
+        except ValueError:
+            return {}
+
+    def create_smart_folder(self, name: str, filters: dict) -> int:
+        name = " ".join(str(name or "").split())[:200]
+        if not name or not isinstance(filters, dict):
+            raise ValueError("智能文件夹名称或规则无效")
+        allowed = {"q", "codec", "favorite", "watched", "sort", "folder", "recursive"}
+        filters = {key: value for key, value in filters.items() if key in allowed and isinstance(value, (str, int, bool))}
+        now = time.time()
+        cur = self.conn.execute("INSERT INTO video_smart_folders(name,filters_json,created_at,updated_at) VALUES(?,?,?,?)",
+                                (name, json.dumps(filters, ensure_ascii=False), now, now))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def delete_smart_folder(self, folder_id: int):
+        self.conn.execute("DELETE FROM video_smart_folders WHERE id=?", (folder_id,))
         self.conn.commit()
 
     def active_paths(self) -> set[str]:
@@ -266,6 +377,54 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
             self.conn.execute("ROLLBACK")
             raise
         return {"imported": inserted, "duplicate": duplicate, "missing": missing}
+
+    def restore_collections(self, playlists: list[dict], smart_folders: list[dict],
+                            by_path: dict[str, dict]) -> dict:
+        """恢复个人列表/规则；按视频 path 重映射，不覆盖未涉及的其他列表。"""
+        restored = missing = 0
+        self.conn._lock.acquire()
+        self.conn._conn.execute("BEGIN")
+        try:
+            for record in playlists:
+                old_id = int(record.get("id") or 0) or None
+                existing = self.conn._conn.execute("SELECT id FROM video_playlists WHERE name=?", (record.get("name") or "",)).fetchone()
+                if existing:
+                    playlist_id = existing["id"]
+                elif old_id and self.conn._conn.execute("SELECT 1 FROM video_playlists WHERE id=?", (old_id,)).fetchone():
+                    playlist_id = old_id
+                else:
+                    cur = self.conn._conn.execute("INSERT INTO video_playlists(id,name,created_at,updated_at) VALUES(?,?,?,?)",
+                                            (old_id, str(record.get("name") or "未命名列表")[:200],
+                                             float(record.get("created_at") or time.time()), time.time()))
+                    playlist_id = old_id or cur.lastrowid
+                ids = []
+                for item in record.get("items") or []:
+                    video = by_path.get(item.get("video_path") or "")
+                    if video:
+                        ids.append(video["id"])
+                    else:
+                        missing += 1
+                self._replace_playlist_unlocked(playlist_id, ids)
+                restored += 1
+            for record in smart_folders:
+                filters = record.get("filters") or self._filters(record.get("filters_json") or "{}")
+                if not isinstance(filters, dict):
+                    filters = {}
+                filters = {key: value for key, value in filters.items() if key in {"q","codec","favorite","watched","sort","folder","recursive"}}
+                existing = self.conn._conn.execute("SELECT id FROM video_smart_folders WHERE name=?", (record.get("name") or "",)).fetchone()
+                values = (json.dumps(filters, ensure_ascii=False), time.time(), str(record.get("name") or "未命名规则")[:200])
+                if existing:
+                    self.conn._conn.execute("UPDATE video_smart_folders SET filters_json=?,updated_at=? WHERE id=?", (values[0],values[1],existing["id"]))
+                else:
+                    self.conn._conn.execute("INSERT INTO video_smart_folders(name,filters_json,created_at,updated_at) VALUES(?,?,?,?)",
+                                      (values[2], values[0], float(record.get("created_at") or time.time()), values[1]))
+            self.conn._conn.commit()
+        except Exception:
+            self.conn._conn.rollback()
+            raise
+        finally:
+            self.conn._lock.release()
+        return {"playlists": restored, "missing": missing}
 
     def stats(self) -> dict:
         r = self.conn.execute("""SELECT COUNT(*) n,COALESCE(SUM(size_bytes),0) size,

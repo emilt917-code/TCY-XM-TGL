@@ -83,6 +83,8 @@ def c3_schema() -> str:
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert "videos" in tables, "缺少独立 videos 表"
     assert "video_bookmarks" in tables, "缺少独立视频书签表"
+    for table in ("video_playlists", "video_playlist_items", "video_smart_folders"):
+        assert table in tables, f"缺少视频组织表 {table}"
     bneed = {"id", "video_id", "seconds", "title", "source", "source_key"}
     bcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(video_bookmarks)")}
     assert not bneed - bcols, f"video_bookmarks 缺列: {bneed - bcols}"
@@ -92,7 +94,7 @@ def c3_schema() -> str:
     db.close()
     if missing or vneed - vcols:
         raise AssertionError(f"games 缺列: {missing}；videos 缺列: {vneed - vcols}")
-    return f"games {len(cols)} 列 + videos {len(vcols)} 列 + video_bookmarks {len(bcols)} 列齐"
+    return f"games {len(cols)} 列 + videos {len(vcols)} 列 + video_bookmarks {len(bcols)} 列 + 视频组织三表齐"
 
 
 def c4_e2e() -> str:
@@ -286,6 +288,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/video_player.html", "playlist-select", "播放列表与前后切换"),
     ("tgl/web/app.py", "upload_pbf", "PBF 文件选择上传与暂存清理"),
     ("tgl/core/media_tools.py", "CREATE_NO_WINDOW", "Windows 媒体子进程隐藏窗口"),
+    ("tgl/core/video_collections.py", "def folder_tree", "物理目录只读投影与递归计数"),
+    ("tgl/core/media_db.py", "_replace_playlist_transaction", "播放列表重排完整事务锁"),
+    ("tgl/web/templates/videos.html", "create-smart-folder", "智能文件夹规则保存入口"),
 ]
 
 

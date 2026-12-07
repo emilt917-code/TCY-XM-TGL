@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}视频库{% endblock %}
 {% block content %}
+{% macro folder_nodes(nodes) %}<ul class="folder-tree">{% for node in nodes %}<li><a class="{% if folder == node.key %}active{% endif %}" href="{{ url_for('videos_page', folder=node.key, recursive='1' if recursive else '0') }}" title="浏览此物理目录；不改变文件位置">{{ node.name }}（{{ node.count }}）</a>{% if node.children %}{{ folder_nodes(node.children) }}{% endif %}</li>{% endfor %}</ul>{% endmacro %}
 <div class="video-head">
   <div>
     <h1><span class="ic" data-icon="ph:video-camera"></span> 视频库</h1>
@@ -28,6 +29,12 @@
   <pre id="video-scan-logs" class="diag" style="max-height:140px">（暂无日志）</pre>
 </div>
 {% if not capabilities.ffmpeg.available or not capabilities.ffprobe.available %}<p class="hint warn-hint">FFmpeg/FFprobe 未完整安装：视频仍可扫描，探测或缩略图可能不可用。请配置运行环境后重试。</p>{% endif %}
+<div class="video-organization glass page-card">
+  <details><summary><span class="ic" data-icon="ph:folder"></span> 物理目录（只读）</summary><p class="hint">目录来自扫描路径，不新建或移动文件；点击只筛选，不自动创建播放列表。</p>{{ folder_nodes(folders) }}<label class="fenable"><input type="checkbox" id="folder-recursive" {% if recursive %}checked{% endif %}>包含子目录</label></details>
+  <details><summary><span class="ic" data-icon="ph:list-numbers"></span> 自定义播放列表</summary><p class="hint">保存视频 ID 与顺序，独立于物理目录；可保存当前筛选结果，播放当前结果不会自动建表。</p><select id="wall-playlist"><option value="">全库/目录队列</option>{% for p in playlists %}<option value="{{ p.id }}" {% if playlist and playlist.id == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select><div class="opsrow"><input id="playlist-name" placeholder="新列表名称"><button class="mini" id="create-playlist">保存当前结果为列表</button>{% if playlist %}<button class="mini b-danger" id="delete-playlist">删除当前列表</button>{% endif %}</div></details>
+  <details><summary><span class="ic" data-icon="ph:funnel"></span> 智能文件夹</summary><p class="hint">只保存筛选规则，结果随库变化；不是实体目录，也不是固定播放列表。</p>{% for f in smart_folders %}<a class="mini" href="{{ url_for('videos_page', smart=f.id) }}">{{ f.name }}</a>{% endfor %}<div class="opsrow"><input id="smart-name" placeholder="新智能文件夹名称"><button class="mini" id="create-smart-folder">保存当前筛选</button>{% if smart %}<button class="mini b-danger" id="delete-smart-folder">删除当前规则</button>{% endif %}</div></details>
+</div>
+{% if videos %}<a class="mini" id="play-current-videos" href="/video/{{ videos[0].id }}?{{ queue_query[1:] if queue_query else '' }}" title="按当前目录/筛选/列表顺序生成播放队列，不自动新建播放列表"><span class="ic" data-icon="ph:play"></span> 播放当前结果（{{ videos | length }}）</a>{% endif %}
 <div class="video-grid">
 {% for v in videos %}
   <article class="video-card" data-vid="{{ v.id }}">
@@ -39,7 +46,8 @@
     </a>
     <div class="video-preview-progress" title="悬停预览位置，与正式观看进度分开"><span style="width:0%"></span></div>
     <div class="video-card-info">
-      <a href="/video/{{ v.id }}" class="video-card-title">{{ v.title }}</a>
+      <a href="/video/{{ v.id }}{{ '?' + queue_query[1:] if queue_query else '' }}" class="video-card-title" data-video-id="{{ v.id }}">{{ v.title }}</a>
+      {% if playlist %}<span class="playlist-order"><button class="mini" data-move="-1" data-id="{{ v.id }}" title="在播放列表中前移">↑</button><button class="mini" data-move="1" data-id="{{ v.id }}" title="在播放列表中后移">↓</button></span>{% endif %}
       <button class="video-fav {% if v.favorite %}active{% endif %}" data-vid="{{ v.id }}" title="收藏/取消收藏"><span class="ic" data-icon="ph:heart{{ '-fill' if v.favorite else '' }}"></span></button>
       <div class="hint">{{ '%dx%d' % (v.width, v.height) if v.width else '分辨率未知' }} · {{ v.video_codec or '编码未知' }} · {{ v.size_bytes | sizefmt }}</div>
       {% if v.probe_status != 'ok' %}<div class="hint" title="{{ v.probe_error }}">探测待补：{{ v.probe_status }}</div>{% endif %}
@@ -49,6 +57,19 @@
 </div>
 {% if not videos %}<div class="empty">当前没有视频。请先在设置页添加视频扫描根目录并扫描，或放宽筛选条件。</div>{% endif %}
 <script>
+const currentVideoIds = {{ videos | map(attribute='id') | list | tojson }};
+const currentVideoFilters = {{ filters | tojson }};
+document.getElementById('folder-recursive').onchange = event => { const u=new URL(location.href);u.searchParams.set('recursive',event.target.checked?'1':'0');location.assign(u); };
+document.getElementById('wall-playlist').onchange = event => location.assign(event.target.value ? `/videos?playlist=${event.target.value}` : '/videos');
+document.getElementById('create-playlist').onclick = async () => {
+  const name=document.getElementById('playlist-name').value.trim();
+  const r=await fetch('/api/video_playlists',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,video_ids:currentVideoIds})});const j=await r.json();
+  if(j.ok) location.assign(`/videos?playlist=${j.id}`);else tglToast('✗ '+j.message,false);
+};
+if(document.getElementById('delete-playlist')) document.getElementById('delete-playlist').onclick = async () => {const r=await fetch(`/api/video_playlists/{{ playlist.id if playlist else 0 }}`,{method:'DELETE'});const j=await r.json();if(j.ok)location.assign('/videos');else tglToast('✗ '+j.message,false);};
+document.querySelectorAll('[data-move]').forEach(btn=>btn.onclick=async()=>{const ids=[...currentVideoIds],from=ids.indexOf(Number(btn.dataset.id)),to=from+Number(btn.dataset.move);if(to<0||to>=ids.length)return;[ids[from],ids[to]]=[ids[to],ids[from]];const r=await fetch(`/api/video_playlists/{{ playlist.id if playlist else 0 }}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({video_ids:ids})});const j=await r.json();if(j.ok)location.reload();else tglToast('✗ '+j.message,false);});
+document.getElementById('create-smart-folder').onclick = async () => {const name=document.getElementById('smart-name').value.trim();const r=await fetch('/api/video_smart_folders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,filters:currentVideoFilters})});const j=await r.json();if(j.ok)location.assign(`/videos?smart=${j.id}`);else tglToast('✗ '+j.message,false);};
+if(document.getElementById('delete-smart-folder')) document.getElementById('delete-smart-folder').onclick = async () => {const r=await fetch(`/api/video_smart_folders/{{ smart.id if smart else 0 }}`,{method:'DELETE'});const j=await r.json();if(j.ok)location.assign('/videos');else tglToast('✗ '+j.message,false);};
 let currentPreview = null;
 const volumeRange = document.getElementById('preview-volume');
 function stopPreview() {

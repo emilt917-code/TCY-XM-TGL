@@ -173,19 +173,26 @@ def launch(game: dict, settings, exe: str | None = None, on_process=None,
 _STEAM_PENDING: set[int] = set()
 
 
-def _find_steam_process(game_exe: str, started: float):
+def _find_steam_process(game_exe: str, started: float, candidate_paths: list[str] | None = None):
     import psutil
-    expected = os.path.normcase(os.path.realpath(game_exe))
+    candidates = list(dict.fromkeys(candidate_paths or [game_exe]))
+    expected = {os.path.normcase(os.path.realpath(path)): index for index, path in enumerate(candidates)}
+    matches = []
     for proc in psutil.process_iter(["pid", "exe", "create_time"]):
         try:
-            if (os.path.normcase(os.path.realpath(proc.info["exe"] or "")) == expected
-                    and proc.info["create_time"] >= started - 2):
-                # 复用已有只读进程适配器：Popen(pid) 不是接管现有进程的合法
-                # 构造方式；这里只按 PID+create_time 盯活，不创建或终止进程。
-                return _PsutilProc(proc.pid, proc.info["create_time"])
+            exe = proc.info["exe"] or ""
+            normalized = os.path.normcase(os.path.realpath(exe)) if exe else ""
+            if normalized in expected and proc.info["create_time"] >= started - 2:
+                matches.append((expected[normalized], proc.info["create_time"], proc.pid, exe))
         except (OSError, ValueError, psutil.Error):
             continue
-    return None
+    if not matches:
+        return None
+    _priority, created, pid, exe = min(matches)
+    # 只读适配现有进程；候选仅限已知游戏 exe，不拿 Steam 或任意进程计时。
+    proc = _PsutilProc(pid, created)
+    proc.exe = exe
+    return proc
 
 
 def _watch_steam_process(game: dict, game_exe: str, on_process):
@@ -194,19 +201,24 @@ def _watch_steam_process(game: dict, game_exe: str, on_process):
         raise LaunchError("Steam 启动请求已发出，正在等待游戏进程")
     _STEAM_PENDING.add(gid)
     started = time.time()
+    candidate_exes = [game_exe]
+    for candidate in game.get("exe_candidates") or []:
+        resolved = _resolve_full(game, candidate)
+        if resolved not in candidate_exes and os.path.isfile(resolved):
+            candidate_exes.append(resolved)
 
     def wait():
         try:
             deadline = time.monotonic() + 120
             proc = None
             while time.monotonic() < deadline:
-                proc = _find_steam_process(game_exe, started)
+                proc = _find_steam_process(game_exe, started, candidate_exes)
                 if proc is not None:
                     break
                 time.sleep(.5)
             if proc is not None and game.get("id"):
                 _ACTIVE_PROCS[gid] = proc
-                save_session(gid, proc, game_exe)
+                save_session(gid, proc, getattr(proc, "exe", game_exe))
                 if on_process:
                     on_process(proc)
         finally:
