@@ -346,7 +346,10 @@ def c11_branding_and_vendor_contract() -> str:
     spec = (ROOT / "TGL.spec").read_text(encoding="utf-8")
     if "vendor_binaries" not in spec:
         raise AssertionError("TGL.spec 未收集 vendor 媒体程序")
-    return "品牌无旧工具名；媒体程序准备/随包/缺件失败链齐"
+    # Windows PowerShell 5.1 无 BOM UTF-8 会按 ANSI 读取中文，TCY 实机解析错误回归锁。
+    if not (ROOT / "prepare_media_win.ps1").read_bytes().isascii():
+        raise AssertionError("prepare_media_win.ps1 必须全 ASCII，兼容 PS5.1/7")
+    return "品牌无旧工具名；媒体程序准备/随包/缺件失败链齐；PS 脚本 ASCII"
 
 
 def main() -> int:

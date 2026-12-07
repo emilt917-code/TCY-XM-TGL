@@ -1,5 +1,5 @@
-# 在 Windows 项目根目录运行，下载已核实的 shinchiro x64 官方发布资产。
-# 只写项目 vendor/；不安装系统软件，不改 PATH，不接触媒体目录。
+# Run in the Windows project root. PowerShell 5.1 and 7 compatible (ASCII only).
+# Writes only vendor/. No system install, PATH changes, or media directory writes.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $MyInvocation.MyCommand.Path
 $vendor = Join-Path $root 'vendor'
@@ -14,14 +14,14 @@ $wanted = @(
 $source = @{ release=$release.html_url; files=@() }
 foreach ($item in $wanted) {
   $asset = $release.assets | Where-Object { $_.name -match $item.pattern } | Select-Object -First 1
-  if (-not $asset) { throw "官方发布缺少 $($item.pattern)，停止打包，不换未核实镜像" }
+  if (-not $asset) { throw "Official release is missing $($item.pattern). Stop; do not use an unverified mirror." }
   $archive = Join-Path $stage $asset.name
   if (-not (Test-Path $archive)) { Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $archive -UseBasicParsing }
   $hash = (Get-FileHash $archive -Algorithm SHA256).Hash.ToLowerInvariant()
   tar.exe -xf $archive -C $stage
-  if ($LASTEXITCODE -ne 0) { throw "解压失败：$($asset.name)，需要可用的 tar/7z" }
+  if ($LASTEXITCODE -ne 0) { throw "Archive extraction failed: $($asset.name). tar/7z support is required." }
   $found = Get-ChildItem -Path $stage -Recurse -Filter $item.exe | Select-Object -First 1
-  if (-not $found) { throw "压缩包内未找到 $($item.exe)" }
+  if (-not $found) { throw "Executable not found in archive: $($item.exe)" }
   Copy-Item $found.FullName -Destination (Join-Path $vendor $item.exe) -Force
   if ($item.exe -eq 'mpv.exe') {
     Get-ChildItem $found.DirectoryName -Filter '*.dll' | ForEach-Object { Copy-Item $_.FullName -Destination $vendor -Force }
@@ -33,6 +33,6 @@ Get-ChildItem -Path $stage -Recurse -File | Where-Object { $_.Name -match '^(LIC
 $source | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 (Join-Path $vendor 'SOURCES.json')
 Remove-Item -Recurse -Force $stage
 foreach ($name in @('mpv.exe','ffmpeg.exe','ffprobe.exe')) {
-  if (-not (Test-Path (Join-Path $vendor $name))) { throw "缺少 vendor/$name" }
+  if (-not (Test-Path (Join-Path $vendor $name))) { throw "Missing vendor/$name" }
 }
-Write-Host '媒体程序已准备完成；来源与 SHA256 已写 vendor/SOURCES.json。'
+Write-Host 'Media preparation completed. Sources and SHA256 are in vendor/SOURCES.json.'
