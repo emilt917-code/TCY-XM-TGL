@@ -24,7 +24,8 @@ DEFAULT_SHORTCUTS = {
     "video_prev": "Ctrl+PageUp", "video_next": "Ctrl+PageDown",
     "frame_back": "BracketLeft", "frame_forward": "BracketRight",
 }
-DEFAULT_SECONDARY = {"fullscreen": "MouseMiddle", "bookmark_add": "KeyB"}
+DEFAULT_SECONDARY = {"fullscreen": "MouseMiddle", "bookmark_add": "KeyB",
+                     "video_prev": "Alt+PageUp", "video_next": "Alt+PageDown"}
 _CODE = re.compile(r"(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-2])|Space|Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Left|Right|Up|Down)|BracketLeft|BracketRight|Comma|Period|Slash|Backslash|Semicolon|Quote|Minus|Equal|Backquote|Numpad[0-9]|MouseMiddle)")
 
 

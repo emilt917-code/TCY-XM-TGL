@@ -53,7 +53,7 @@ def test_collection_routes_queue_and_backup(tmp_path, monkeypatch):
     assert len(c.get("/videos?folder=0:").get_data(as_text=True).split('class="video-card"')) - 1 == 3
     assert len(c.get("/videos?folder=0:&recursive=0").get_data(as_text=True).split('class="video-card"')) - 1 == 1
     assert len(c.get("/videos?folder=0:a").get_data(as_text=True).split('class="video-card"')) - 1 == 2
-    assert "物理目录（只读）" in c.get("/videos").get_data(as_text=True)
+    assert "只读目录" in c.get("/videos").get_data(as_text=True)
     created = c.post("/api/video_playlists", json={"name": "晚间列表", "video_ids": [3, 1]}).get_json()
     assert created["ok"]
     pid = created["id"]

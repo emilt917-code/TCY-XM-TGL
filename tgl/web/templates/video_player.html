@@ -44,7 +44,7 @@
   </section>
   <section class="video-playlist glass page-card">
     <h2><span class="ic" data-icon="ph:list-numbers"></span> 播放列表</h2>
-    <p class="hint">按视频库标题顺序切换；Ctrl+PgUp/PgDn 为上一/下一视频，Shift+PgUp/PgDn 为上一/下一书签。</p>
+    <p class="hint">按视频库标题顺序切换；Ctrl+PgUp/PgDn 为上一/下一视频，Alt+PgUp/PgDn 为备用切换键，Shift+PgUp/PgDn 为上一/下一书签。若浏览器占用 Ctrl+Pg，请使用 Alt+Pg。</p>
     <p class="hint">队列保留当前目录、智能筛选或自定义列表；物理目录队列不会自动保存为播放列表。</p>
     <div class="opsrow"><select id="add-to-playlist" title="选择自定义播放列表"><option value="">加入自定义播放列表…</option>{% for p in playlists %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}</select><button class="mini" id="add-current-playlist">加入当前视频</button></div>
     <div class="opsrow"><button class="mini" id="video-prev">上一视频</button><select id="playlist-select" title="选择要播放的视频">{% for item in playlist %}<option value="{{ item.id }}" {% if item.id == v.id %}selected{% endif %}>{{ item.title }}</option>{% endfor %}</select><button class="mini" id="video-next">下一视频</button></div>
@@ -278,6 +278,8 @@ function handleMediaKey(event) {
   const action = Object.keys(shortcutMap).find(name => shortcutMap[name].includes(keyText(event)));
   if (!action) return false;
   event.preventDefault();
+  // 在 window 捕获阶段统一阻止 video 原生控件与页面双重处理。
+  event.stopImmediatePropagation();
   if (action === 'play_pause') { if (mpvActive) mpvCommand('pause'); else player.paused ? player.play() : player.pause(); }
   else if (action === 'fullscreen') toggleVideoFullscreen();
   else if (action === 'mute') { if (mpvActive) mpvCommand('mute'); else player.muted = !player.muted; }
@@ -300,12 +302,30 @@ async function switchPlaylistVideo(target) {
   }
   window.location.assign(`/video/${target}${queueQuery}`);
 }
+let bookmarkJumpSeconds = null;
+let bookmarkJumpAt = 0;
+function bookmarkReferenceTime() {
+  const live = mpvActive ? mpvSeconds : player.currentTime;
+  if (bookmarkJumpSeconds !== null && (Math.abs(live - bookmarkJumpSeconds) <= .05 || performance.now() - bookmarkJumpAt < 2000)) return bookmarkJumpSeconds;
+  return live;
+}
+player.addEventListener('seeking', () => {
+  // 程序跳书签时 currentTime 等于游标；用户手动 seek 则放弃旧游标。
+  if (bookmarkJumpSeconds !== null && Math.abs(player.currentTime - bookmarkJumpSeconds) > .05) {
+    bookmarkJumpSeconds = null;
+    bookmarkJumpAt = 0;
+  }
+});
 function videoNeighbor(direction, bookmark) {
   if (bookmark) {
-    const rows = [...document.querySelectorAll('.bookmark-row')].map(row => Number(row.dataset.seconds)).sort((a,b) => a-b);
-    const current = mpvActive ? mpvSeconds : player.currentTime;
+    // 同一时间重复添加的书签只作为一个跳转位置，避免永远停在原地。
+    const rows = [...new Set([...document.querySelectorAll('.bookmark-row')].map(row => Number(row.dataset.seconds)))].sort((a,b) => a-b);
+    // 连续按键先以上一跳转目标为游标，不等待 video/mpv 状态轮询追上来。
+    const current = bookmarkReferenceTime();
     const target = direction > 0 ? rows.find(seconds => seconds > current + .001) : rows.reverse().find(seconds => seconds < current - .001);
     if (target === undefined) { tglToast(direction > 0 ? '已经是最后一个书签' : '已经是第一个书签'); return; }
+    bookmarkJumpSeconds = target;
+    bookmarkJumpAt = performance.now();
     if (mpvActive) mpvCommand('seek_absolute', target); else player.currentTime = target;
     tglToast(`已跳转书签：${target.toFixed(3)} 秒`);
     return;
@@ -332,12 +352,9 @@ const pbfDrop = document.getElementById('pbf-drop');
 pbfDrop.addEventListener('dragover', event => { event.preventDefault(); pbfDrop.classList.add('dragging'); });
 pbfDrop.addEventListener('dragleave', () => pbfDrop.classList.remove('dragging'));
 pbfDrop.addEventListener('drop', event => { event.preventDefault(); pbfDrop.classList.remove('dragging'); importPbfFile(event.dataTransfer.files[0]); });
-// 捕获阶段只在注册表命中时拦截，避免 video 原生键盘行为与页面重复执行。
-player.addEventListener('keydown', event => { if (handleMediaKey(event)) event.stopImmediatePropagation(); }, true);
-player.addEventListener('mousedown', event => { if (handleMediaKey(event)) event.stopImmediatePropagation(); }, true);
-document.addEventListener('mousedown', handleMediaKey);
-// 捕获阶段已处理的 video 事件会被停止；其余目标在 document 只处理一次。
-document.addEventListener('keydown', handleMediaKey);
-// 不阻断未注册按键，也不把浏览器级 Ctrl+PgUp/PgDn 宣称为必然可覆盖。
+// window 捕获覆盖播放器原生控件焦点；命中后已 stopImmediatePropagation，不再重复监听。
+window.addEventListener('keydown', handleMediaKey, true);
+window.addEventListener('mousedown', handleMediaKey, true);
+// 不阻断未注册按键；浏览器保留的 Ctrl+Pg 可用 Alt+Pg 副键。
 </script>
 {% endblock %}

@@ -130,6 +130,8 @@ def test_preview_position_dual_shortcuts_and_legacy_migration(tmp_path, monkeypa
     assert DEFAULT_SHORTCUTS['video_prev']=='Ctrl+PageUp'
     assert validated_bindings({})['fullscreen']==['Enter','MouseMiddle']
     assert validated_bindings({})['bookmark_add']==['KeyP','KeyB']
+    assert validated_bindings({})['video_next']==['Ctrl+PageDown','Alt+PageDown']
+    assert validated_bindings({})['video_prev']==['Ctrl+PageUp','Alt+PageUp']
     assert validated_bindings({'bookmark_add':'KeyB'})['bookmark_add']==['KeyB']
     import pytest
     with pytest.raises(ValueError,match='冲突'):

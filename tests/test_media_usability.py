@@ -51,7 +51,8 @@ def test_volume_controls_and_keyboard_capture_are_wired(tmp_path, monkeypatch):
     settings = c.get("/settings").get_data(as_text=True)
     assert 'id="settings-preview-volume"' in settings and 'id="preview-volume-number"' in settings
     player = c.get(f"/video/{vid}").get_data(as_text=True)
-    assert "player.addEventListener('keydown'" in player
+    assert "window.addEventListener('keydown', handleMediaKey, true)" in player
+    assert "player.addEventListener('keydown'" not in player
     assert "event.stopImmediatePropagation()" in player
     assert "action === 'fullscreen'" in player and "action === 'mute'" in player
     assert '"fullscreen": ["Enter", "MouseMiddle"]' in player and '"mute": ["KeyM"]' in player

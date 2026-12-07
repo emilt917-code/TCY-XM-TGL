@@ -65,7 +65,7 @@
 
 <div class="glass page-card" id="shortcut-settings">
   <h2 class="sec"><span class="ic" data-icon="ph:keyboard"></span> 播放器快捷键</h2>
-  <p class="hint">每个动作可设主/副两个键；点击输入框后按组合键，或在副键框按鼠标中键。默认 P/B=书签、Ctrl+PgUp/PgDn=上/下一媒体、Enter/鼠标中键=全屏；Escape 取消录入。保存时统一检查冲突，图片播放器复用同一注册表。</p>
+  <p class="hint">每个动作可设主/副两个键；点击输入框后按组合键，或在副键框按鼠标中键。默认 P/B=书签、Ctrl+PgUp/PgDn=上/下一媒体（浏览器占用时可用 Alt+PgUp/PgDn）、Enter/鼠标中键=全屏；Escape 取消录入。播放器控件获得焦点时也由页面统一捕获；输入框编辑时不截获。保存时统一检查冲突，图片播放器复用同一注册表。</p>
   <div class="shortcut-grid">
   {% for action, label in shortcut_actions.items() %}<div class="shortcut-row"><span>{{ label }}</span><label>主键<input type="text" readonly class="shortcut-input" data-action="{{ action }}" data-slot="0" value="{{ shortcuts[action][0] }}" title="点击后按键盘组合键"></label><label>副键<input type="text" readonly class="shortcut-input" data-action="{{ action }}" data-slot="1" value="{{ shortcuts[action][1] if shortcuts[action]|length > 1 else '' }}" placeholder="未设置" title="可选第二快捷键；此处可按鼠标中键，清空后保存即删除副键"></label></div>
   {% endfor %}

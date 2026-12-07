@@ -29,11 +29,15 @@
   <pre id="video-scan-logs" class="diag" style="max-height:140px">（暂无日志）</pre>
 </div>
 {% if not capabilities.ffmpeg.available or not capabilities.ffprobe.available %}<p class="hint warn-hint">FFmpeg/FFprobe 未完整安装：视频仍可扫描，探测或缩略图可能不可用。请配置运行环境后重试。</p>{% endif %}
-<div class="video-organization glass page-card">
-  <details><summary><span class="ic" data-icon="ph:folder"></span> 物理目录（只读）</summary><p class="hint">目录来自扫描路径，不新建或移动文件；点击只筛选，不自动创建播放列表。</p>{{ folder_nodes(folders) }}<label class="fenable"><input type="checkbox" id="folder-recursive" {% if recursive %}checked{% endif %}>包含子目录</label></details>
-  <details><summary><span class="ic" data-icon="ph:list-numbers"></span> 自定义播放列表</summary><p class="hint">保存视频 ID 与顺序，独立于物理目录；可保存当前筛选结果，播放当前结果不会自动建表。</p><select id="wall-playlist"><option value="">全库/目录队列</option>{% for p in playlists %}<option value="{{ p.id }}" {% if playlist and playlist.id == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select><div class="opsrow"><input id="playlist-name" placeholder="新列表名称"><button class="mini" id="create-playlist">保存当前结果为列表</button>{% if playlist %}<button class="mini b-danger" id="delete-playlist">删除当前列表</button>{% endif %}</div></details>
-  <details><summary><span class="ic" data-icon="ph:funnel"></span> 智能文件夹</summary><p class="hint">只保存筛选规则，结果随库变化；不是实体目录，也不是固定播放列表。</p>{% for f in smart_folders %}<a class="mini" href="{{ url_for('videos_page', smart=f.id) }}">{{ f.name }}</a>{% endfor %}<div class="opsrow"><input id="smart-name" placeholder="新智能文件夹名称"><button class="mini" id="create-smart-folder">保存当前筛选</button>{% if smart %}<button class="mini b-danger" id="delete-smart-folder">删除当前规则</button>{% endif %}</div></details>
+<button class="mini organization-toggle" id="organization-toggle" type="button" aria-controls="video-organization" aria-expanded="false"><span class="ic" data-icon="ph:folder-open"></span> 目录与列表</button>
+<div class="organization-scrim" id="organization-scrim" hidden></div>
+<div class="video-organization glass" id="video-organization" aria-label="视频目录与集合导航">
+  <div class="organization-heading"><strong>库导航</strong><button class="mini organization-close" id="organization-close" type="button" title="关闭目录导航">关闭</button></div>
+  <details name="video-organization" open><summary><span class="ic" data-icon="ph:folder"></span> 物理目录</summary><p class="hint">只读目录；点击筛选，不移动文件、不自动建列表。</p><a class="organization-all {% if not folder and not playlist and not smart %}active{% endif %}" href="{{ url_for('videos_page') }}">全部视频（{{ stats.total }}）</a>{{ folder_nodes(folders) }}<label class="fenable"><input type="checkbox" id="folder-recursive" {% if recursive %}checked{% endif %}>包含子目录</label></details>
+  <details name="video-organization" {% if playlist %}open{% endif %}><summary><span class="ic" data-icon="ph:list-numbers"></span> 播放列表</summary><p class="hint">人工保存 ID 与顺序；物理目录队列不会自动建表。</p><select id="wall-playlist"><option value="">全库/目录队列</option>{% for p in playlists %}<option value="{{ p.id }}" {% if playlist and playlist.id == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select><div class="opsrow"><input id="playlist-name" placeholder="新列表名称"><button class="mini" id="create-playlist">保存当前结果</button>{% if playlist %}<button class="mini b-danger" id="delete-playlist">删除列表</button>{% endif %}</div></details>
+  <details name="video-organization" {% if smart %}open{% endif %}><summary><span class="ic" data-icon="ph:funnel"></span> 智能文件夹</summary><p class="hint">动态筛选规则，不是实体目录或固定列表。</p><div class="smart-folder-links">{% for f in smart_folders %}<a class="mini {% if smart and smart.id == f.id %}active{% endif %}" href="{{ url_for('videos_page', smart=f.id) }}">{{ f.name }}</a>{% endfor %}</div><div class="opsrow"><input id="smart-name" placeholder="新智能文件夹名称"><button class="mini" id="create-smart-folder">保存筛选</button>{% if smart %}<button class="mini b-danger" id="delete-smart-folder">删除规则</button>{% endif %}</div></details>
 </div>
+<div class="video-scope glass"><span class="ic" data-icon="ph:folder-open"></span><span id="video-scope-path">{% if playlist %}播放列表 / {{ playlist.name }}{% elif smart %}智能文件夹 / {{ smart.name }}{% elif folder %}当前目录{% else %}全部视频{% endif %}</span><span class="hint">{{ videos | length }} 部</span></div>
 {% if videos %}<a class="mini" id="play-current-videos" href="/video/{{ videos[0].id }}?{{ queue_query[1:] if queue_query else '' }}" title="按当前目录/筛选/列表顺序生成播放队列，不自动新建播放列表"><span class="ic" data-icon="ph:play"></span> 播放当前结果（{{ videos | length }}）</a>{% endif %}
 <div class="video-grid">
 {% for v in videos %}
@@ -44,8 +48,8 @@
       <span class="video-duration">{{ v.duration_seconds | durationfmt }}</span>
       {% if v.play_seconds and v.duration_seconds %}<span class="video-progress"><span style="width:{{ [100, (v.play_seconds / v.duration_seconds * 100) | round | int] | min }}%"></span></span>{% endif %}
     </a>
-    {% set preview_pct = [100, (v.preview_seconds / v.duration_seconds * 100) | round | int] | min if v.preview_seconds and v.duration_seconds else 0 %}
-    <div class="video-preview-progress" data-position="{{ '%.1f' | format(v.preview_seconds or 0) }}" title="独立预览进度：{{ v.preview_seconds | durationfmt }} / {{ v.duration_seconds | durationfmt }}；悬停预览时实时更新，与正式观看进度分开"><span style="width:{{ preview_pct }}%"></span></div>
+    {% set preview_pct = [1000, (v.preview_seconds / v.duration_seconds * 1000) | round | int] | min if v.preview_seconds and v.duration_seconds else 0 %}
+    <input type="range" class="video-preview-progress" min="0" max="1000" step="1" value="{{ preview_pct }}" data-position="{{ '%.3f' | format(v.preview_seconds or 0) }}" aria-label="{{ v.title }} 独立预览进度，可拖动" title="独立预览进度：{{ '%.1f 秒 / %.1f 秒' | format(v.preview_seconds or 0, v.duration_seconds or 0) }}；拖动选择预览位置，与正式观看进度分开">
     <div class="video-card-info">
       <a href="/video/{{ v.id }}{{ '?' + queue_query[1:] if queue_query else '' }}" class="video-card-title" data-video-id="{{ v.id }}">{{ v.title }}</a>
       {% if playlist %}<span class="playlist-order"><button class="mini" data-move="-1" data-id="{{ v.id }}" title="在播放列表中前移">↑</button><button class="mini" data-move="1" data-id="{{ v.id }}" title="在播放列表中后移">↓</button></span>{% endif %}
@@ -60,6 +64,17 @@
 <script>
 const currentVideoIds = {{ videos | map(attribute='id') | list | tojson }};
 const currentVideoFilters = {{ filters | tojson }};
+const organization = document.getElementById('video-organization');
+const organizationToggle = document.getElementById('organization-toggle');
+const organizationScrim = document.getElementById('organization-scrim');
+function setOrganization(open) { organization.classList.toggle('is-open', open); organizationToggle.setAttribute('aria-expanded', String(open)); organizationScrim.hidden = !open; }
+organizationToggle.onclick = () => setOrganization(!organization.classList.contains('is-open'));
+document.getElementById('organization-close').onclick = () => setOrganization(false);
+organizationScrim.onclick = () => setOrganization(false);
+document.addEventListener('keydown', event => { if (event.key === 'Escape') setOrganization(false); });
+document.querySelectorAll('#video-organization details').forEach(detail => detail.addEventListener('toggle', () => { if (detail.open) document.querySelectorAll('#video-organization details').forEach(other => { if (other !== detail) other.open = false; }); }));
+const activeFolder = document.querySelector('.folder-tree a.active');
+if (activeFolder) { const names = []; let item = activeFolder.closest('li'); while (item) { const link = item.querySelector(':scope > a'); if (link) names.unshift(link.childNodes[0].textContent.trim()); item = item.parentElement.closest('li'); } document.getElementById('video-scope-path').textContent = names.join(' / '); }
 document.getElementById('folder-recursive').onchange = event => { const u=new URL(location.href);u.searchParams.set('recursive',event.target.checked?'1':'0');location.assign(u); };
 document.getElementById('wall-playlist').onchange = event => location.assign(event.target.value ? `/videos?playlist=${event.target.value}` : '/videos');
 document.getElementById('create-playlist').onclick = async () => {
@@ -72,35 +87,46 @@ document.querySelectorAll('[data-move]').forEach(btn=>btn.onclick=async()=>{cons
 document.getElementById('create-smart-folder').onclick = async () => {const name=document.getElementById('smart-name').value.trim();const r=await fetch('/api/video_smart_folders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,filters:currentVideoFilters})});const j=await r.json();if(j.ok)location.assign(`/videos?smart=${j.id}`);else tglToast('✗ '+j.message,false);};
 if(document.getElementById('delete-smart-folder')) document.getElementById('delete-smart-folder').onclick = async () => {const r=await fetch(`/api/video_smart_folders/{{ smart.id if smart else 0 }}`,{method:'DELETE'});const j=await r.json();if(j.ok)location.assign('/videos');else tglToast('✗ '+j.message,false);};
 let currentPreview = null;
+let previewSeek = null;
 const volumeRange = document.getElementById('preview-volume');
-function stopPreview() {
-  if (!currentPreview) return;
-  const video = currentPreview;
+function previewDuration(video) { return Number(video.duration || video.dataset.duration || 0); }
+function savePreviewPosition(video) {
   const seconds = Number(video.currentTime || 0);
-  const duration = Number(video.duration || video.dataset.duration || 0);
-  fetch(`/api/video_preview_progress/${video.closest('.video-card').dataset.vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seconds,duration}),keepalive:true}).catch(() => {});
+  const duration = previewDuration(video);
   video.dataset.previewSeconds = seconds;
   const bar = video.closest('.video-card').querySelector('.video-preview-progress');
   bar.dataset.position = String(seconds);
-  bar.querySelector('span').style.width = `${duration ? Math.min(100, seconds / duration * 100) : 0}%`;
-  bar.title = `独立预览进度：${seconds.toFixed(1)} 秒 / ${duration.toFixed(1)} 秒；与正式观看进度分开`;
-  currentPreview.pause();
-  currentPreview.removeAttribute('src');
-  currentPreview.load();
+  bar.value = duration ? Math.round(Math.min(1000, seconds / duration * 1000)) : 0;
+  bar.title = `独立预览进度：${seconds.toFixed(1)} 秒 / ${duration.toFixed(1)} 秒；可拖动，与正式观看进度分开`;
+  fetch(`/api/video_preview_progress/${video.closest('.video-card').dataset.vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seconds,duration}),keepalive:true}).catch(() => {});
+}
+function stopPreview() {
+  if (!currentPreview || previewSeek) return;
+  const video = currentPreview;
+  savePreviewPosition(video);
+  video.pause();
+  video.removeAttribute('src');
+  video.load();
   currentPreview = null;
 }
 document.querySelectorAll('.video-thumb').forEach(video => {
+  const bar = video.closest('.video-card').querySelector('.video-preview-progress');
   video.addEventListener('loadedmetadata', () => {
     const saved = Number(video.dataset.previewSeconds || 0);
     if (saved > 0 && saved < video.duration * .95) video.currentTime = saved;
+    if (previewSeek && previewSeek.video === video && previewSeek.fraction !== null) {
+      video.currentTime = Math.min(video.duration, previewSeek.fraction * video.duration);
+      bar.value = Math.round(previewSeek.fraction * 1000);
+    }
   });
   video.addEventListener('timeupdate', () => {
-    const bar = video.closest('.video-card').querySelector('.video-preview-progress span');
-    bar.style.width = `${video.duration ? Math.min(100, video.currentTime / video.duration * 100) : 0}%`;
-    bar.parentElement.dataset.position = String(video.currentTime);
+    // 卸载 src 也会触发时间事件；此时 duration 不可用，不能把滑块清回 0。
+    if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+    bar.value = Math.round(Math.min(1000, video.currentTime / video.duration * 1000));
+    bar.dataset.position = String(video.currentTime);
   });
   video.closest('.video-thumb-link').addEventListener('mouseenter', () => {
-    if (!window.matchMedia('(hover:hover)').matches) return;
+    if (!window.matchMedia('(hover:hover)').matches || previewSeek) return;
     stopPreview();
     currentPreview = video;
     const volume = Number(volumeRange.value) / 100;
@@ -110,6 +136,26 @@ document.querySelectorAll('.video-thumb').forEach(video => {
     video.play().catch(() => {});
   });
   video.closest('.video-thumb-link').addEventListener('mouseleave', stopPreview);
+  function seekPreview() {
+    if (!previewSeek || previewSeek.video !== video) return;
+    previewSeek.fraction = Number(bar.value) / 1000;
+    if (previewDuration(video) > 0) video.currentTime = previewSeek.fraction * previewDuration(video);
+    bar.dataset.position = String(previewSeek.fraction * previewDuration(video));
+  }
+  bar.addEventListener('pointerdown', () => {
+    previewSeek = {video, wasPlaying: currentPreview === video && !video.paused, fraction: null};
+    video.pause();
+    if (!video.getAttribute('src')) { currentPreview = video; video.src = video.dataset.src; video.load(); }
+  });
+  bar.addEventListener('input', seekPreview);
+  bar.addEventListener('change', () => {
+    if (!previewSeek || previewSeek.video !== video) return;
+    seekPreview();
+    const resume = previewSeek.wasPlaying && video.closest('.video-thumb-link').matches(':hover');
+    previewSeek = null;
+    savePreviewPosition(video);
+    if (resume) video.play().catch(() => {}); else stopPreview();
+  });
 });
 volumeRange.addEventListener('input', () => {
   document.getElementById('preview-volume-value').textContent = volumeRange.value;
