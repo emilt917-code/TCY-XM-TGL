@@ -39,6 +39,7 @@
 - VNDB 搜索缓存按规范化标题隔离，不再让不同标题共用常量 `search` 缓存而拿到上一作品候选
 
 校验：
+- 2026-12-07 Windows 实证：媒体准备脚本、真实命名管道、PyInstaller 正式构建与隔离打包态均通过；新 exe 156280200 字节，包内缩略图与 HTTP 控制 mpv 成功，报告 `result=PASS`，详见 `docs/验证记录-Windows媒体打包.md`
 - Phase 1 与队列针对性 53 项测试通过；真实 Steam API 复测 3782910 返回 `type=game`、标题 Goblin Nest、实际区域 US
 - Phase 2 jsdom 真 DOM 实测通过：切换+持久化、比对+返回、恢复自动+持久化；设置页批量勾选实测通过：初始持久化、多选 payload、空选择拦截
 - 批量相关 41 项测试通过；VNDB 标题缓存隔离专项通过
