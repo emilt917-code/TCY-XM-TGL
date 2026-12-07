@@ -65,9 +65,9 @@
 
 <div class="glass page-card" id="shortcut-settings">
   <h2 class="sec"><span class="ic" data-icon="ph:keyboard"></span> 播放器快捷键</h2>
-  <p class="hint">点击某个键位输入框后按下组合键；Escape 取消录入。默认 PgUp/PgDn=上/下一视频，Shift+PgUp/PgDn=上/下一书签。保存时检查重复冲突，以后图片播放器复用同一注册表。</p>
+  <p class="hint">每个动作可设主/副两个键；点击输入框后按组合键，或在副键框按鼠标中键。默认 P/B=书签、Ctrl+PgUp/PgDn=上/下一媒体、Enter/鼠标中键=全屏；Escape 取消录入。保存时统一检查冲突，图片播放器复用同一注册表。</p>
   <div class="shortcut-grid">
-  {% for action, label in shortcut_actions.items() %}<label class="shortcut-row"><span>{{ label }}</span><input type="text" readonly class="shortcut-input" data-action="{{ action }}" value="{{ shortcuts[action] }}" title="点击后按新快捷键"></label>
+  {% for action, label in shortcut_actions.items() %}<div class="shortcut-row"><span>{{ label }}</span><label>主键<input type="text" readonly class="shortcut-input" data-action="{{ action }}" data-slot="0" value="{{ shortcuts[action][0] }}" title="点击后按键盘组合键"></label><label>副键<input type="text" readonly class="shortcut-input" data-action="{{ action }}" data-slot="1" value="{{ shortcuts[action][1] if shortcuts[action]|length > 1 else '' }}" placeholder="未设置" title="可选第二快捷键；此处可按鼠标中键，清空后保存即删除副键"></label></div>
   {% endfor %}
   </div>
   <div class="opsrow"><button class="mini" id="shortcut-save">保存快捷键</button><button class="mini" id="shortcut-reset">恢复默认</button><span id="shortcut-msg" class="hint"></span></div>
@@ -424,6 +424,7 @@ pollOps();
   const msg = document.getElementById('shortcut-msg');
   const keyOf = e => (e.ctrlKey?'Ctrl+':'')+(e.altKey?'Alt+':'')+(e.shiftKey?'Shift+':'')+(e.metaKey?'Meta+':'')+e.code;
   document.querySelectorAll('.shortcut-input').forEach(input => {
+    input.addEventListener('mousedown', e => { if (e.button === 1 && input.dataset.slot === '1') { e.preventDefault(); input.value='MouseMiddle'; input.dataset.dirty='1'; msg.textContent='尚未保存'; } });
     input.addEventListener('keydown', e => {
       e.preventDefault(); e.stopPropagation();
       if (e.code === 'Escape') { input.blur(); return; }
@@ -433,10 +434,10 @@ pollOps();
   });
   async function save(reset) {
     const data = {};
-    if (!reset) document.querySelectorAll('.shortcut-input').forEach(input => { data[input.dataset.action] = input.value; });
+    if (!reset) document.querySelectorAll('.shortcut-input').forEach(input => { const keys=data[input.dataset.action]||['','']; keys[Number(input.dataset.slot)]=input.value.trim(); data[input.dataset.action]=keys.filter(Boolean); });
     const j = await (await fetch('/api/media_shortcuts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})).json();
     msg.textContent = j.message;
-    if (j.ok) document.querySelectorAll('.shortcut-input').forEach(input => { input.value = j.shortcuts[input.dataset.action]; delete input.dataset.dirty; });
+    if (j.ok) document.querySelectorAll('.shortcut-input').forEach(input => { input.value = j.shortcuts[input.dataset.action][Number(input.dataset.slot)] || ''; delete input.dataset.dirty; });
     else tglToast('✗ ' + j.message,false);
   }
   document.getElementById('shortcut-save').onclick = () => save(false);

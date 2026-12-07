@@ -17,7 +17,7 @@ from tgl.core.media_db import VideoDB
 from tgl.core.media_tools import capabilities, generate_thumbnail, placeholder_svg, resolve_media_binary
 from tgl.core.mpv_ipc import MpvController, MpvError
 from tgl.core.thumb_runner import ThumbnailRunner
-from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_shortcuts
+from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings
 from tgl.core.video_scanner import VideoScanRunner
 from tgl.core.platforms import (PLATFORM_LABELS, available_platforms, platform_meta,
                                 platform_manual_overrides, preferred_platform, selected_platform)
@@ -637,6 +637,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         for g in games:
             ud = _update_date_of(g)
             g["_ud"] = ud
+            g["_platforms"] = available_platforms(g)
             g["has_update"] = bool(ud and _date_of(g) and ud > _date_of(g))
         pager_qs = {k: v for k, v in request.args.to_dict().items() if k != "page"}
         page_info = {"page": page, "total_pages": total_pages, "total": total,
@@ -739,7 +740,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                bookmarks=vdb.bookmarks(video_id),
                                mime_type=mimetypes.guess_type(video["path"])[0] or "application/octet-stream",
                                preview_volume=int(settings.get("video_preview_volume") or 0),
-                               playlist=vdb.list(), shortcuts=validated_shortcuts(settings.get("media_shortcuts") or {}),
+                               playlist=vdb.list(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
                                capabilities=capabilities(),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
@@ -816,6 +817,27 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             oplog.log("VIDEO-PROGRESS", f"看完《{video['title']}》：{seconds:.1f}s / {duration:.1f}s")
         vdb.set(video_id, **fields)
         return jsonify({"ok": True, "seconds": seconds, "watch_status": status})
+
+    @app.route("/api/video_preview_progress/<int:video_id>", methods=["POST"])
+    def api_video_preview_progress(video_id: int):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        data = request.get_json(silent=True) or {}
+        try:
+            seconds = float(data.get("seconds") or 0)
+            duration = float(data.get("duration") or video["duration_seconds"] or 0)
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "message": "预览位置无效"}), 400
+        import math
+        if not math.isfinite(seconds) or seconds < 0:
+            return jsonify({"ok": False, "message": "预览位置无效"}), 400
+        if duration > 0:
+            seconds = min(seconds, duration)
+            if seconds >= duration * .95:
+                seconds = 0
+        vdb.set(video_id, preview_seconds=seconds)
+        return jsonify({"ok": True, "preview_seconds": seconds})
 
     @app.route("/api/video_preview_volume", methods=["POST"])
     def api_video_preview_volume():
@@ -1132,16 +1154,24 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 circle_src = "目录名" if circle else ""
         update_date = _update_date_of(g)
         has_update = bool(update_date and _date_of(g) and update_date > _date_of(g))
+        cards = _platform_cards(g, circle)
+        info_card = next((card for card in cards if card["key"] == selected_platform(g)), None)
+        image_entries = [{"path": img, "url": os.path.relpath(img, _img_dir or g["path"]).replace(os.sep, "/")}
+                         for img in imgs]
         return render_template("game.html", root_cands=root_cands,
                               circle=circle, circle_src=circle_src,
                               siblings=siblings, running_now=running_now, virtual=virtual,
                               update_date=update_date, has_update=has_update,
                               dl_rating=dl_rating, dl_rating_count=dl_rating_count, g=g, images=imgs,
+                              image_entries=image_entries,
                               cover_source=_cover_source(g),
                               release_date=_release_date_of(g),
                               entry_date=_date_of(g),
-                              platform_cards=_platform_cards(g, circle),
+                              info_card=info_card,
+                              display_title=(g.get("title_manual") or (info_card or {}).get("title") or g["title"] or g["folder_name"]),
+                              platform_cards=cards,
                               display_platform=selected_platform(g),
+                              effective_launch_mode=launcher_mod.effective_launch_mode(g),
                               platform_labels=PLATFORM_LABELS,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
@@ -1284,7 +1314,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                bg_custom=bg_custom,
                                saved=request.args.get("saved"),
                                shortcut_actions=SHORTCUT_ACTIONS,
-                               shortcuts=validated_shortcuts(settings.get("media_shortcuts") or {}),
+                               shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
                                missing_n=db.count_missing(),
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running,
@@ -1295,7 +1325,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def api_media_shortcuts():
         data = request.get_json(silent=True) or {}
         try:
-            normalized = validated_shortcuts(data)
+            normalized = validated_bindings(data)
         except ValueError as e:
             return jsonify({"ok": False, "message": str(e)}), 400
         settings.update(media_shortcuts={} if not data else normalized)
@@ -1615,13 +1645,21 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False,
                             "message": "该游戏已在运行中（时长统计进行中），先关闭再启动"}), 409
         try:
-            detail = launcher_mod.launch(g, settings, request.form.get("exe") or None)
+            def on_running(proc):
+                db.record_play(game_id)
+                oplog.log("LAUNCH", f"游戏 #{game_id} 真实进程已连接，开始计时")
+                _start_watch(game_id, proc)
+
+            force_native = request.form.get("native") == "1"
+            steam_request = launcher_mod.effective_launch_mode(g) == "steam" and not force_native
+            detail = launcher_mod.launch(g, settings, request.form.get("exe") or None,
+                                        on_process=on_running if steam_request else None,
+                                        force_native=force_native)
             oplog.log("LAUNCH", f"启动游戏 #{game_id}：{detail}")
-            # 运行统计（#1）：次数+最后运行即时记；时长由轮询线程在进程退出后回填
-            db.record_play(game_id)
-            # 不 pop：运行全程保持登记（409/运行中状态持续有效），watch 收尾才 untrack
+            # Steam 官方启动先请求客户端，找到真实游戏进程才计次数与时长。
             proc = launcher_mod.get_tracked(game_id)
             if proc is not None:
+                db.record_play(game_id)
                 _start_watch(game_id, proc)
             return jsonify({"ok": True, "message": detail})
         except launcher_mod.LaunchError as e:
@@ -1781,7 +1819,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             db.set_launch_mode(game_id, mode)
             return jsonify({"ok": True})
         except AssertionError:
-            return jsonify({"ok": False, "message": "mode 需为 direct/mtool/mtool_manual"}), 400
+            return jsonify({"ok": False, "message": "mode 需为 steam/direct/mtool/mtool_manual"}), 400
 
     @app.route("/api/fetch/<int:game_id>", methods=["POST"])
     def api_fetch(game_id: int):
@@ -2559,7 +2597,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 video_missing += 1
                 continue
             fields = {}
-            for key in ("title_manual", "watch_status"):
+            for key in ("title_manual", "watch_status", "preview_seconds"):
                 if key in rec:
                     fields[key] = str(rec.get(key) or "")
             if "rating" in rec:
@@ -2854,10 +2892,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         g = db.get_game(game_id)
         if not g:
             return "", 404
-        full = os.path.realpath(os.path.join(g["path"], filename))
-        if not pathguard.path_within(full, g["path"]):
+        # Steam 截图在客户端 userdata，不在游戏安装目录。与详情页发现逻辑
+        # 共用图片根目录；文件名仍限制在该根目录内，不能读任意磁盘路径。
+        base = os.path.realpath(g.get("image_dir_manual") or g.get("screenshot_dir") or g["path"])
+        full = os.path.realpath(os.path.join(base, filename))
+        if not pathguard.path_within(full, base):
             return "", 403
-        if not os.path.isfile(full):
+        if not os.path.isfile(full) or not covers.is_image_filename(full):
             return "", 404
         return _send_image(full)
 

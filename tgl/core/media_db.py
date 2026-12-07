@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS videos (
     rating INTEGER NOT NULL DEFAULT 0,
     favorite INTEGER NOT NULL DEFAULT 0,
     play_seconds REAL NOT NULL DEFAULT 0,
+    preview_seconds REAL NOT NULL DEFAULT 0,
     play_count INTEGER NOT NULL DEFAULT 0,
     last_played REAL NOT NULL DEFAULT 0,
     watch_status TEXT NOT NULL DEFAULT '',
@@ -58,6 +59,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
     ON video_bookmarks(video_id, source_key) WHERE source='pbf';
 """)
         # 后续新增列使用 ALTER，保证老视频库可升级。
+        cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(videos)")}
+        if "preview_seconds" not in cols:
+            self.conn.execute("ALTER TABLE videos ADD COLUMN preview_seconds REAL NOT NULL DEFAULT 0")
         self.conn.commit()
 
     def upsert(self, entry) -> int:

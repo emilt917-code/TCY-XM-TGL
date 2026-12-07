@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import threading
 import time
 
@@ -89,15 +90,48 @@ def resolve_exe(game: dict) -> str:
     return os.path.join(root, cands[0])
 
 
-def launch(game: dict, settings, exe: str | None = None) -> str:
+def steam_appid(game: dict) -> str:
+    codes = game.get("codes") or {}
+    appid = (codes.get("steam") or [""])[0]
+    return appid if appid.isdigit() else ""
+
+
+def effective_launch_mode(game: dict) -> str:
+    # 老库 direct 是默认值，不代表用户明确拒绝 Steam。显式 exe_override
+    # 才是原生 exe 诊断路径；否则已识别 AppID 的游戏走官方客户端。
+    if game.get("launch_mode") == "direct" and not game.get("exe_override") and steam_appid(game):
+        return "steam"
+    return game.get("launch_mode", "direct")
+
+
+def launch(game: dict, settings, exe: str | None = None, on_process=None,
+           force_native: bool = False) -> str:
     """启动游戏，返回实际执行的命令行描述。
 
     mode=direct：直接运行游戏 exe（cwd=游戏目录，转区工具/存档依赖 cwd 时不被破坏）
     mode=mtool：先拉起 MTool，并把游戏 exe 作为参数传入（MTool 支持命令行传参时直连，
                 不支持时用户在 MTool 里手动选，目录路径会打日志方便找）
     """
-    mode = game.get("launch_mode", "direct")
+    mode = "direct" if force_native else effective_launch_mode(game)
     mtool = settings.get("mtool_path") or ""
+    if mode == "steam":
+        appid = steam_appid(game)
+        if not appid:
+            raise LaunchError("Steam 启动模式需要有效 AppID，请先识别或绑定 Steam")
+        game_exe = _resolve_full(game, exe or resolve_exe(game))
+        if not os.path.isfile(game_exe):
+            raise LaunchError(f"exe 不存在: {game_exe}（游戏根目录: {game.get('game_root') or game.get('path')}）")
+        base = _effective_root(game)
+        if not path_within(game_exe, base):
+            raise LaunchError("exe 必须位于游戏目录内：" + game_exe)
+        if sys.platform != "win32":
+            raise LaunchError("Steam 官方启动仅支持 Windows；可切换原生 exe 或 MTool")
+        try:
+            os.startfile(f"steam://rungameid/{appid}")  # noqa: S606 — 数字 AppID 白名单，非用户任意 URI
+        except OSError as e:
+            raise LaunchError(f"无法请求 Steam 启动，请确认 Steam 客户端已安装：{e}") from e
+        _watch_steam_process(game, game_exe, on_process)
+        return f"已请求 Steam 启动 AppID {appid}；等待真实游戏进程后开始计时"
     if mode == "mtool_manual":
         # TCY 2026-11-29：CLI 传游戏路径会导致 MTool 重启游戏；
         # 手动模式只拉起 MTool 主页，游戏由用户在 MTool 里选，退出即回主页不重启。
@@ -134,6 +168,51 @@ def launch(game: dict, settings, exe: str | None = None) -> str:
         _ACTIVE_PROCS[int(game["id"])] = proc
         save_session(int(game["id"]), proc, game_exe)
     return f"direct 启动: {game_exe}"
+
+
+_STEAM_PENDING: set[int] = set()
+
+
+def _find_steam_process(game_exe: str, started: float):
+    import psutil
+    expected = os.path.normcase(os.path.realpath(game_exe))
+    for proc in psutil.process_iter(["pid", "exe", "create_time"]):
+        try:
+            if (os.path.normcase(os.path.realpath(proc.info["exe"] or "")) == expected
+                    and proc.info["create_time"] >= started - 2):
+                # 复用已有只读进程适配器：Popen(pid) 不是接管现有进程的合法
+                # 构造方式；这里只按 PID+create_time 盯活，不创建或终止进程。
+                return _PsutilProc(proc.pid, proc.info["create_time"])
+        except (OSError, ValueError, psutil.Error):
+            continue
+    return None
+
+
+def _watch_steam_process(game: dict, game_exe: str, on_process):
+    gid = int(game["id"])
+    if gid in _STEAM_PENDING:
+        raise LaunchError("Steam 启动请求已发出，正在等待游戏进程")
+    _STEAM_PENDING.add(gid)
+    started = time.time()
+
+    def wait():
+        try:
+            deadline = time.monotonic() + 120
+            proc = None
+            while time.monotonic() < deadline:
+                proc = _find_steam_process(game_exe, started)
+                if proc is not None:
+                    break
+                time.sleep(.5)
+            if proc is not None and game.get("id"):
+                _ACTIVE_PROCS[gid] = proc
+                save_session(gid, proc, game_exe)
+                if on_process:
+                    on_process(proc)
+        finally:
+            _STEAM_PENDING.discard(gid)
+
+    threading.Thread(target=wait, daemon=True).start()
 
 
 # ── 运行会话持久化（TCY 2026-12-04：TGL 重启自动重连运行中游戏，时长无缝） ──

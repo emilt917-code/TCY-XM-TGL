@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% import '_platform_card.html' as platform_card %}
-{% block title %}{{ g.title_manual or g.title or g.folder_name }}{% endblock %}
+{% block title %}{{ display_title }}{% endblock %}
 {% block content %}
 <div class="detail-wrap">
   <!-- ── 左列：封面区（拖拽上传/九宫格/自动选取）── -->
@@ -28,12 +28,12 @@
       <button class="mini" id="btn-set-image-dir" style="margin-top:4px;">保存图片目录</button>
     </div>
     <details class="imgbasket">
-      <summary><span class="basket-title">本目录图片（{{ images | length }} 张）</span><br><span class="hint basket-sub">单击放大 · 双击设为封面{% if g.image_dir_manual %} · 自定义目录{% endif %}</span></summary>
+      <summary><span class="basket-title">{% if g.screenshot_dir and not g.image_dir_manual %}Steam 截图{% else %}本目录图片{% endif %}（{{ images | length }} 张）</span><br><span class="hint basket-sub">单击放大 · 双击设为封面{% if g.image_dir_manual %} · 自定义目录{% endif %}</span></summary>
       <div class="imggrid">
-    {% for img in images %}
-      <img class="pick {% if img == g.cover_path %}cur{% endif %}"
-           src="/image/{{ g.id }}/{{ img | replace(g.path ~ '/', '') }}"
-           data-path="{{ img }}" alt="" loading="lazy">
+    {% for img in image_entries %}
+      <img class="pick {% if img.path == g.cover_path %}cur{% endif %}"
+           src="/image/{{ g.id }}/{{ img.url }}"
+           data-path="{{ img.path }}" alt="" loading="lazy">
     {% endfor %}
       </div>
     </details>
@@ -44,7 +44,7 @@
     {% if g.status == 'missing' %}
     <p class="hint warn-hint" style="margin:0 0 10px">该目录已缺失。若只是改了目录名/移动了位置，回首页点「重新扫描」会自动找回并保留评分等人工数据；冲突的进设置页「待确认找回」。</p>
     {% endif %}
-    <h1 class="detail-title"><span class="val">{{ g.title_manual or g.title or g.folder_name }}</span>
+    <h1 class="detail-title"><span class="val">{{ display_title }}</span>
       <button class="mini edit-btn" data-edit="title" title="编辑标题">✏️</button>
       <span class="editbox" id="edit-title" hidden>
         <input type="text" id="title-input" class="fnum" style="width:320px;" value="{{ g.title_manual or g.title or g.folder_name }}" placeholder="游戏名（清空=恢复自动值）">
@@ -52,6 +52,61 @@
         <button class="mini" data-cancel>取消</button>
       </span>
     </h1>
+
+    <div class="dsection launch-primary">
+      <h3><span class="ic" data-icon="ph:play-fill"></span> 启动</h3>
+      {% if virtual %}
+      <p class="hint">虚拟记录未绑定本地目录——绑定后解锁启动/目录/诊断功能</p>
+      {% else %}
+      <div class="launchbox">
+        <select id="launch-mode" title="Steam=经官方客户端启动（推荐）；direct=原生 exe 诊断；mtool=经 MTool；mtool_manual=只拉起 MTool 手动选">
+          {% if effective_launch_mode == 'steam' %}<option value="steam" selected>Steam 官方启动（推荐）</option>{% endif %}
+          <option value="direct" {% if effective_launch_mode == 'direct' %}selected{% endif %}>direct 原生 exe（诊断）</option>
+          <option value="mtool" {% if g.launch_mode == 'mtool' %}selected{% endif %}>mtool 转区</option>
+          <option value="mtool_manual" {% if g.launch_mode == 'mtool_manual' %}selected{% endif %}>mtool 手动选游戏</option>
+        </select>
+        <select id="exe-select" title="选择启动候选 exe">
+          {% for exe in g.exe_candidates %}
+          <option value="{{ exe }}" {% if g.exe_override == exe %}selected{% endif %}>{{ exe }}</option>
+          {% endfor %}
+          {% if not g.exe_candidates %}<option value="">（无候选）</option>{% endif %}
+        </select>
+        <input type="text" id="exe-manual" class="fnum" style="width:170px;" value="{{ g.exe_override }}" placeholder="或手动输入 exe 相对路径" title="手动指定启动 exe（相对游戏根目录，如 Game.exe 或 bin/start.exe），保存后生效；清空=恢复自动候选。必须在游戏目录内">
+        <button class="mini" id="btn-exe-manual" title="保存手动 exe">保存</button>
+        <button class="b-blue" id="btn-launch" title="原生/MTool 启动后记录游玩时长；Steam 模式先请求官方客户端，匹配到真实游戏进程才开始计次和计时"><span class="ic" data-icon="ph:play-fill"></span> 启动游戏</button>
+        <button id="btn-open-dir" class="mini"><span class="ic" data-icon="ph:folder-open"></span> 打开目录</button>
+        <button id="btn-diagnose" class="mini"><span class="ic" data-icon="ph:magnifying-glass"></span> 诊断</button>
+      </div>
+      <div class="longvals">
+        <details class="longval">
+          <summary title="{{ g.path }}">📁 目录：<span class="clamp mono">{{ g.path }}</span></summary>
+          <div class="mono longval-full">{{ g.path }}</div>
+        </details>
+        {% if g.exe_candidates %}
+        <details class="longval">
+          <summary title="{{ g.exe_candidates | join(', ') }}"><span class="ic" data-icon="ph:puzzle-piece"></span> 启动候选（{{ g.exe_candidates | length }} 个，点击展开）</summary>
+          <div class="mono longval-full">{{ g.exe_candidates | join('  ·  ') }}</div>
+        </details>
+        {% endif %}
+        {% if root_cands | length > 1 %}
+        <div class="frow">
+          <span class="flabel">游戏根目录</span>
+          <select id="root-select" title="{{ g.root_override or g.game_root or g.path }}（目录内存在多个版本时手动指定真游戏目录）">
+            <option value="" {% if not g.root_override %}selected{% endif %}>自动识别{% if g.game_root %}（{{ g.game_root }}）{% endif %}</option>
+            {% for rc in root_cands %}
+            <option value="{{ rc }}" {% if g.root_override == rc %}selected{% endif %}>{{ rc }}</option>
+            {% endfor %}
+          </select>
+          <span id="root-msg" class="mono"></span>
+        </div>
+        {% endif %}
+      </div>
+      <p id="launch-msg" class="mono"></p>
+      <pre id="tool-msg" class="diag" hidden></pre>
+      {% endif %}
+    </div>
+
+    </div>
 
     <div class="dsection">
       <h3><span class="ic" data-icon="ph:star-fill"></span> 个人评分</h3>
@@ -87,7 +142,7 @@
       <p class="hint">尚未识别平台番号或元数据，可在下方「平台数据」手动补充。</p>
       {% endif %}
       <div class="local-info-block">
-        <h4 class="local-info-title">本地属性与手动编辑（始终显示）</h4>
+        <h4 class="local-info-title">文件与个人属性（始终显示）</h4>
         <div class="local-priority">
           <div class="local-priority-item">
             <span class="local-priority-label">游玩状态</span>
@@ -110,16 +165,16 @@
         <tr><th>DLsite 评分</th><td>★{{ dl_rating }}{% if dl_rating_count %} <span class="src-badge">{{ dl_rating_count }} 人评价</span>{% endif %}</td></tr>
         {% endif %}
         <tr><th>作者/社团</th><td>
-          <span class="val">{% if g.circle_manual or circle %}<a class="circle-link" href="{{ url_for('index', circle=g.circle_manual or circle) }}" title="浏览该社团其他游戏">{{ g.circle_manual or circle }}</a>{% else %}—{% endif %}{% if g.circle_manual %} <span class="hint">（手写）</span>{% elif circle %} <span class="src-badge">{{ circle_src }}</span>{% endif %}</span>
+          <span class="val">{% set effective_circle = g.circle_manual or (info_card.circle if info_card else circle) %}{% if effective_circle %}<a class="circle-link" href="{{ url_for('index', circle=effective_circle) }}" title="浏览该社团其他游戏">{{ effective_circle }}</a>{% else %}—{% endif %}{% if g.circle_manual %} <span class="hint">（手写）</span>{% elif info_card and info_card.circle %} <span class="src-badge">{{ info_card.label }}</span>{% elif circle %} <span class="src-badge">{{ circle_src }}</span>{% endif %}</span>
           <button class="mini edit-btn" data-edit="circle" title="编辑社团"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-circle" hidden>
-            <input type="text" id="circle-input" class="fnum" value="{{ g.circle_manual or circle }}" placeholder="社团名（清空=恢复自动值）">
+            <input type="text" id="circle-input" class="fnum" value="{{ g.circle_manual or (info_card.circle if info_card else circle) }}" placeholder="社团名（清空=恢复自动值）">
             <button class="mini b-blue" id="btn-set-circle">保存</button>
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
         <tr><th>番号</th><td>
-          <span class="val mono">{% if g.codes.dlsite %}{{ g.codes.dlsite | join(', ') }} <a class="jump-link" href="https://www.dlsite.com/maniax/work/=/product_id/{{ g.codes.dlsite[0] }}.html" target="_blank" title="在 DLsite 打开该作品页">🔗</a>{% else %}—{% endif %}</span>
+          <span class="val mono">{% if info_card %}{{ info_card.code }}{% if info_card.url %} <a class="jump-link" href="{{ info_card.url }}" target="_blank" rel="noopener" title="在 {{ info_card.label }} 打开该作品页"><span class="ic" data-icon="ph:arrow-square-out"></span></a>{% endif %}{% elif g.codes.dlsite %}{{ g.codes.dlsite | join(', ') }}{% else %}—{% endif %}</span>
           <button class="mini edit-btn" data-edit="code" title="{{ '改写主番号（旧番号移除）' if g.codes.dlsite else '补录番号' }}"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-code" hidden>
             <input type="text" id="code-input" class="fnum" placeholder="RJ01576207" title="输入 DLsite 番号（RJ/RE/VJ + 数字）">
@@ -136,8 +191,8 @@
             <button class="mini" data-cancel>取消</button>
           </span>
         </td></tr>
-        <tr><th title="发布日期：作品在 DLsite 的发售日（販売日），抓取 DLsite 信息自动获取">发布日期</th><td>
-          <span class="val">{% if release_date %}{{ release_date }}{% else %}—{% endif %}</span>
+        <tr><th title="发布日期：当前主显示平台资料；不同平台可独立比对">发布日期</th><td>
+          <span class="val">{% if info_card and info_card.release_date %}{{ info_card.release_date }} <span class="src-badge">{{ info_card.label }}</span>{% elif release_date %}{{ release_date }}{% else %}—{% endif %}</span>
         </td></tr>
         <tr><th>引擎</th><td>
           <span class="val">{% if g.engine %}<a class="circle-link" href="{{ url_for('index', engine=g.engine) }}" title="筛选 {{ g.engine }} 引擎的游戏">{{ g.engine }}</a>{% else %}—{% endif %}{% if g.engine_manual %} <span class="hint">（手写）</span>{% endif %}</span>
@@ -149,7 +204,7 @@
           </span>
         </td></tr>
         <tr><th>版本</th><td>
-          <span class="val">{{ g.version or '—' }}{% if g.version_manual %} <span class="hint">（手写）</span>{% elif g.version %} <span class="hint">（目录名提取）</span>{% endif %}</span>
+          <span class="val">{{ g.version or '本地未标注' }}{% if g.version_manual %} <span class="hint">（手写）</span>{% elif g.version %} <span class="hint">（目录名提取）</span>{% endif %}</span>
           <button class="mini edit-btn" data-edit="version" title="编辑版本"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-version" hidden>
             <input type="text" id="version-input" class="fnum" value="{{ g.version_manual or g.version }}" placeholder="如 1.06（清空=恢复自动值）">
@@ -171,7 +226,7 @@
         <tr><th>体积</th><td>{{ g.size_bytes | sizefmt }}</td></tr>
         {% endif %}
         <tr><th>标签</th><td>
-          <span class="val tagval">{% if g.tags %}{% for t in g.tags %}<a class="tag tag-link" href="{{ url_for('index', tag=t) }}" title="筛选含「{{ t }}」标签的游戏">{{ t }}</a>{% endfor %}{% else %}—{% endif %}{% if g.tags_manual %} <span class="hint">（手写）</span>{% endif %}</span>
+          <span class="val tagval">{% set effective_tags = g.tags if g.tags_manual else (info_card.tags if info_card and info_card.tags else g.tags) %}{% if effective_tags %}{% for t in effective_tags %}<a class="tag tag-link" href="{{ url_for('index', tag=t) }}" title="筛选含「{{ t }}」标签的游戏">{{ t }}</a>{% endfor %}{% else %}—{% endif %}{% if g.tags_manual %} <span class="hint">（手写）</span>{% elif info_card and info_card.tags %} <span class="src-badge">{{ info_card.label }}</span>{% endif %}</span>
           <button class="mini edit-btn" data-edit="tags" title="编辑标签（逗号分隔；清空=恢复自动值）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-tags" hidden>
             <input type="text" id="tags-input" class="fnum" style="width:280px;" value="{{ g.tags | join(', ') }}" placeholder="标签，逗号分隔">
@@ -206,57 +261,6 @@
           {% endfor %}
         </div>
       </details>
-      <h3><span class="ic" data-icon="ph:play-fill"></span> 启动</h3>
-      {% if virtual %}
-      <p class="hint">虚拟记录未绑定本地目录——绑定后解锁启动/目录/诊断功能</p>
-      {% else %}
-      <div class="launchbox">
-        <select id="launch-mode" title="direct=直接运行；mtool=经 MTool；mtool_manual=只拉起 MTool 手动选">
-          <option value="direct" {% if g.launch_mode == 'direct' %}selected{% endif %}>direct 直接启动</option>
-          <option value="mtool" {% if g.launch_mode == 'mtool' %}selected{% endif %}>mtool 转区</option>
-          <option value="mtool_manual" {% if g.launch_mode == 'mtool_manual' %}selected{% endif %}>mtool 手动选游戏</option>
-        </select>
-        <select id="exe-select" title="选择启动候选 exe">
-          {% for exe in g.exe_candidates %}
-          <option value="{{ exe }}" {% if g.exe_override == exe %}selected{% endif %}>{{ exe }}</option>
-          {% endfor %}
-          {% if not g.exe_candidates %}<option value="">（无候选）</option>{% endif %}
-        </select>
-        <input type="text" id="exe-manual" class="fnum" style="width:170px;" value="{{ g.exe_override }}" placeholder="或手动输入 exe 相对路径" title="手动指定启动 exe（相对游戏根目录，如 Game.exe 或 bin/start.exe），保存后生效；清空=恢复自动候选。必须在游戏目录内">
-        <button class="mini" id="btn-exe-manual" title="保存手动 exe">保存</button>
-        <button class="b-blue" id="btn-launch" title="启动后自动记录游玩时长（每 10 秒落库）；TGL 重启会自动重连仍在运行的游戏，停机时段按心跳补记，时长无缝"><span class="ic" data-icon="ph:play-fill"></span> 启动游戏</button>
-        <button id="btn-open-dir" class="mini"><span class="ic" data-icon="ph:folder-open"></span> 打开目录</button>
-        <button id="btn-diagnose" class="mini"><span class="ic" data-icon="ph:magnifying-glass"></span> 诊断</button>
-      </div>
-      <div class="longvals">
-        <details class="longval">
-          <summary title="{{ g.path }}">📁 目录：<span class="clamp mono">{{ g.path }}</span></summary>
-          <div class="mono longval-full">{{ g.path }}</div>
-        </details>
-        {% if g.exe_candidates %}
-        <details class="longval">
-          <summary title="{{ g.exe_candidates | join(', ') }}"><span class="ic" data-icon="ph:puzzle-piece"></span> 启动候选（{{ g.exe_candidates | length }} 个，点击展开）</summary>
-          <div class="mono longval-full">{{ g.exe_candidates | join('  ·  ') }}</div>
-        </details>
-        {% endif %}
-        {% if root_cands | length > 1 %}
-        <div class="frow">
-          <span class="flabel">游戏根目录</span>
-          <select id="root-select" title="{{ g.root_override or g.game_root or g.path }}（目录内存在多个版本时手动指定真游戏目录）">
-            <option value="" {% if not g.root_override %}selected{% endif %}>自动识别{% if g.game_root %}（{{ g.game_root }}）{% endif %}</option>
-            {% for rc in root_cands %}
-            <option value="{{ rc }}" {% if g.root_override == rc %}selected{% endif %}>{{ rc }}</option>
-            {% endfor %}
-          </select>
-          <span id="root-msg" class="mono"></span>
-        </div>
-        {% endif %}
-      </div>
-      <p id="launch-msg" class="mono"></p>
-      <pre id="tool-msg" class="diag" hidden></pre>
-      {% endif %}
-    </div>
-
     <div class="dsection">
       <h3><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 平台数据</h3>
       <div class="platform-tabs">
@@ -877,7 +881,8 @@ document.getElementById('btn-open-dir').onclick = () => tglBusy(
   });
 document.getElementById('btn-launch').onclick = () => tglBusy(
   document.getElementById('btn-launch'), async () => {
-    const body = 'exe=' + encodeURIComponent(exeEffective());
+    const body = 'exe=' + encodeURIComponent(exeEffective()) +
+      '&native=' + (document.getElementById('launch-mode').value === 'direct' ? '1' : '0');
     const r = await fetch(`/api/launch/${gid}`, {method: 'POST',
       headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body});
     const j = await r.json();

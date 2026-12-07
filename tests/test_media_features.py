@@ -75,13 +75,13 @@ def test_shortcut_validation_conflicts_persist_and_export(tmp_path, monkeypatch)
     assert c.post("/api/media_shortcuts", json={"play_pause": "Ctrl+Shift+KeyP"}).get_json()["ok"]
     assert c.post("/api/media_shortcuts", json={"play_pause": "KeyM"}).status_code == 400
     settings = app.config["SETTINGS"]
-    assert settings.get("media_shortcuts")["play_pause"] == "Ctrl+Shift+KeyP"
-    assert settings.get("media_shortcuts")["bookmark_next"] == "Shift+PageDown"
+    assert settings.get("media_shortcuts")["play_pause"] == ["Ctrl+Shift+KeyP"]
+    assert settings.get("media_shortcuts")["bookmark_next"] == ["Shift+PageDown"]
     settings.update(steam_client_roots=[r"D:\Steam"])
     assert c.post("/api/export_full").get_json()["ok"]
     with zipfile.ZipFile(data_file("TGL全量导出.zip")) as z:
         payload = json.loads(z.read("TGL全量导出.json"))
-    assert payload["settings"]["media_shortcuts"]["play_pause"] == "Ctrl+Shift+KeyP"
+    assert payload["settings"]["media_shortcuts"]["play_pause"] == ["Ctrl+Shift+KeyP"]
     assert payload["settings"]["steam_client_roots"] == [r"D:\Steam"]
     assert c.get("/settings").get_data(as_text=True).count("shortcut-input") >= 12
 
@@ -122,3 +122,25 @@ def test_pbf_file_upload_cleans_temporary_and_preserves_source(tmp_path, monkeyp
     assert list(Path(data_file("imports")).glob("*.pbf")) == []
     page = c.get(f"/video/{vid}").get_data(as_text=True)
     assert 'id="pbf-file"' in page and 'id="pbf-drop"' in page
+
+
+def test_preview_position_dual_shortcuts_and_legacy_migration(tmp_path, monkeypatch):
+    from tgl.core.shortcuts import validated_bindings, DEFAULT_SHORTCUTS
+    assert DEFAULT_SHORTCUTS['bookmark_add']=='KeyP'
+    assert DEFAULT_SHORTCUTS['video_prev']=='Ctrl+PageUp'
+    assert validated_bindings({})['fullscreen']==['Enter','MouseMiddle']
+    assert validated_bindings({})['bookmark_add']==['KeyP','KeyB']
+    assert validated_bindings({'bookmark_add':'KeyB'})['bookmark_add']==['KeyB']
+    import pytest
+    with pytest.raises(ValueError,match='冲突'):
+        validated_bindings({'play_pause':['Space','Enter']})
+    app=_app(tmp_path,monkeypatch);c=app.test_client()
+    saved=c.post('/api/media_shortcuts',json={'fullscreen':['Enter','MouseMiddle'],'bookmark_add':['KeyP','KeyB']}).get_json()
+    assert saved['ok'] and saved['shortcuts']['fullscreen']==['Enter','MouseMiddle']
+    path=tmp_path/'preview.mp4';path.write_bytes(b'fake')
+    vid=app.config['VIDEO_DB'].upsert(VideoEntry(path=str(path),folder_name=path.name,title='预览',size_bytes=4,file_mtime=1))
+    vdb=app.config['VIDEO_DB'];vdb.set(vid,duration_seconds=100)
+    assert c.post(f'/api/video_preview_progress/{vid}',json={'seconds':23.5,'duration':100}).get_json()['preview_seconds']==23.5
+    assert vdb.get(vid)['preview_seconds']==23.5
+    assert c.post(f'/api/video_preview_progress/{vid}',json={'seconds':97,'duration':100}).get_json()['preview_seconds']==0
+    assert c.post(f'/api/video_preview_progress/{vid}',json={'seconds':'bad'}).status_code==400

@@ -880,3 +880,24 @@ button.b-danger { border-left-color: #b71c1c; }
 .video-playlist h2 { margin-top:0; }
 .video-playlist select { flex:1;min-width:0; }
 @media(max-width:700px) { .shortcut-grid { grid-template-columns:1fr; } }
+
+
+/* R05/R07：三库与工具同级固定头栏；板块色只作克制的状态提示。 */
+body { --library-accent:#4fc3f7; }
+body.library-video { --library-accent:#b39ddb; }
+body.library-image { --library-accent:#a5d6a7; }
+.nav .library-switch { margin:0 auto 8px; }
+.nav .library-block { min-width:112px;padding:6px 18px;font-size:14px;background:rgba(255,255,255,.035); }
+.nav .library-block.active { border-color:var(--library-accent);color:var(--library-accent);box-shadow:inset 0 -2px var(--library-accent); }
+.nav-tools a { font-size:13px;padding:5px 11px; }
+.nav-tools a:hover { color:var(--library-accent); }
+.circle-link,.jump-link { text-decoration-color:var(--library-accent); }
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { outline-color:var(--library-accent); }
+.launch-primary { border-left:3px solid var(--library-accent); }
+.card-platforms { display:flex;gap:3px;position:absolute;right:6px;top:6px;z-index:2; }
+.card-platforms .platform-badge { position:static;opacity:.9; }
+.card-platforms .platform-badge.primary { outline:1px solid currentColor;outline-offset:1px; }
+.video-preview-progress { height:4px;background:rgba(179,157,219,.18); }
+.video-preview-progress span { display:block;height:100%;width:0;background:#b39ddb;transition:width .15s linear; }
+@media (max-width:700px) { .nav .library-block { min-width:0; } .nav-tools { flex-wrap:wrap;gap:4px; } .nav-header { margin-bottom:5px; } }
+@media (prefers-reduced-motion:reduce) { .video-preview-progress span { transition:none; } }

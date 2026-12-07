@@ -460,7 +460,7 @@ class GameDB:
         self._set(game_id, root_override=root)
 
     def set_launch_mode(self, game_id: int, mode: str):
-        assert mode in ("direct", "mtool", "mtool_manual")
+        assert mode in ("direct", "steam", "mtool", "mtool_manual")
         self._set(game_id, launch_mode=mode)
 
     def set_exe_override(self, game_id: int, exe: str):

@@ -83,3 +83,27 @@ def test_launch_exe_missing(tmp_path):
          "launch_mode": "direct"}
     with pytest.raises(LaunchError):
         launch(g, FakeSettings())
+
+
+def test_steam_launch_uses_official_client_without_fake_process_success(tmp_path, monkeypatch):
+    from tgl.core.launcher import effective_launch_mode
+    g = _game(tmp_path, id=91, codes={"steam":["261550"],"dlsite":[],"pro":[]})
+    opened=[];waiting=[]
+    monkeypatch.setattr(launcher.sys,"platform","win32")
+    monkeypatch.setattr(launcher.os,"startfile",lambda uri:opened.append(uri),raising=False)
+    monkeypatch.setattr(launcher,"_watch_steam_process",lambda game,exe,callback:waiting.append(exe))
+    msg=launch(g,FakeSettings())
+    assert effective_launch_mode(g)=="steam"
+    assert opened==["steam://rungameid/261550"]
+    assert "已请求 Steam" in msg and "等待真实游戏进程" in msg
+    assert waiting==[os.path.join(g["path"],"Game.exe")]
+    # 显式原生 exe 保留诊断通道，不强行改走 Steam。
+    g["exe_override"]="Game.exe"
+    assert effective_launch_mode(g)=="direct"
+
+
+def test_existing_process_wrapper_is_compatible_with_watch(tmp_path):
+    import time
+    import psutil
+    proc=launcher._find_steam_process(psutil.Process(os.getpid()).exe(),time.time()-10)
+    assert proc is not None and proc.pid==os.getpid() and proc.poll() is None

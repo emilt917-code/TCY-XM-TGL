@@ -19,12 +19,13 @@ SHORTCUT_ACTIONS = {
 }
 DEFAULT_SHORTCUTS = {
     "play_pause": "Space", "seek_back": "ArrowLeft", "seek_forward": "ArrowRight",
-    "fullscreen": "Enter", "mute": "KeyM", "bookmark_add": "KeyB",
+    "fullscreen": "Enter", "mute": "KeyM", "bookmark_add": "KeyP",
     "bookmark_prev": "Shift+PageUp", "bookmark_next": "Shift+PageDown",
-    "video_prev": "PageUp", "video_next": "PageDown",
+    "video_prev": "Ctrl+PageUp", "video_next": "Ctrl+PageDown",
     "frame_back": "BracketLeft", "frame_forward": "BracketRight",
 }
-_CODE = re.compile(r"(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-2])|Space|Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Left|Right|Up|Down)|BracketLeft|BracketRight|Comma|Period|Slash|Backslash|Semicolon|Quote|Minus|Equal|Backquote|Numpad[0-9])")
+DEFAULT_SECONDARY = {"fullscreen": "MouseMiddle", "bookmark_add": "KeyB"}
+_CODE = re.compile(r"(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-2])|Space|Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Left|Right|Up|Down)|BracketLeft|BracketRight|Comma|Period|Slash|Backslash|Semicolon|Quote|Minus|Equal|Backquote|Numpad[0-9]|MouseMiddle)")
 
 
 def normalize_shortcut(value: str) -> str:
@@ -49,16 +50,26 @@ def shortcut_from_event(event) -> str:
     return "+".join([name for name, key in (("Ctrl", "ctrlKey"), ("Alt", "altKey"), ("Shift", "shiftKey"), ("Meta", "metaKey")) if event.get(key)] + [code])
 
 
-def validated_shortcuts(custom: dict | None) -> dict:
+def validated_bindings(custom: dict | None) -> dict[str, list[str]]:
+    """动作 -> 最多两个绑定；读取旧字符串设置时自动升级，不改原设置文件。"""
     if custom is None:
         custom = {}
     if not isinstance(custom, dict):
         raise ValueError("快捷键设置格式无效")
-    normalized = dict(DEFAULT_SHORTCUTS)
-    for action, key in custom.items():
-        if action not in SHORTCUT_ACTIONS:
-            raise ValueError("未知快捷键动作")
-        normalized[action] = normalize_shortcut(key)
-    if len(set(normalized.values())) != len(normalized):
+    normalized = {}
+    for action in SHORTCUT_ACTIONS:
+        raw = custom.get(action, [DEFAULT_SHORTCUTS[action]] + ([DEFAULT_SECONDARY[action]] if action in DEFAULT_SECONDARY else []))
+        if isinstance(raw, str):
+            raw = [raw]
+        if not isinstance(raw, list) or not 1 <= len(raw) <= 2:
+            raise ValueError("每个动作支持一到两个快捷键")
+        normalized[action] = list(dict.fromkeys(normalize_shortcut(key) for key in raw))
+    flattened = [key for bindings in normalized.values() for key in bindings]
+    if len(set(flattened)) != len(flattened):
         raise ValueError("多个动作使用了同一快捷键，请修改冲突后再保存")
     return normalized
+
+
+def validated_shortcuts(custom: dict | None) -> dict:
+    """旧调用方的主键视图；网页和 API 使用 validated_bindings 保留双键。"""
+    return {action: keys[0] for action, keys in validated_bindings(custom).items()}

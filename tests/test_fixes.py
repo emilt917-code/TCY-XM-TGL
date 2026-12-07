@@ -919,7 +919,7 @@ def test_play_stats(tmp_path, monkeypatch):
     g = db.get_game(gid)
     assert g["play_count"] == 1 and g["last_played"] > 0
     html = c.get(f"/game/{gid}").data.decode()
-    assert "1 次" in html and "运行" in html
+    assert "1 次" in html and "游戏时间" in html
     # 轮询线程回填时长（等待 watcher 完成）
     import time as _t
     for _ in range(30):

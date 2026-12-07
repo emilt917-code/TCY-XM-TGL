@@ -54,7 +54,7 @@ def test_volume_controls_and_keyboard_capture_are_wired(tmp_path, monkeypatch):
     assert "player.addEventListener('keydown'" in player
     assert "event.stopImmediatePropagation()" in player
     assert "action === 'fullscreen'" in player and "action === 'mute'" in player
-    assert '"fullscreen": "Enter"' in player and '"mute": "KeyM"' in player
+    assert '"fullscreen": ["Enter", "MouseMiddle"]' in player and '"mute": ["KeyM"]' in player
     # 直接读仓库静态资源，避免测试环境变量改变资源路径。
     from pathlib import Path
     text = (Path(__file__).parents[1] / "tgl" / "web" / "static" / "style.css").read_text(encoding="utf-8")

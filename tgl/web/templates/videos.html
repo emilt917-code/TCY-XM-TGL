@@ -33,10 +33,11 @@
   <article class="video-card" data-vid="{{ v.id }}">
     <a class="video-thumb-link {% if v.thumb_status != 'ok' %}loading{% endif %}" href="/video/{{ v.id }}" title="打开 {{ v.title }}" data-thumb-id="{{ v.id }}">
       <img class="video-poster" src="/video_cover/{{ v.id }}" alt="{{ v.title }} 缩略图" loading="lazy">
-      <video class="video-thumb" muted playsinline preload="none" data-src="/media/video/{{ v.id }}" aria-label="{{ v.title }} 悬停预览"></video>
+      <video class="video-thumb" muted playsinline preload="none" data-src="/media/video/{{ v.id }}" data-preview-seconds="{{ v.preview_seconds or 0 }}" data-duration="{{ v.duration_seconds or 0 }}" aria-label="{{ v.title }} 悬停预览，从上次预览位置继续"></video>
       <span class="video-duration">{{ v.duration_seconds | durationfmt }}</span>
       {% if v.play_seconds and v.duration_seconds %}<span class="video-progress"><span style="width:{{ [100, (v.play_seconds / v.duration_seconds * 100) | round | int] | min }}%"></span></span>{% endif %}
     </a>
+    <div class="video-preview-progress" title="悬停预览位置，与正式观看进度分开"><span style="width:0%"></span></div>
     <div class="video-card-info">
       <a href="/video/{{ v.id }}" class="video-card-title">{{ v.title }}</a>
       <button class="video-fav {% if v.favorite %}active{% endif %}" data-vid="{{ v.id }}" title="收藏/取消收藏"><span class="ic" data-icon="ph:heart{{ '-fill' if v.favorite else '' }}"></span></button>
@@ -52,13 +53,26 @@ let currentPreview = null;
 const volumeRange = document.getElementById('preview-volume');
 function stopPreview() {
   if (!currentPreview) return;
+  const video = currentPreview;
+  const seconds = Number(video.currentTime || 0);
+  const duration = Number(video.duration || video.dataset.duration || 0);
+  fetch(`/api/video_preview_progress/${video.closest('.video-card').dataset.vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seconds,duration}),keepalive:true}).catch(() => {});
+  video.dataset.previewSeconds = seconds;
   currentPreview.pause();
   currentPreview.removeAttribute('src');
   currentPreview.load();
   currentPreview = null;
 }
 document.querySelectorAll('.video-thumb').forEach(video => {
-  video.closest('.video-card').addEventListener('mouseenter', () => {
+  video.addEventListener('loadedmetadata', () => {
+    const saved = Number(video.dataset.previewSeconds || 0);
+    if (saved > 0 && saved < video.duration * .95) video.currentTime = saved;
+  });
+  video.addEventListener('timeupdate', () => {
+    const bar = video.closest('.video-card').querySelector('.video-preview-progress span');
+    bar.style.width = `${video.duration ? Math.min(100, video.currentTime / video.duration * 100) : 0}%`;
+  });
+  video.closest('.video-thumb-link').addEventListener('mouseenter', () => {
     if (!window.matchMedia('(hover:hover)').matches) return;
     stopPreview();
     currentPreview = video;
@@ -68,7 +82,7 @@ document.querySelectorAll('.video-thumb').forEach(video => {
     video.src = video.dataset.src;
     video.play().catch(() => {});
   });
-  video.closest('.video-card').addEventListener('mouseleave', stopPreview);
+  video.closest('.video-thumb-link').addEventListener('mouseleave', stopPreview);
 });
 volumeRange.addEventListener('input', () => {
   document.getElementById('preview-volume-value').textContent = volumeRange.value;

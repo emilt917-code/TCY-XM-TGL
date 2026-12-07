@@ -17,9 +17,9 @@
       <label class="volume-control">音量 <input type="range" id="video-volume" min="0" max="100" value="{{ preview_volume }}"><span id="video-volume-value">{{ preview_volume }}</span>%</label>
       <button class="mini" id="video-fullscreen" title="全屏"><span class="ic" data-icon="ph:arrows-out"></span> 全屏</button>
       <button class="mini b-blue" id="video-mpv" title="启动或接管外部 mpv；通过 JSON IPC 控制，Windows 实际效果需实机验证"><span class="ic" data-icon="ph:play-circle"></span> 使用 mpv 播放</button>
-      <button class="mini" id="bookmark-add" title="在当前播放时间添加内部书签，快捷键 B"><span class="ic" data-icon="ph:bookmark-simple"></span> 添加书签</button>
+      <button class="mini" id="bookmark-add" title="在当前播放时间添加内部书签，快捷键 P / B"><span class="ic" data-icon="ph:bookmark-simple"></span> 添加书签</button>
     </div>
-    <p class="hint">空格=播放/暂停；←/→=±5 秒；回车=全屏；M=静音；B=添加书签。快捷键在视频控件和页面空白处统一处理，不重复触发浏览器原生行为。</p>
+    <p class="hint">空格=播放/暂停；←/→=±5 秒；回车/鼠标中键=全屏；M=静音；P/B=添加书签。快捷键在视频控件和页面空白处统一处理，不重复触发浏览器原生行为。</p>
     <p id="video-status" class="mono" aria-live="polite">准备播放</p>
     <table class="info dtable"><tbody>
       <tr><th>时长</th><td>{{ v.duration_seconds | durationfmt }}</td></tr>
@@ -44,7 +44,7 @@
   </section>
   <section class="video-playlist glass page-card">
     <h2><span class="ic" data-icon="ph:list-numbers"></span> 播放列表</h2>
-    <p class="hint">按视频库标题顺序切换；PgUp/PgDn 为上一/下一视频，Shift+PgUp/PgDn 为上一/下一书签。</p>
+    <p class="hint">按视频库标题顺序切换；Ctrl+PgUp/PgDn 为上一/下一视频，Shift+PgUp/PgDn 为上一/下一书签。</p>
     <div class="opsrow"><button class="mini" id="video-prev">上一视频</button><select id="playlist-select" title="选择要播放的视频">{% for item in playlist %}<option value="{{ item.id }}" {% if item.id == v.id %}selected{% endif %}>{{ item.title }}</option>{% endfor %}</select><button class="mini" id="video-next">下一视频</button></div>
   </section>
   <aside class="video-bookmarks glass page-card">
@@ -261,11 +261,12 @@ document.getElementById('video-title-form').addEventListener('submit', async eve
   else tglToast('✗ ' + j.message, false);
 });
 function keyText(event) {
+  if (event.type === 'mousedown') return event.button === 1 ? 'MouseMiddle' : '';
   return (event.ctrlKey ? 'Ctrl+' : '') + (event.altKey ? 'Alt+' : '') + (event.shiftKey ? 'Shift+' : '') + (event.metaKey ? 'Meta+' : '') + event.code;
 }
 function handleMediaKey(event) {
   if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return false;
-  const action = Object.keys(shortcutMap).find(name => shortcutMap[name] === keyText(event));
+  const action = Object.keys(shortcutMap).find(name => shortcutMap[name].includes(keyText(event)));
   if (!action) return false;
   event.preventDefault();
   if (action === 'play_pause') { if (mpvActive) mpvCommand('pause'); else player.paused ? player.play() : player.pause(); }
@@ -319,6 +320,8 @@ pbfDrop.addEventListener('dragleave', () => pbfDrop.classList.remove('dragging')
 pbfDrop.addEventListener('drop', event => { event.preventDefault(); pbfDrop.classList.remove('dragging'); importPbfFile(event.dataTransfer.files[0]); });
 // 捕获阶段只在注册表命中时拦截，避免 video 原生键盘行为与页面重复执行。
 player.addEventListener('keydown', event => { if (handleMediaKey(event)) event.stopImmediatePropagation(); }, true);
+player.addEventListener('mousedown', event => { if (handleMediaKey(event)) event.stopImmediatePropagation(); }, true);
+document.addEventListener('mousedown', handleMediaKey);
 document.addEventListener('keydown', handleMediaKey);
 </script>
 {% endblock %}

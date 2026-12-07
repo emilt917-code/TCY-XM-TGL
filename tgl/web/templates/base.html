@@ -50,12 +50,17 @@
   };
   </script>
 </head>
-<body>
+<body class="library-{{ active_library or 'none' }}">
   <header class="nav">
     <div class="nav-header">
       <a class="brand" href="{{ url_for('home') }}" title="TGL 首页"><span class="ic" data-icon="ph:game-controller"></span> TGL <span class="brand-full">TCY’s General Library</span> <span class="version">v{{ version }}</span></a>
     </div>
-    <nav class="nav-links">
+  <nav class="library-switch" aria-label="媒体库切换">
+    <a class="library-block library-game {% if active_library == 'game' %}active{% endif %}" href="{{ url_for('switch_library', library='game') }}" title="游戏库：封面墙、平台元数据、启动与游玩统计"><span class="ic" data-icon="ph:game-controller"></span> 游戏</a>
+    <a class="library-block library-video {% if active_library == 'video' %}active{% endif %}" href="{{ url_for('switch_library', library='video') }}" title="视频库：扫描、缩略图、悬停预览与播放"><span class="ic" data-icon="ph:video-camera"></span> 视频</a>
+    <button class="library-block library-image" disabled title="图片库将在视频库之后实施"><span class="ic" data-icon="ph:images"></span> 图片（后续）</button>
+  </nav>
+    <nav class="nav-links nav-tools">
       <a href="{{ url_for('home') }}" title="三库首页与工作区入口">首页</a>
       <a href="{{ url_for('stats_page') }}" title="库容量/引擎分布/评分统计">统计</a>
       <a href="{{ url_for('logs_page') }}" title="全局操作日志，可复盘">日志</a>
@@ -65,11 +70,6 @@
       <button class="quit" onclick="tglToast('服务关闭中，页面即将刷新…',true,3000);fetch('/api/shutdown',{method:'POST'}).finally(()=>setTimeout(()=>location.reload(),800))" title="关闭 TGL 服务"><span class="ic" data-icon="ph:power"></span></button>
     </nav>
   </header>
-  {% if request.endpoint != 'home' %}<nav class="library-switch" aria-label="媒体库切换">
-    <a class="library-block library-game {% if active_library == 'game' %}active{% endif %}" href="{{ url_for('switch_library', library='game') }}" title="游戏库：封面墙、平台元数据、启动与游玩统计"><span class="ic" data-icon="ph:game-controller"></span> 游戏</a>
-    <a class="library-block library-video {% if active_library == 'video' %}active{% endif %}" href="{{ url_for('switch_library', library='video') }}" title="视频库：扫描、缩略图、悬停预览与播放"><span class="ic" data-icon="ph:video-camera"></span> 视频</a>
-    <button class="library-block library-image" disabled title="图片库将在视频库之后实施"><span class="ic" data-icon="ph:images"></span> 图片（后续）</button>
-  </nav>{% endif %}
   {% if scanning %}<div class="notice">⏳ 扫描进行中（见下方进度）</div>{% endif %}
   <main class="container">
     {% block content %}{% endblock %}

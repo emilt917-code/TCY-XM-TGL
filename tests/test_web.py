@@ -155,7 +155,7 @@ def test_platform_cards_switch_compare_and_other_fetchers_preserve_choice(tmp_pa
     assert 'data-platform-card="dlsite"' in html
     assert 'data-platform-card="steam"' in html
     assert 'id="platform-compare-toggle"' in html
-    assert "本地属性与手动编辑" in html and 'id="btn-set-circle"' in html
+    assert "文件与个人属性" in html and 'id="btn-set-circle"' in html
     assert 'class="local-priority"' in html and 'class="platform-meta-form"' in html
 
     r = c.post(f"/api/platform_display/{gid}", json={"platform": "steam"})
@@ -187,3 +187,23 @@ def test_image_path_traversal_blocked(tmp_path):
     c = app.test_client()
     r = c.get(f"/image/{gid}/..%2f..%2f..%2fsecret.txt")
     assert r.status_code in (403, 404)
+
+
+def test_steam_screenshot_preview_uses_client_root_not_game_path(tmp_path):
+    import json
+    games_dir=_mk_game_dir(tmp_path)
+    app,db,st=_app(tmp_path)
+    from tgl.core.scanner import scan
+    gid=db.upsert_from_scan(scan(games_dir)[0])
+    client=tmp_path/'Steam'/'userdata'/'1'/'760'/'remote'/'261550'/'screenshots'
+    client.mkdir(parents=True)
+    (client/'new.jpg').write_bytes(b'\xff\xd8\xffnew-screenshot')
+    (client/'notes.txt').write_text('not image')
+    db._set(gid,codes=json.dumps({'dlsite':[],'steam':['261550'],'pro':[]}),screenshot_dir=str(client))
+    st.update(steam_client_roots=[str(tmp_path/'Steam')])
+    c=app.test_client()
+    html=c.get(f'/game/{gid}').get_data(as_text=True)
+    assert f'/image/{gid}/new.jpg' in html and 'Steam 截图' in html
+    assert c.get(f'/image/{gid}/new.jpg').data==b'\xff\xd8\xffnew-screenshot'
+    assert c.get(f'/image/{gid}/notes.txt').status_code==404
+    assert c.get(f'/image/{gid}/../new.jpg').status_code in (403,404)
