@@ -39,6 +39,11 @@
       <span class="hint">只用于视频刮削数据源请求；默认不随全量备份导出，只有显式选择包含凭据才导出</span>
     </div>
     <div class="field">
+      <span class="field-title">JavDB 站点根地址</span>
+      <input name="javdb_base_url" value="{{ s.javdb_base_url or 'https://javdb.com' }}" placeholder="https://javdb.com">
+      <span class="hint">仅配置你信任的站点，不自动切换未经验证的镜像。反爬挑战无法直连时，可在播放器使用浏览器 HTML 导入</span>
+    </div>
+    <div class="field">
       <span class="field-title">每页显示数量</span>
       <input type="number" name="page_size" value="{{ s.page_size or 0 }}" min="0" step="10" placeholder="0">
       <span class="hint">游戏库与视频库共用（如 60）；0 = 全部展示（默认）。分页不截断当前筛选结果的播放队列</span>

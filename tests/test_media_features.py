@@ -146,3 +146,32 @@ def test_preview_position_dual_shortcuts_and_legacy_migration(tmp_path, monkeypa
     assert vdb.get(vid)['preview_seconds']==23.5
     assert c.post(f'/api/video_preview_progress/{vid}',json={'seconds':97,'duration':100}).get_json()['preview_seconds']==0
     assert c.post(f'/api/video_preview_progress/{vid}',json={'seconds':'bad'}).status_code==400
+
+
+def test_javdb_html_import_custom_domain_and_size_limit(tmp_path, monkeypatch):
+    from tgl.core.video_scrapers import JavDbScraper
+    scraper=JavDbScraper('https://example.test/')
+    assert scraper.base_url=='https://example.test'
+    search='<a href="/v/RdxgNg"><strong>ADN-476 Test</strong><img src="https://img.test/cover.jpg" alt="ADN-476 Test"></a>'
+    found=scraper.parse_search_html('ADN-476',search).meta['candidates']
+    assert found[0]['source_url']=='https://example.test/v/RdxgNg'
+    with pytest.raises(ValueError):
+        JavDbScraper('file:///tmp')
+    detail='<meta property="og:title" content="ADN-476 Imported"><meta property="og:image" content="https://img.test/detail.jpg"><time>2023-03-03</time>'
+    meta=scraper.import_detail_html('/v/RdxgNg',detail)
+    assert meta['title']=='ADN-476 Imported' and meta['year']=='2023'
+    app=_app(tmp_path,monkeypatch);c=app.test_client()
+    path=tmp_path/'ADN-476.mp4';path.write_bytes(b'fake')
+    vdb=app.config['VIDEO_DB']
+    vid=vdb.upsert(VideoEntry(path=str(path),folder_name=path.name,title='保留原题',size_bytes=4,file_mtime=1))
+    response=c.post(f'/api/video_scrape/{vid}',json={'action':'import_html','provider':'javdb','kind':'search','html':search})
+    assert response.get_json()['candidates'][0]['id']=='/v/RdxgNg'
+    result=c.post(f'/api/video_scrape/{vid}',json={'action':'import_html','provider':'javdb','kind':'detail','id':'/v/RdxgNg','html':detail}).get_json()
+    assert result['ok'] and vdb.get(vid)['title']=='保留原题'
+    result=c.post(f'/api/video_scrape/{vid}',json={'action':'import_html','provider':'javdb','kind':'detail','id':'/v/RdxgNg','html':detail,'apply_title':True}).get_json()
+    assert result['ok'] and vdb.get(vid)['title']=='ADN-476 Imported'
+    assert c.post(f'/api/video_scrape/{vid}',json={'action':'import_html','provider':'javdb','html':''}).status_code==400
+    assert c.post(f'/api/video_scrape/{vid}',json={'action':'import_html','provider':'javdb','html':'x'*(2*1024*1024+1)}).status_code==400
+    assert c.post(f'/api/video_scrape/{vid}',json={'action':'import_html','provider':'javdb','kind':'detail','id':'/v/RdxgNg','html':'<html>无标题</html>'}).status_code==400
+    page=c.get(f'/video/{vid}').get_data(as_text=True)
+    assert 'id="scrape-html-panel"' in page and '不自动绕过验证' in page

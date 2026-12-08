@@ -855,6 +855,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                smart_folders=vdb.smart_folders(), video_nav_data=_video_query(request.args)[1],
                                capabilities=capabilities(),
                                scrape_providers=VIDEO_SCRAPE_PROVIDERS,
+                               javdb_base_url=settings.get("javdb_base_url") or "https://javdb.com",
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/api/video_scrape/<int:video_id>", methods=["POST"])
@@ -867,11 +868,30 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         action = str(data.get("action") or "search")
         provider = str(data.get("provider") or "")
         try:
+            if action == "import_html":
+                if provider != "javdb":
+                    return jsonify({"ok": False, "message": "HTML 导入目前仅用于 JavDB"}), 400
+                raw = str(data.get("html") or "")
+                if not raw or len(raw.encode("utf-8")) > 2 * 1024 * 1024:
+                    return jsonify({"ok": False, "message": "HTML 为空或超过 2MB 上限"}), 400
+                scraper = VideoScraperRegistry.get(provider, settings)
+                if data.get("kind") == "detail":
+                    meta = scraper.import_detail_html(str(data.get("id") or ""), raw)
+                    vdb.save_scrape(video_id, provider, meta, apply_title=bool(data.get("apply_title")))
+                    oplog.log("VIDEO-SCRAPE-HTML", f"#{video_id} 通过浏览器 HTML 绑定 {meta['id']}")
+                    return jsonify({"ok": True, "message": "已从粘贴页面绑定资料", "scrape": meta})
+                candidates = scraper.parse_search_html(str(data.get("query") or video["title"]), raw).meta["candidates"]
+                return jsonify({"ok": True, "provider": provider, "candidates": candidates})
             if action == "search":
                 query = " ".join(str(data.get("query") or video["title"]).split())
                 result = VideoScraperRegistry.search(provider, query, settings)
                 if not result.ok:
-                    return jsonify({"ok": False, "message": result.error or "刮削搜索失败"}), 502
+                    error = result.error or "刮削搜索失败"
+                    response = {"ok": False, "message": error}
+                    if provider == "javdb":
+                        response.update(can_import_html=True,
+                                        browser_url=(settings.get("javdb_base_url") or "https://javdb.com").rstrip("/") + "/search?" + urlencode({"q": query, "f": "all"}))
+                    return jsonify(response), 502
                 return jsonify({"ok": True, "provider": provider, "query": query,
                                 "candidates": result.meta.get("candidates", []), "cached": result.cached})
             if action == "apply":
@@ -1453,6 +1473,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 video_preview_volume=preview_volume,
                 mpv_path=request.form.get("mpv_path", "").strip() or "mpv",
                 tmdb_api_key=request.form.get("tmdb_api_key", "").strip(),
+                javdb_base_url=request.form.get("javdb_base_url", "").strip() or "https://javdb.com",
                 page_size=page_size,
                 **({"bg_custom": bg_custom_val} if bg_custom_val else {}),
                 # 旧单值字段兼容：表单没有就不动（旧测试/脚本仍可用）

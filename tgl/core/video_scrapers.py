@@ -168,6 +168,14 @@ class AniListScraper(VideoScraper):
 class JavDbScraper(VideoScraper):
     min_interval = 3.0
 
+    def __init__(self, base_url="https://javdb.com"):
+        super().__init__()
+        self.base_url = str(base_url or "https://javdb.com").rstrip("/")
+        if not self.base_url.startswith(("https://", "http://")):
+            raise ValueError("JavDB 域名必须以 http(s):// 开头")
+        if any(x in self.base_url for x in ("?", "#", "\n", "\r")):
+            raise ValueError("JavDB 域名只能是站点根地址")
+
     def _request(self, url):
         response = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
         if response.status_code in (401, 403, 503):
@@ -186,7 +194,10 @@ class JavDbScraper(VideoScraper):
 
     def search(self, query):
         query = str(query or "").strip()
-        raw = self._request("https://javdb.com/search?" + urlencode({"q": query, "f": "all"}))
+        raw = self._request(self.base_url + "/search?" + urlencode({"q": query, "f": "all"}))
+        return self.parse_search_html(query, raw)
+
+    def parse_search_html(self, query, raw):
         found = []
         seen = set()
         for match in re.finditer(r'<a[^>]+href="(/v/[^"?#]+)"[^>]*>(.*?)</a>', raw, re.S | re.I):
@@ -199,7 +210,7 @@ class JavDbScraper(VideoScraper):
             strong = re.search(r"<strong[^>]*>(.*?)</strong>", block, re.S | re.I)
             title = html.unescape(re.sub(r"<[^>]+>", "", (strong.group(1) if strong else (alt.group(1) if alt else "")))).strip()
             if title:
-                found.append(self._candidate(href, title, html.unescape(img.group(1)) if img else "", "https://javdb.com" + href))
+                found.append(self._candidate(href, title, html.unescape(img.group(1)) if img else "", self.base_url + href))
             if len(found) >= 10:
                 break
         return FetchResult(ok=True, platform="javdb", code=query, meta={"candidates": found})
@@ -207,7 +218,7 @@ class JavDbScraper(VideoScraper):
     def details(self, ident):
         if not re.fullmatch(r"/v/[A-Za-z0-9_-]+", str(ident)):
             return FetchResult(ok=False, platform="javdb", code=str(ident), error="JavDB 候选链接无效")
-        url = "https://javdb.com" + str(ident)
+        url = self.base_url + str(ident)
         raw = self._request(url)
         title_match = re.search(r'<meta\s+property="og:title"\s+content="([^"]+)"', raw, re.I) or re.search(r"<h2[^>]*>(.*?)</h2>", raw, re.S | re.I)
         image_match = re.search(r'<meta\s+property="og:image"\s+content="([^"]+)"', raw, re.I)
@@ -222,6 +233,22 @@ class JavDbScraper(VideoScraper):
             meta["release_date"] = date.group(1)
         return FetchResult(ok=True, platform="javdb", code=str(ident), meta=meta)
 
+    def import_detail_html(self, ident, raw):
+        if not re.fullmatch(r"/v/[A-Za-z0-9_-]+", str(ident)):
+            raise ValueError("JavDB 候选链接无效")
+        title_match = re.search(r'<meta\s+property="og:title"\s+content="([^"]+)"', raw, re.I) or re.search(r"<h2[^>]*>(.*?)</h2>", raw, re.S | re.I)
+        image_match = re.search(r'<meta\s+property="og:image"\s+content="([^"]+)"', raw, re.I)
+        title = html.unescape(title_match.group(1) if title_match else "").strip()
+        title = re.sub(r"<[^>]+>", "", title).strip()
+        if not title:
+            raise ValueError("粘贴页面未解析到 JavDB 标题，请确认是详情页 HTML")
+        meta = self._candidate(ident, title, html.unescape(image_match.group(1)) if image_match else "", self.base_url + str(ident))
+        date = re.search(r'(\d{4}-\d{2}-\d{2})', raw)
+        if date:
+            meta["year"] = date.group(1)[:4]
+            meta["release_date"] = date.group(1)
+        return meta
+
 
 class VideoScraperRegistry:
     @staticmethod
@@ -235,7 +262,7 @@ class VideoScraperRegistry:
         if provider == "anilist":
             return AniListScraper()
         if provider == "javdb":
-            return JavDbScraper()
+            return JavDbScraper(settings.get("javdb_base_url") if settings else "https://javdb.com")
         raise ValueError("未知视频数据源")
 
     @classmethod
