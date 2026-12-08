@@ -572,11 +572,13 @@ pbfDrop.addEventListener('drop', event => { event.preventDefault(); pbfDrop.clas
 // 刮削候选只创建 DOM 文本节点，外部标题/简介不注入 HTML。
 const scrapeStatus = document.getElementById('scrape-status');
 let selectedScrape = null;
+let scrapeImportMode = false;
 function safePoster(url) { return /^https:\/\//i.test(url || '') ? url : ''; }
 document.getElementById('scrape-search').addEventListener('click', async () => {
   selectedScrape = null;
-  const provider = document.getElementById('scrape-provider').value;
+  scrapeImportMode = false;
   const query = document.getElementById('scrape-query').value.trim();
+  const provider = document.getElementById('scrape-provider').value;
   scrapeStatus.textContent = '正在搜索候选…';
   try {
     const response = await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'search',provider,query})});
@@ -610,14 +612,14 @@ async function nfoAction(action, button) {
 }
 document.getElementById('nfo-import').addEventListener('click',event => nfoAction('import',event.currentTarget));
 document.getElementById('nfo-export').addEventListener('click',event => nfoAction('export',event.currentTarget));
-function renderScrapeCandidates(candidates) {
+function renderScrapeCandidates(candidates, fromHtml = false) {
   const holder = document.getElementById('scrape-candidates');
   holder.replaceChildren();
   candidates.forEach(candidate => {
     const card = document.createElement('article'); card.className = 'scrape-candidate';
     const title = document.createElement('strong'); title.textContent = `${candidate.title}${candidate.year ? '（'+candidate.year+'）' : ''}`;
     const source = document.createElement('span'); source.className = 'hint'; source.textContent = `${candidate.studio || candidate.original_title || candidate.kind || ''}`;
-    const choose = document.createElement('button'); choose.type = 'button'; choose.className = 'mini'; choose.textContent = '绑定此候选';
+    const choose = document.createElement('button'); choose.type = 'button'; choose.className = 'mini'; choose.textContent = fromHtml ? '选择并粘贴详情页' : '绑定此候选';
     choose.addEventListener('click', () => applyScrape(candidate, choose));
     card.append(title, source);
     if (safePoster(candidate.poster_url)) { const img = document.createElement('img'); img.src = candidate.poster_url; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.alt = '候选封面'; card.appendChild(img); }
@@ -643,14 +645,22 @@ document.getElementById('scrape-html-import').addEventListener('click', async ev
   try {
     const result = await (await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'import_html',provider:'javdb',kind,html:document.getElementById('scrape-html').value,query:document.getElementById('scrape-query').value.trim(),id:selectedScrape?.id,apply_title:document.getElementById('scrape-apply-title').checked})})).json();
     scrapeStatus.textContent = result.message || (kind === 'search' ? `解析到 ${result.candidates?.length || 0} 个候选` : '');
-    if (result.ok && kind === 'search') renderScrapeCandidates(result.candidates);
+    if (result.ok && kind === 'search') { scrapeImportMode = true; renderScrapeCandidates(result.candidates, true); }
     if (result.ok && kind === 'detail') setTimeout(() => location.reload(), 600);
   } catch (error) { scrapeStatus.textContent = `HTML 导入失败：${error.message}`; }
   finally { button.disabled = false; }
 });
 async function applyScrape(candidate, button) {
-  button.disabled = true;
   selectedScrape = candidate;
+  if (candidate.provider === 'javdb' && scrapeImportMode) {
+    document.getElementById('scrape-browser-url').href = candidate.source_url;
+    scrapeHtmlPanel.hidden = false;
+    document.getElementById('scrape-html-kind').value = 'detail';
+    scrapeStatus.textContent = `已选择 ${candidate.title}。请打开详情页，复制 HTML 后点击“解析 / 绑定”；本流程不联网获取详情。`;
+    document.getElementById('scrape-html').focus();
+    return;
+  }
+  button.disabled = true;
   if (candidate.provider === 'javdb') {
     document.getElementById('scrape-browser-url').href = candidate.source_url;
     scrapeHtmlPanel.hidden = false;
