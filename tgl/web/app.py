@@ -20,6 +20,7 @@ from tgl.core.media_tools import capabilities, generate_thumbnail, placeholder_s
 from tgl.core.mpv_ipc import MpvController, MpvError
 from tgl.core.thumb_runner import ThumbnailRunner
 from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings
+from tgl.core.subtitles import discover_subtitles, resolve_subtitle, srt_to_vtt
 from tgl.core.video_scanner import VideoScanRunner
 from tgl.core.platforms import (PLATFORM_LABELS, available_platforms, platform_meta,
                                 platform_manual_overrides, preferred_platform, selected_platform)
@@ -856,6 +857,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                capabilities=capabilities(),
                                scrape_providers=VIDEO_SCRAPE_PROVIDERS,
                                javdb_base_url=settings.get("javdb_base_url") or "https://javdb.com",
+                               subtitles=discover_subtitles(video["path"]),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/api/video_scrape/<int:video_id>", methods=["POST"])
@@ -1051,12 +1053,25 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         was_same = controller.video_id == video_id and controller.status().get("connected")
         try:
             state = controller.launch(video, int(settings.get("video_preview_volume") or 0))
+            warnings = []
+            subtitle_path = video.get("subtitle_path_manual") or ""
+            if subtitle_path == "none":
+                state = controller.action("subtitle_track", "no")
+            elif subtitle_path:
+                if resolve_subtitle(video["path"], subtitle_path):
+                    state = controller.action("subtitle_file", subtitle_path)
+                else:
+                    warnings.append("已保存的外挂字幕不在当前同名候选中，未加载")
+            if video.get("subtitle_track_manual"):
+                state = controller.action("subtitle_track", video["subtitle_track_manual"])
+            if video.get("audio_track_manual"):
+                state = controller.action("audio_track", video["audio_track_manual"])
         except (MpvError, ValueError) as e:
             return jsonify({"ok": False, "message": str(e)}), 400
         _save_mpv_progress(video, state, count_play=not was_same)
         oplog.log("VIDEO-MPV", f"#{video_id} IPC 启动/接管，pid={state.get('pid')}")
         return jsonify({"ok": True, "state": state,
-                        "message": "mpv 已连接，可用下方控制；Windows 逐帧效果以实机为准"})
+                        "message": "；".join(warnings) if warnings else "mpv 已连接，可用下方控制；Windows 逐帧效果以实机为准"})
 
     @app.route("/api/video_mpv_status/<int:video_id>")
     def api_video_mpv_status(video_id: int):
@@ -1077,15 +1092,59 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": "当前视频没有已连接的 mpv，请先启动"}), 409
         data = request.get_json(silent=True) or {}
         action = str(data.get("action") or "")
-        if action not in {"pause", "seek", "seek_absolute", "frame_step", "frame_back", "volume", "mute", "fullscreen", "quit"}:
+        if action not in {"pause", "seek", "seek_absolute", "frame_step", "frame_back", "volume", "mute", "fullscreen", "subtitle_file", "subtitle_track", "audio_track", "quit"}:
             return jsonify({"ok": False, "message": "不支持的 mpv 操作"}), 400
         try:
+            if action == "subtitle_file" and data.get("value") and not resolve_subtitle(video["path"], str(data["value"])):
+                return jsonify({"ok": False, "message": "字幕不属于当前视频同目录同名候选"}), 400
             state = controller.action(action, data.get("value"))
         except (MpvError, ValueError, TypeError) as e:
             return jsonify({"ok": False, "message": str(e)}), 400
         _save_mpv_progress(video, state)
+        if action == "subtitle_file":
+            vdb.set(video_id, subtitle_path_manual=str(data.get("value") or "none"),
+                    subtitle_track_manual="")
+        elif action == "subtitle_track":
+            vdb.set(video_id, subtitle_track_manual=str(data.get("value") or "auto"))
+        elif action == "audio_track":
+            vdb.set(video_id, audio_track_manual=str(data.get("value") or "auto"))
         oplog.log("VIDEO-MPV", f"#{video_id} {action} {data.get('value', '')}")
         return jsonify({"ok": True, "state": state})
+
+    @app.route("/api/video_subtitles/<int:video_id>", methods=["GET", "POST"])
+    def api_video_subtitles(video_id):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        if request.method == "GET":
+            return jsonify({"ok": True, "subtitles": discover_subtitles(video["path"]),
+                            "selected": video.get("subtitle_path_manual") or ""})
+        data = request.get_json(silent=True) or {}
+        selected = str(data.get("path") or "")
+        if selected not in ("", "none") and not resolve_subtitle(video["path"], selected):
+            return jsonify({"ok": False, "message": "字幕不属于当前视频同目录同名候选"}), 400
+        vdb.set(video_id, subtitle_path_manual=selected, subtitle_track_manual="")
+        oplog.log("VIDEO-SUBTITLE", f"#{video_id} 外挂字幕选择：{os.path.basename(selected) or selected or '自动'}")
+        return jsonify({"ok": True, "selected": selected, "message": "网页字幕选择已保存"})
+
+    @app.route("/video_subtitle/<int:video_id>/<int:index>")
+    def video_subtitle(video_id: int, index: int):
+        video = vdb.get(video_id)
+        if not video:
+            return Response("视频不存在", status=404)
+        subtitles = discover_subtitles(video["path"])
+        if index < 0 or index >= len(subtitles):
+            return Response("字幕不存在", status=404)
+        item = subtitles[index]
+        if not item["web_supported"]:
+            return Response("ASS/SSA 请使用 mpv；网页不宣称完整支持其样式", status=415)
+        if item["format"] == "vtt":
+            return send_file(item["path"], mimetype="text/vtt")
+        try:
+            with open(item["path"], "rb") as handle:
+                return Response(srt_to_vtt(handle.read(4 * 1024 * 1024 + 1)), mimetype="text/vtt")
+        except (OSError, ValueError) as e:
+            return Response(str(e), status=400)
 
     @app.route("/api/video_bookmarks/<int:video_id>", methods=["GET", "POST"])
     def api_video_bookmarks(video_id: int):
@@ -2781,7 +2840,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 video_missing += 1
                 continue
             fields = {}
-            for key in ("title_manual", "watch_status", "preview_seconds", "scrape_provider", "scrape_id", "scrape_json"):
+            for key in ("title_manual", "watch_status", "preview_seconds", "scrape_provider", "scrape_id", "scrape_json", "subtitle_path_manual", "subtitle_track_manual", "audio_track_manual"):
                 if key in rec:
                     fields[key] = str(rec.get(key) or "")
             if "rating" in rec:

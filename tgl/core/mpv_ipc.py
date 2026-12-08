@@ -170,6 +170,21 @@ class MpvController:
             self.request(["cycle", "mute"])
         elif name == "fullscreen":
             self.request(["cycle", "fullscreen"])
+        elif name == "subtitle_file":
+            if not value:
+                self.request(["set_property", "sid", "no"])
+            else:
+                self.request(["sub-add", str(value), "select"])
+        elif name == "subtitle_track":
+            track = str(value or "auto")
+            if track != "auto" and track != "no" and not track.isdigit():
+                raise ValueError("字幕轨 ID 无效")
+            self.request(["set_property", "sid", int(track) if track.isdigit() else track])
+        elif name == "audio_track":
+            track = str(value or "auto")
+            if track != "auto" and track != "no" and not track.isdigit():
+                raise ValueError("音轨 ID 无效")
+            self.request(["set_property", "aid", int(track) if track.isdigit() else track])
         elif name == "quit":
             self.request(["quit"])
         else:
@@ -190,7 +205,10 @@ class MpvController:
                 "duration": self._get("duration", 0) or 0,
                 "paused": bool(self._get("pause", False)),
                 "volume": self._get("volume", 0) or 0,
-                "muted": bool(self._get("mute", False))}
+                "muted": bool(self._get("mute", False)),
+                "sid": self._get("sid", "auto"),
+                "aid": self._get("aid", "auto"),
+                "tracks": self._get("track-list", []) or []}
 
     def close(self):
         with self._lock:

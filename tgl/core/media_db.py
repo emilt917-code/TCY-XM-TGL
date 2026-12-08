@@ -67,6 +67,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
             ("scrape_id", "ALTER TABLE videos ADD COLUMN scrape_id TEXT NOT NULL DEFAULT ''"),
             ("scrape_json", "ALTER TABLE videos ADD COLUMN scrape_json TEXT NOT NULL DEFAULT '{}'"),
             ("scraped_at", "ALTER TABLE videos ADD COLUMN scraped_at REAL NOT NULL DEFAULT 0"),
+            ("subtitle_path_manual", "ALTER TABLE videos ADD COLUMN subtitle_path_manual TEXT NOT NULL DEFAULT ''"),
+            ("subtitle_track_manual", "ALTER TABLE videos ADD COLUMN subtitle_track_manual TEXT NOT NULL DEFAULT ''"),
+            ("audio_track_manual", "ALTER TABLE videos ADD COLUMN audio_track_manual TEXT NOT NULL DEFAULT ''"),
         ):
             if name not in cols:
                 self.conn.execute(ddl)

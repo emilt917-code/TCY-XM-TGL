@@ -11,7 +11,9 @@
 {{ video_nav.navigation('player-organization', video_nav_data.folders, video_nav_data.folder, video_nav_data.recursive, video_nav_data.playlist, playlists, video_nav_data.smart, smart_folders, video_nav_data.queue_videos | length, video_nav_data.queue_videos | map(attribute='id') | list, video_nav_data.filters) }}
 <div class="video-player-layout">
   <div class="video-stage" id="video-stage">
-    <video id="main-video" src="/media/video/{{ v.id }}" type="{{ mime_type }}" playsinline preload="metadata" tabindex="0"></video>
+    <video id="main-video" src="/media/video/{{ v.id }}" type="{{ mime_type }}" playsinline preload="metadata" tabindex="0">
+      {% set ns = namespace(found=false) %}{% for sub in subtitles %}{% if sub.web_supported %}{% set is_default = (v.subtitle_path_manual == sub.path) or (not v.subtitle_path_manual and not ns.found) %}{% if is_default %}{% set ns.found = true %}{% endif %}<track kind="subtitles" data-path="{{ sub.path }}" src="/video_subtitle/{{ v.id }}/{{ loop.index0 }}" label="{{ sub.name }}" {% if is_default %}default{% endif %}>{% endif %}{% endfor %}
+    </video>
     <div class="player-timeline" id="player-timeline">
       <div class="timeline-hover" id="timeline-hover" hidden><video id="timeline-preview-video" muted playsinline preload="none" src="/media/video/{{ v.id }}"></video><span id="timeline-hover-text" class="mono"></span></div>
       <div class="timeline-track" id="timeline-track">
@@ -38,6 +40,12 @@
       <tr><th>文件</th><td class="mono">{{ v.path }}</td></tr>
     </tbody></table>
   </div>
+  <section class="video-track-settings glass page-card">
+    <h2><span class="ic" data-icon="ph:subtitles"></span> 字幕与音轨</h2>
+    <p class="hint">自动发现当前视频同目录的同名/语言后缀字幕，原文件只读。网页支持 VTT 与内存转换 SRT；ASS/SSA 及其样式请用 mpv。网页不伪装支持多音轨切换，音轨在下方 mpv 控制中选择。</p>
+    <div class="opsrow"><label>外挂字幕<select id="subtitle-file"><option value="">自动选择网页可用字幕</option><option value="none" {% if v.subtitle_path_manual == 'none' %}selected{% endif %}>关闭外挂字幕</option>{% for sub in subtitles %}<option value="{{ sub.path }}" {% if v.subtitle_path_manual == sub.path %}selected{% endif %}>{{ sub.name }}（{{ sub.format | upper }}{% if not sub.web_supported %} · 仅 mpv{% endif %}）</option>{% endfor %}</select></label><button class="mini" id="subtitle-refresh" type="button" title="重新只读枚举同目录字幕，不扫描整库">刷新列表</button></div>
+    <p class="hint" id="subtitle-empty" {% if subtitles %}hidden{% endif %}>未发现同名 .srt/.ass/.ssa/.vtt；将文件放在视频同目录后可刷新。</p>
+  </section>
   <section class="video-scraper glass page-card">
     <h2><span class="ic" data-icon="ph:sparkle"></span> 视频资料与刮削</h2>
     <p class="hint">本地信息优先，模糊候选需人工确认；绑定资料默认不改标题。普通电影/剧集用 TMDB，剧集可用 TVmaze，动画用 AniList，番号用 JavDB。</p>
@@ -66,6 +74,7 @@
       <button class="mini" id="mpv-mute">静音/取消静音</button>
       <label>mpv 音量 <input type="range" id="mpv-volume" min="0" max="100" value="{{ preview_volume }}"><span id="mpv-volume-value">{{ preview_volume }}</span>%</label>
     </div>
+    <div class="opsrow"><label>mpv 字幕轨<select id="mpv-subtitle-track"><option value="auto">自动</option></select></label><label>mpv 音轨<select id="mpv-audio-track"><option value="auto">自动</option></select></label></div>
     <p id="mpv-state" class="mono" aria-live="polite">等待连接</p>
   </section>
   <section class="video-playlist glass page-card">
@@ -209,9 +218,50 @@ function renderMpvState(state) {
   document.getElementById('mpv-volume').value = Math.round(Number(state.volume || 0));
   document.getElementById('mpv-volume-value').textContent = Math.round(Number(state.volume || 0));
   document.getElementById('mpv-state').textContent = `已连接 · ${state.paused ? '已暂停' : '播放中'} · ${bookmarkTime(mpvSeconds)} / ${bookmarkTime(mpvDuration)} · ${state.muted ? '静音' : '音量 ' + Math.round(state.volume || 0) + '%'}`;
+  renderMpvTracks(state.tracks || [], state.sid, state.aid);
   renderTimeline();
   renderTimelineMarkers([...document.querySelectorAll('.bookmark-row')].map(row => ({seconds:Number(row.dataset.seconds),title:row.dataset.title})));
 }
+function renderMpvTracks(tracks, sid, aid) {
+  for (const [type, element, current] of [['sub',document.getElementById('mpv-subtitle-track'),sid],['audio',document.getElementById('mpv-audio-track'),aid]]) {
+    const signature = JSON.stringify(tracks.filter(t => t.type === type).map(t => [t.id,t.title,t.lang]));
+    if (element.dataset.signature !== signature) {
+      element.dataset.signature = signature;
+      element.replaceChildren(new Option('自动','auto'));
+      if (type === 'sub') element.add(new Option('关闭字幕','no'));
+      tracks.filter(t => t.type === type).forEach(track => element.add(new Option(`${track.id} · ${track.title || track.lang || (type === 'sub' ? '字幕轨' : '音轨')}${track.external ? ' · 外挂' : ''}`,String(track.id))));
+    }
+    if (document.activeElement !== element && current !== undefined && current !== null) element.value = String(current);
+  }
+}
+document.getElementById('mpv-subtitle-track').addEventListener('change', event => mpvCommand('subtitle_track',event.target.value));
+document.getElementById('mpv-audio-track').addEventListener('change', event => mpvCommand('audio_track',event.target.value));
+function applyWebSubtitleSelection(selected) {
+  let found = false;
+  [...player.querySelectorAll('track')].forEach(track => {
+    const enabled = selected !== 'none' && (!selected || track.dataset.path === selected) && !found;
+    if (track.track) track.track.mode = enabled ? 'showing' : 'hidden';
+    if (enabled) found = true;
+  });
+}
+document.getElementById('subtitle-file').addEventListener('change', async event => {
+  const selected = event.target.value;
+  if (mpvActive) { await mpvCommand('subtitle_file',selected); return; }
+  const result = await (await fetch(`/api/video_subtitles/${vid}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:selected})})).json();
+  if (result.ok) applyWebSubtitleSelection(selected);
+  tglToast((result.ok ? '✓ ' : '✗ ') + result.message,result.ok);
+});
+document.getElementById('subtitle-refresh').addEventListener('click', async () => {
+  const result = await (await fetch(`/api/video_subtitles/${vid}`)).json();
+  if (!result.ok) { tglToast('✗ ' + result.message,false); return; }
+  const select = document.getElementById('subtitle-file');
+  const selected = select.value;
+  select.replaceChildren(new Option('自动选择网页可用字幕',''),new Option('关闭外挂字幕','none'));
+  result.subtitles.forEach(sub => select.add(new Option(`${sub.name}（${sub.format.toUpperCase()}${sub.web_supported ? '' : ' · 仅 mpv'}）`,sub.path)));
+  select.value = [...select.options].some(option => option.value === selected) ? selected : result.selected;
+  document.getElementById('subtitle-empty').hidden = result.subtitles.length > 0;
+  tglToast(`✓ 发现 ${result.subtitles.length} 个字幕；原文件未修改`,true);
+});
 async function mpvCommand(action, value) {
   const j = await (await fetch(`/api/video_mpv_action/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,value})})).json();
   if (j.ok) renderMpvState(j.state);

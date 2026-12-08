@@ -90,7 +90,8 @@ def c3_schema() -> str:
     assert not bneed - bcols, f"video_bookmarks 缺列: {bneed - bcols}"
     vneed = {"id", "path", "title", "title_manual", "duration_seconds", "video_codec",
              "favorite", "play_seconds", "play_count", "thumb_path", "status",
-             "scrape_provider", "scrape_id", "scrape_json", "scraped_at"}
+             "scrape_provider", "scrape_id", "scrape_json", "scraped_at",
+             "subtitle_path_manual", "subtitle_track_manual", "audio_track_manual"}
     vcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(videos)")}
     db.close()
     if missing or vneed - vcols:
@@ -292,6 +293,10 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/video_collections.py", "def folder_tree", "物理目录只读投影与递归计数"),
     ("tgl/core/media_db.py", "_replace_playlist_transaction", "播放列表重排完整事务锁"),
     ("tgl/web/templates/_video_navigation.html", "create-smart-folder", "共享导航中的智能文件夹规则保存入口"),
+    ("tgl/core/subtitles.py", "def discover_subtitles", "同目录外挂字幕只读发现与越界拒绝"),
+    ("tgl/core/mpv_ipc.py", "sub-add", "mpv 外挂字幕与轨道 IPC 命令"),
+    ("tgl/web/templates/video_player.html", "applyWebSubtitleSelection", "网页字幕开关与选择链"),
+    ("tgl/web/app.py", "subtitle_path_manual", "字幕/音轨手写选择持久化与备份恢复"),
 ]
 
 
