@@ -18,6 +18,7 @@ from tgl.core.paths import data_file
 from tgl.core.media_db import VideoDB
 from tgl.core.media_tools import capabilities, generate_thumbnail, placeholder_svg, resolve_media_binary
 from tgl.core.mpv_ipc import MpvController, MpvError
+from tgl.core.nfo import discover_nfo, parse_nfo, build_nfo
 from tgl.core.thumb_runner import ThumbnailRunner
 from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings
 from tgl.core.subtitles import discover_subtitles, resolve_subtitle, srt_to_vtt
@@ -858,6 +859,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                scrape_providers=VIDEO_SCRAPE_PROVIDERS,
                                javdb_base_url=settings.get("javdb_base_url") or "https://javdb.com",
                                subtitles=discover_subtitles(video["path"]),
+                               nfo_info=discover_nfo(video["path"]),
                                playback_profiles=vdb.playback_profiles(),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
@@ -924,6 +926,60 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             meta = {}
         return jsonify({"ok": True, "provider": video.get("scrape_provider") or "",
                         "id": video.get("scrape_id") or "", "scrape": meta})
+
+    @app.route("/api/video_nfo/<int:video_id>", methods=["POST"])
+    def api_video_nfo(video_id: int):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        data = request.get_json(silent=True) or {}
+        action = str(data.get("action") or "import")
+        try:
+            if action == "import":
+                found = discover_nfo(video["path"])
+                if not found:
+                    return jsonify({"ok": False, "message": "未找到视频同目录的 视频名.nfo / 视频名.扩展名.nfo"}), 404
+                meta = parse_nfo(found["path"])
+                apply_title = bool(data.get("apply_title"))
+                vdb.save_scrape(video_id, "nfo", meta, apply_title=apply_title)
+                oplog.log("VIDEO-NFO", f"#{video_id} 只读导入 {found['name']}；改标题={apply_title}")
+                return jsonify({"ok": True, "message": "NFO 已绑定" + ("，标题已更新" if apply_title else "，原标题保留"), "scrape": meta})
+            if action == "export":
+                try:
+                    meta = json.loads(video.get("scrape_json") or "{}")
+                except ValueError:
+                    meta = {}
+                if not meta.get("title"):
+                    return jsonify({"ok": False, "message": "请先绑定资料，再导出 NFO"}), 400
+                folder = data_file("nfo_exports")
+                os.makedirs(folder, exist_ok=True)
+                import tempfile
+                fd, temporary = tempfile.mkstemp(prefix=".video-", suffix=".nfo.tmp", dir=folder)
+                try:
+                    with os.fdopen(fd, "wb") as handle:
+                        handle.write(build_nfo(meta))
+                    target = os.path.join(folder, f"video-{video_id}.nfo")
+                    os.replace(temporary, target)
+                finally:
+                    if os.path.exists(temporary):
+                        os.unlink(temporary)
+                oplog.log("VIDEO-NFO", f"#{video_id} 导出到工具目录 nfo_exports/video-{video_id}.nfo")
+                return jsonify({"ok": True, "path": target,
+                                "download_url": f"/api/video_nfo_export/{video_id}/download",
+                                "message": "NFO 已写入工具目录 nfo_exports，未修改视频目录"})
+            return jsonify({"ok": False, "message": "未知 NFO 操作"}), 400
+        except (OSError, ValueError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_nfo_export/<int:video_id>/download")
+    def api_video_nfo_download(video_id: int):
+        if not vdb.get(video_id):
+            return Response("视频不存在", status=404)
+        path = data_file(os.path.join("nfo_exports", f"video-{video_id}.nfo"))
+        if not os.path.isfile(path):
+            return Response("尚未生成 NFO", status=404)
+        return send_file(path, mimetype="application/xml", as_attachment=True,
+                         download_name=f"video-{video_id}.nfo")
 
     @app.route("/video_cover/<int:video_id>")
     def video_cover(video_id: int):

@@ -300,6 +300,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/media_db.py", "CREATE TABLE IF NOT EXISTS playback_profiles", "命名播放 profile 独立表与迁移"),
     ("tgl/core/mpv_ipc.py", "def apply_profile", "播放 profile 到 mpv 属性的映射"),
     ("tgl/web/templates/video_player.html", "profile-save", "profile 保存并应用操作链"),
+    ("tgl/core/nfo.py", "def parse_nfo", "本地 NFO 只读 XML 解析"),
+    ("tgl/web/app.py", "nfo_exports", "NFO 仅写工具目录的导出边界"),
+    ("tgl/web/templates/video_player.html", "nfo-import", "NFO 导入与标题确认操作链"),
 ]
 
 

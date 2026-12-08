@@ -57,8 +57,14 @@
   <section class="video-scraper glass page-card">
     <h2><span class="ic" data-icon="ph:sparkle"></span> 视频资料与刮削</h2>
     <p class="hint">本地信息优先，模糊候选需人工确认；绑定资料默认不改标题。普通电影/剧集用 TMDB，剧集可用 TVmaze，动画用 AniList，番号用 JavDB。</p>
-    {% if v.scrape %}<div class="scrape-current"><strong>已绑定：{{ scrape_providers.get(v.scrape_provider, v.scrape_provider) }} / {{ v.scrape_id }}</strong>{% if v.scrape.poster_url %}<img src="{{ v.scrape.poster_url }}" alt="刮削封面" loading="lazy" referrerpolicy="no-referrer">{% endif %}<div>{{ v.scrape.title }}{% if v.scrape.year %}（{{ v.scrape.year }}）{% endif %}</div>{% if v.scrape.overview %}<details><summary>简介</summary><p>{{ v.scrape.overview }}</p></details>{% endif %}</div>{% endif %}
+    {% if v.scrape %}<div class="scrape-current"><strong>已绑定：{{ scrape_providers.get(v.scrape_provider, '本地 NFO' if v.scrape_provider == 'nfo' else v.scrape_provider) }} / {{ v.scrape_id }}</strong>{% if v.scrape.poster_url %}<img src="{{ v.scrape.poster_url }}" alt="刮削封面" loading="lazy" referrerpolicy="no-referrer">{% endif %}<div>{{ v.scrape.title }}{% if v.scrape.year %}（{{ v.scrape.year }}）{% endif %}</div>{% if v.scrape.overview %}<details><summary>简介</summary><p>{{ v.scrape.overview }}</p></details>{% endif %}</div>{% endif %}
     <div class="opsrow scrape-search-row"><select id="scrape-provider" title="按媒体类型选择数据源">{% for key, label in scrape_providers.items() %}<option value="{{ key }}" {% if v.scrape_provider == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><input id="scrape-query" value="{{ v.title_manual or v.title_scan }}" placeholder="标题、年份或明确番号"><button class="mini" id="scrape-search" type="button">搜索候选</button></div>
+    <details class="nfo-tools">
+      <summary>本地 NFO（只读导入 / 工具目录导出）</summary>
+      <p class="hint">{% if nfo_info %}发现 {{ nfo_info.name }}；导入优先于在线模糊候选。{% else %}未发现同名 .nfo，可使用 视频名.nfo 或 视频名.扩展名.nfo。{% endif %}导入不改原 NFO；标题是否覆盖由上方勾选决定。导出只写工具目录，不写回视频目录。</p>
+      <div class="opsrow"><button class="mini" id="nfo-import" type="button" title="只读解析同目录同名 NFO，明确绑定本地资料">导入同名 NFO</button><button class="mini" id="nfo-export" type="button" title="将当前绑定资料写到工具目录 nfo_exports，不改原媒体目录">导出当前资料</button><a id="nfo-download" class="mini" hidden download>下载生成的 NFO</a></div>
+      <p id="nfo-result" class="hint" aria-live="polite"></p>
+    </details>
     <label class="fenable"><input type="checkbox" id="scrape-apply-title">确认绑定时将候选标题应用到 TGL 显示标题（不改文件名）</label>
     <div id="scrape-status" class="hint" aria-live="polite"></div>
     <div class="opsrow"><button class="mini" id="scrape-import-toggle" type="button" title="直连遇到反爬挑战时，用你正常浏览器已打开的 JavDB 页面导入；不自动绕过验证">浏览器打开 / HTML 导入</button></div>
@@ -588,6 +594,22 @@ document.getElementById('scrape-search').addEventListener('click', async () => {
     renderScrapeCandidates(result.candidates);
   } catch (error) { scrapeStatus.textContent = `请求失败：${error.message}`; }
 });
+async function nfoAction(action, button) {
+  button.disabled = true;
+  const resultElement = document.getElementById('nfo-result');
+  try {
+    const result = await (await fetch(`/api/video_nfo/${vid}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,apply_title:document.getElementById('scrape-apply-title').checked})})).json();
+    resultElement.textContent = result.message || '';
+    tglToast((result.ok ? '✓ ' : '✗ ') + result.message,result.ok);
+    if (result.ok && action === 'import') setTimeout(() => location.reload(),600);
+    if (result.ok && action === 'export') {
+      const link = document.getElementById('nfo-download'); link.href = result.download_url; link.hidden = false;
+    }
+  } catch (error) { resultElement.textContent = error.message; tglToast('✗ ' + error.message,false); }
+  finally { button.disabled = false; }
+}
+document.getElementById('nfo-import').addEventListener('click',event => nfoAction('import',event.currentTarget));
+document.getElementById('nfo-export').addEventListener('click',event => nfoAction('export',event.currentTarget));
 function renderScrapeCandidates(candidates) {
   const holder = document.getElementById('scrape-candidates');
   holder.replaceChildren();
