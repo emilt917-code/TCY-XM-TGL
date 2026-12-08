@@ -146,6 +146,9 @@ class _FakeController:
         return self.status_value
     def status(self):
         return self.status_value
+    def apply_profile(self, profile):
+        self.profile = profile
+        return self.status_value
     def action(self, name, value):
         self.actions.append((name, value))
         if name == "seek":

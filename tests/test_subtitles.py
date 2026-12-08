@@ -98,6 +98,10 @@ class _FakeMpv:
         self.video_id = video["id"]
         return self.status()
 
+    def apply_profile(self, profile):
+        self.profile = profile
+        return self.status()
+
     def action(self, name, value=None):
         if name in {"subtitle_track", "audio_track"} and str(value) not in {"auto", "no"} and not str(value).isdigit():
             raise ValueError("轨道 ID 无效")

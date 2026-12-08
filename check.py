@@ -83,7 +83,7 @@ def c3_schema() -> str:
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert "videos" in tables, "缺少独立 videos 表"
     assert "video_bookmarks" in tables, "缺少独立视频书签表"
-    for table in ("video_playlists", "video_playlist_items", "video_smart_folders"):
+    for table in ("video_playlists", "video_playlist_items", "video_smart_folders", "playback_profiles"):
         assert table in tables, f"缺少视频组织表 {table}"
     bneed = {"id", "video_id", "seconds", "title", "source", "source_key"}
     bcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(video_bookmarks)")}
@@ -91,7 +91,7 @@ def c3_schema() -> str:
     vneed = {"id", "path", "title", "title_manual", "duration_seconds", "video_codec",
              "favorite", "play_seconds", "play_count", "thumb_path", "status",
              "scrape_provider", "scrape_id", "scrape_json", "scraped_at",
-             "subtitle_path_manual", "subtitle_track_manual", "audio_track_manual"}
+             "subtitle_path_manual", "subtitle_track_manual", "audio_track_manual", "playback_profile_id"}
     vcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(videos)")}
     db.close()
     if missing or vneed - vcols:
@@ -297,6 +297,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/mpv_ipc.py", "sub-add", "mpv 外挂字幕与轨道 IPC 命令"),
     ("tgl/web/templates/video_player.html", "applyWebSubtitleSelection", "网页字幕开关与选择链"),
     ("tgl/web/app.py", "subtitle_path_manual", "字幕/音轨手写选择持久化与备份恢复"),
+    ("tgl/core/media_db.py", "CREATE TABLE IF NOT EXISTS playback_profiles", "命名播放 profile 独立表与迁移"),
+    ("tgl/core/mpv_ipc.py", "def apply_profile", "播放 profile 到 mpv 属性的映射"),
+    ("tgl/web/templates/video_player.html", "profile-save", "profile 保存并应用操作链"),
 ]
 
 

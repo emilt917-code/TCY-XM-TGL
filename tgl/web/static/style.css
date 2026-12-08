@@ -978,6 +978,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
 .scrape-search-row input { flex:1;min-width:200px; }
 .scrape-current { padding:8px 0; }
 .scrape-current img { width:110px;max-height:160px;object-fit:cover;float:right;margin-left:14px;border-radius:6px; }
+.playback-profile-editor { margin-top:12px; }
+.playback-profile-editor .opsrow { flex-wrap:wrap; }
+.playback-profile-editor .opsrow > * { min-width:0;max-width:100%; }
+.profile-numbers label { display:flex;align-items:center;gap:5px; }
+.profile-numbers input { width:86px;min-width:0; }
 .scrape-html-panel { margin-top:10px;padding:10px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,.025); }
 .scrape-html-panel textarea { width:100%;max-width:100%;resize:vertical; }
 .scrape-html-panel .opsrow { flex-wrap:wrap; }

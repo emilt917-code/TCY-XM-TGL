@@ -70,6 +70,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
             ("subtitle_path_manual", "ALTER TABLE videos ADD COLUMN subtitle_path_manual TEXT NOT NULL DEFAULT ''"),
             ("subtitle_track_manual", "ALTER TABLE videos ADD COLUMN subtitle_track_manual TEXT NOT NULL DEFAULT ''"),
             ("audio_track_manual", "ALTER TABLE videos ADD COLUMN audio_track_manual TEXT NOT NULL DEFAULT ''"),
+            ("playback_profile_id", "ALTER TABLE videos ADD COLUMN playback_profile_id INTEGER NOT NULL DEFAULT 0"),
         ):
             if name not in cols:
                 self.conn.execute(ddl)
@@ -87,6 +88,19 @@ CREATE TABLE IF NOT EXISTS video_playlist_items (
     PRIMARY KEY(playlist_id, video_id)
 );
 CREATE INDEX IF NOT EXISTS idx_video_playlist_order ON video_playlist_items(playlist_id, position);
+CREATE TABLE IF NOT EXISTS playback_profiles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    subtitle_font TEXT NOT NULL DEFAULT '',
+    subtitle_encoding TEXT NOT NULL DEFAULT '',
+    subtitle_font_size REAL NOT NULL DEFAULT 55,
+    subtitle_position REAL NOT NULL DEFAULT 100,
+    subtitle_delay REAL NOT NULL DEFAULT 0,
+    audio_delay REAL NOT NULL DEFAULT 0,
+    audio_channels TEXT NOT NULL DEFAULT '',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS video_smart_folders (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE,
@@ -137,11 +151,11 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         return d
 
     def get(self, video_id: int) -> dict | None:
-        row = self.conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+        row = self.conn.execute("SELECT v.*,p.name AS playback_profile_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id WHERE v.id=?", (video_id,)).fetchone()
         return self._dict(row) if row else None
 
     def get_by_path(self, path: str) -> dict | None:
-        row = self.conn.execute("SELECT * FROM videos WHERE path=?", (path,)).fetchone()
+        row = self.conn.execute("SELECT v.*,p.name AS playback_profile_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id WHERE v.path=?", (path,)).fetchone()
         return self._dict(row) if row else None
 
     def list(self, q: str = "", codec: str = "", favorite: bool = False,
@@ -171,8 +185,59 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         return [self._dict(r) for r in rows]
 
     def all(self) -> list[dict]:
-        rows = self.conn.execute("SELECT * FROM videos ORDER BY id").fetchall()
+        rows = self.conn.execute("SELECT v.*,p.name AS playback_profile_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id ORDER BY v.id").fetchall()
         return [self._dict(r) for r in rows]
+
+    def playback_profiles(self) -> list[dict]:
+        return [dict(r) for r in self.conn.execute("SELECT * FROM playback_profiles ORDER BY name COLLATE NOCASE,id").fetchall()]
+
+    def playback_profile(self, profile_id: int) -> dict | None:
+        row = self.conn.execute("SELECT * FROM playback_profiles WHERE id=?", (int(profile_id),)).fetchone()
+        return dict(row) if row else None
+
+    def save_playback_profile(self, data: dict, profile_id: int = 0) -> int:
+        from tgl.core.playback_profiles import normalize_profile
+        values = normalize_profile(data)
+        now = time.time()
+        keys = list(values)
+        if profile_id:
+            if not self.playback_profile(profile_id):
+                raise ValueError("播放 profile 不存在")
+            self.conn.execute(f"UPDATE playback_profiles SET {','.join(k+'=?' for k in keys)},updated_at=? WHERE id=?",
+                              (*values.values(), now, profile_id))
+            self.conn.commit()
+            return int(profile_id)
+        cur = self.conn.execute(f"INSERT INTO playback_profiles({','.join(keys)},created_at,updated_at) VALUES({','.join('?' for _ in keys)},?,?)",
+                                (*values.values(), now, now))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def restore_playback_profiles(self, profiles: list[dict]) -> dict:
+        restored = 0
+        for profile in profiles:
+            old = self.conn.execute("SELECT id FROM playback_profiles WHERE name=?", (str(profile.get("name") or ""),)).fetchone()
+            self.save_playback_profile(profile, old["id"] if old else 0)
+            restored += 1
+        return {"profiles": restored}
+
+    def delete_playback_profile(self, profile_id: int):
+        with self.conn._lock:
+            self.conn._conn.execute("BEGIN")
+            try:
+                self.conn._conn.execute("UPDATE videos SET playback_profile_id=0,updated_at=? WHERE playback_profile_id=?", (time.time(), profile_id))
+                self.conn._conn.execute("DELETE FROM playback_profiles WHERE id=?", (profile_id,))
+                self.conn._conn.commit()
+            except Exception:
+                self.conn._conn.execute("ROLLBACK")
+                raise
+
+    def bind_playback_profile(self, video_id: int, profile_id: int) -> int:
+        if not self.get(video_id):
+            raise ValueError("视频不存在")
+        if profile_id and not self.playback_profile(profile_id):
+            raise ValueError("播放 profile 不存在")
+        self.set(video_id, playback_profile_id=int(profile_id))
+        return int(profile_id)
 
     def set(self, video_id: int, **fields):
         fields["updated_at"] = time.time()

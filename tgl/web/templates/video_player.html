@@ -44,6 +44,14 @@
     <h2><span class="ic" data-icon="ph:subtitles"></span> 字幕与音轨</h2>
     <p class="hint">自动发现当前视频同目录的同名/语言后缀字幕，原文件只读。网页支持 VTT 与内存转换 SRT；ASS/SSA 及其样式请用 mpv。网页不伪装支持多音轨切换，音轨在下方 mpv 控制中选择。</p>
     <div class="opsrow"><label>外挂字幕<select id="subtitle-file"><option value="">自动选择网页可用字幕</option><option value="none" {% if v.subtitle_path_manual == 'none' %}selected{% endif %}>关闭外挂字幕</option>{% for sub in subtitles %}<option value="{{ sub.path }}" {% if v.subtitle_path_manual == sub.path %}selected{% endif %}>{{ sub.name }}（{{ sub.format | upper }}{% if not sub.web_supported %} · 仅 mpv{% endif %}）</option>{% endfor %}</select></label><button class="mini" id="subtitle-refresh" type="button" title="重新只读枚举同目录字幕，不扫描整库">刷新列表</button></div>
+    <details class="playback-profile-editor" open>
+      <summary>播放 profile（高级参数由 mpv 执行）</summary>
+      <p class="hint">命名配置可复用到其他视频；保存并应用会绑定当前视频。网页不模拟 ASS 字体/位置/延迟或多声道效果，需以真实 mpv 验收。</p>
+      <div class="opsrow"><select id="playback-profile" title="选择当前视频的播放 profile"><option value="0">默认（中性参数）</option>{% for p in playback_profiles %}<option value="{{ p.id }}" {% if v.playback_profile_id == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select><button class="mini" id="profile-new" type="button">新建</button><button class="mini b-danger" id="profile-delete" type="button" title="只删除 profile 并解除视频绑定，不删媒体">删除</button></div>
+      <div class="opsrow"><input id="profile-name" maxlength="100" placeholder="profile 名称"><input id="profile-font" maxlength="100" placeholder="字幕字体（留空默认）" title="mpv 可访问的字体名，不是字体文件路径"><select id="profile-encoding" title="外挂字幕编码，由 mpv 解释"><option value="">字幕编码：自动</option><option>UTF-8</option><option>GBK</option><option>BIG5</option><option>SHIFT_JIS</option></select><select id="profile-channels"><option value="">声道：自动</option><option value="stereo">立体声</option><option value="mono">单声道</option><option value="5.1">5.1</option><option value="7.1">7.1</option></select></div>
+      <div class="opsrow profile-numbers"><label>字号<input id="profile-size" type="number" min="10" max="200" step="1"></label><label>位置 %<input id="profile-position" type="number" min="0" max="100" step="1"></label><label>字幕延迟 秒<input id="profile-sub-delay" type="number" min="-60" max="60" step="0.1"></label><label>音频延迟 秒<input id="profile-audio-delay" type="number" min="-60" max="60" step="0.1"></label><button class="mini" id="profile-save" type="button">保存并应用</button></div>
+      <p id="profile-status" class="hint" aria-live="polite"></p>
+    </details>
     <p class="hint" id="subtitle-empty" {% if subtitles %}hidden{% endif %}>未发现同名 .srt/.ass/.ssa/.vtt；将文件放在视频同目录后可刷新。</p>
   </section>
   <section class="video-scraper glass page-card">
@@ -262,6 +270,46 @@ document.getElementById('subtitle-refresh').addEventListener('click', async () =
   document.getElementById('subtitle-empty').hidden = result.subtitles.length > 0;
   tglToast(`✓ 发现 ${result.subtitles.length} 个字幕；原文件未修改`,true);
 });
+let profileData = {{ playback_profiles | tojson }};
+const profileSelect = document.getElementById('playback-profile');
+const profileFields = {name:'profile-name',subtitle_font:'profile-font',subtitle_encoding:'profile-encoding',audio_channels:'profile-channels',subtitle_font_size:'profile-size',subtitle_position:'profile-position',subtitle_delay:'profile-sub-delay',audio_delay:'profile-audio-delay'};
+const profileDefaults = {name:'',subtitle_font:'',subtitle_encoding:'',audio_channels:'',subtitle_font_size:55,subtitle_position:100,subtitle_delay:0,audio_delay:0};
+function renderProfileForm(id) {
+  const profile = profileData.find(item => Number(item.id) === Number(id)) || profileDefaults;
+  for (const [key,elementId] of Object.entries(profileFields)) document.getElementById(elementId).value = profile[key] ?? profileDefaults[key];
+}
+function renderProfileOptions(selected) {
+  profileSelect.replaceChildren(new Option('默认（中性参数）','0'));
+  profileData.forEach(profile => profileSelect.add(new Option(profile.name,String(profile.id))));
+  profileSelect.value = String(selected || 0);
+}
+async function bindProfile(id) {
+  const result = await (await fetch(`/api/video_profile/${vid}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({profile_id:Number(id)})})).json();
+  document.getElementById('profile-status').textContent = result.message;
+  tglToast((result.ok ? '✓ ' : '✗ ') + result.message,result.ok);
+  return result.ok;
+}
+profileSelect.addEventListener('change', async () => { renderProfileForm(Number(profileSelect.value)); await bindProfile(profileSelect.value); });
+document.getElementById('profile-new').addEventListener('click', () => { profileSelect.value = '0'; renderProfileForm(0); document.getElementById('profile-name').focus(); });
+document.getElementById('profile-save').addEventListener('click', async event => {
+  const button = event.currentTarget; button.disabled = true;
+  try {
+    const payload = {id:Number(profileSelect.value)};
+    for (const key of Object.keys(profileFields)) payload[key] = document.getElementById(profileFields[key]).value;
+    const result = await (await fetch('/api/playback_profiles',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})).json();
+    if (!result.ok) { tglToast('✗ ' + result.message,false); return; }
+    profileData = result.profiles; renderProfileOptions(result.profile.id); renderProfileForm(result.profile.id);
+    if (await bindProfile(result.profile.id)) document.getElementById('profile-status').textContent = 'profile 已保存并应用';
+  } catch (error) { tglToast('✗ ' + error.message,false); }
+  finally { button.disabled = false; }
+});
+document.getElementById('profile-delete').addEventListener('click', async () => {
+  const id = Number(profileSelect.value); if (!id) { tglToast('默认参数无需删除',false); return; }
+  const result = await (await fetch(`/api/playback_profiles/${id}`,{method:'DELETE'})).json();
+  if (result.ok) { profileData = result.profiles; renderProfileOptions(0); renderProfileForm(0); }
+  tglToast((result.ok ? '✓ ' : '✗ ') + result.message,result.ok);
+});
+renderProfileForm(Number(profileSelect.value));
 async function mpvCommand(action, value) {
   const j = await (await fetch(`/api/video_mpv_action/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,value})})).json();
   if (j.ok) renderMpvState(j.state);

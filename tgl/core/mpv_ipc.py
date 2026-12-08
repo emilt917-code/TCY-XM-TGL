@@ -147,6 +147,22 @@ class MpvController:
                 self._disconnect()
                 raise MpvError(f"mpv 启动失败：{e}") from e
 
+    def apply_profile(self, profile: dict) -> dict:
+        """应用命名 profile；空 profile 显式恢复中性 mpv 参数。"""
+        profile = profile or {}
+        values = {
+            "sub-font": str(profile.get("subtitle_font") or ""),
+            "sub-codepage": str(profile.get("subtitle_encoding") or "auto"),
+            "sub-font-size": float(profile.get("subtitle_font_size", 55)),
+            "sub-pos": float(profile.get("subtitle_position", 100)),
+            "sub-delay": float(profile.get("subtitle_delay", 0)),
+            "audio-delay": float(profile.get("audio_delay", 0)),
+            "audio-channels": str(profile.get("audio_channels") or "auto"),
+        }
+        for name, value in values.items():
+            self.request(["set_property", name, value])
+        return self.status()
+
     def action(self, name: str, value=None) -> dict:
         if name == "pause":
             self.request(["cycle", "pause"])

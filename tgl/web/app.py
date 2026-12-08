@@ -858,6 +858,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                scrape_providers=VIDEO_SCRAPE_PROVIDERS,
                                javdb_base_url=settings.get("javdb_base_url") or "https://javdb.com",
                                subtitles=discover_subtitles(video["path"]),
+                               playback_profiles=vdb.playback_profiles(),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/api/video_scrape/<int:video_id>", methods=["POST"])
@@ -1054,6 +1055,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         try:
             state = controller.launch(video, int(settings.get("video_preview_volume") or 0))
             warnings = []
+            state = controller.apply_profile(vdb.playback_profile(video.get("playback_profile_id") or 0) or {})
             subtitle_path = video.get("subtitle_path_manual") or ""
             if subtitle_path == "none":
                 state = controller.action("subtitle_track", "no")
@@ -1110,6 +1112,44 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             vdb.set(video_id, audio_track_manual=str(data.get("value") or "auto"))
         oplog.log("VIDEO-MPV", f"#{video_id} {action} {data.get('value', '')}")
         return jsonify({"ok": True, "state": state})
+
+    @app.route("/api/playback_profiles", methods=["GET", "POST"])
+    def api_playback_profiles():
+        if request.method == "GET":
+            return jsonify({"ok": True, "profiles": vdb.playback_profiles()})
+        data = request.get_json(silent=True) or {}
+        try:
+            profile_id = int(data.get("id") or 0)
+            saved_id = vdb.save_playback_profile(data, profile_id)
+        except (ValueError, TypeError, sqlite3.IntegrityError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+        oplog.log("PLAYBACK-PROFILE", f"保存 profile #{saved_id}")
+        return jsonify({"ok": True, "profile": vdb.playback_profile(saved_id), "profiles": vdb.playback_profiles()})
+
+    @app.route("/api/playback_profiles/<int:profile_id>", methods=["DELETE"])
+    def api_playback_profile_delete(profile_id: int):
+        if not vdb.playback_profile(profile_id):
+            return jsonify({"ok": False, "message": "播放 profile 不存在"}), 404
+        vdb.delete_playback_profile(profile_id)
+        oplog.log("PLAYBACK-PROFILE", f"删除 profile #{profile_id}，视频仅解除绑定")
+        return jsonify({"ok": True, "profiles": vdb.playback_profiles(), "message": "profile 已删除，视频绑定已解除"})
+
+    @app.route("/api/video_profile/<int:video_id>", methods=["POST"])
+    def api_video_profile(video_id: int):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        data = request.get_json(silent=True) or {}
+        try:
+            profile_id = int(data.get("profile_id") or 0)
+            vdb.bind_playback_profile(video_id, profile_id)
+            controller = app.config["MPV_CONTROLLER"]
+            if controller.status().get("connected") and controller.video_id == video_id:
+                controller.apply_profile(vdb.playback_profile(profile_id) or {})
+        except (ValueError, TypeError, MpvError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+        oplog.log("PLAYBACK-PROFILE", f"#{video_id} 绑定 profile #{profile_id or '默认'}")
+        return jsonify({"ok": True, "profile_id": profile_id, "message": "播放 profile 已保存"})
 
     @app.route("/api/video_subtitles/<int:video_id>", methods=["GET", "POST"])
     def api_video_subtitles(video_id):
@@ -2707,6 +2747,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                    "video_playlists": [dict(p, items=[{"video_path": v["path"], "position": i}
                                                        for i, v in enumerate(vdb.playlist_items(p["id"]))])
                                        for p in vdb.playlists()],
+                   "playback_profiles": vdb.playback_profiles(),
                    "video_smart_folders": vdb.smart_folders(),
                    "settings": {k: settings.get(k) for k in
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
@@ -2834,6 +2875,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 updated += 1
         # 视频独立导入：只按 path 回填人工数据，不覆盖 FFprobe/文件扫描字段。
         video_updated = video_missing = 0
+        profile_result = vdb.restore_playback_profiles(payload.get("playback_profiles") or [])
+        profiles_by_name = {p["name"]: p["id"] for p in vdb.playback_profiles()}
         for rec in payload.get("videos", []):
             video = vdb.get_by_path(rec.get("path") or "")
             if not video:
@@ -2843,6 +2886,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             for key in ("title_manual", "watch_status", "preview_seconds", "scrape_provider", "scrape_id", "scrape_json", "subtitle_path_manual", "subtitle_track_manual", "audio_track_manual"):
                 if key in rec:
                     fields[key] = str(rec.get(key) or "")
+            if "playback_profile_name" in rec:
+                fields["playback_profile_id"] = profiles_by_name.get(str(rec.get("playback_profile_name") or ""), 0)
             if "rating" in rec:
                 fields["rating"] = max(0, min(5, int(rec.get("rating") or 0)))
             if "favorite" in rec:
@@ -2864,7 +2909,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         collection_result = vdb.restore_collections(payload.get("video_playlists") or [],
                                                     payload.get("video_smart_folders") or [], by_video_path)
         oplog.log("FULL-IMPORT", f"导入更新游戏 {updated} 款 + 视频 {video_updated} 部 + 书签 {bookmark_result['imported']} 条（游戏未匹配 {len(missing)}，视频未匹配 {video_missing}；path 兑底番号 {matched_by_code}）")
-        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部 + 书签 {bookmark_result['imported']} 条 + 播放列表 {collection_result['playlists']} 个"
+        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部 + 书签 {bookmark_result['imported']} 条 + 播放列表 {collection_result['playlists']} 个 + 播放profile {profile_result['profiles']} 个"
         if matched_by_code:
             msg += f"（其中 {matched_by_code} 款按番号匹配）"
         if st:
