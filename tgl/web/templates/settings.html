@@ -34,6 +34,11 @@
       <div class="opsrow"><input type="range" id="settings-preview-volume" min="0" max="100" value="{{ s.video_preview_volume }}"><input type="number" id="preview-volume-number" style="width:130px" name="video_preview_volume" min="0" max="100" value="{{ s.video_preview_volume }}"></div>
     </div>
     <div class="field">
+      <span class="field-title">TMDB API key（可选）</span>
+      <input type="password" name="tmdb_api_key" value="{{ s.tmdb_api_key }}" autocomplete="off" placeholder="普通电影/剧集刮削需要；TVmaze/AniList/JavDB 免 key">
+      <span class="hint">只用于视频刮削数据源请求；默认不随全量备份导出，只有显式选择包含凭据才导出</span>
+    </div>
+    <div class="field">
       <span class="field-title">每页显示数量</span>
       <input type="number" name="page_size" value="{{ s.page_size or 0 }}" min="0" step="10" placeholder="0">
       <span class="hint">游戏库与视频库共用（如 60）；0 = 全部展示（默认）。分页不截断当前筛选结果的播放队列</span>

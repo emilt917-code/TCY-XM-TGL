@@ -62,6 +62,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(videos)")}
         if "preview_seconds" not in cols:
             self.conn.execute("ALTER TABLE videos ADD COLUMN preview_seconds REAL NOT NULL DEFAULT 0")
+        for name, ddl in (
+            ("scrape_provider", "ALTER TABLE videos ADD COLUMN scrape_provider TEXT NOT NULL DEFAULT ''"),
+            ("scrape_id", "ALTER TABLE videos ADD COLUMN scrape_id TEXT NOT NULL DEFAULT ''"),
+            ("scrape_json", "ALTER TABLE videos ADD COLUMN scrape_json TEXT NOT NULL DEFAULT '{}'"),
+            ("scraped_at", "ALTER TABLE videos ADD COLUMN scraped_at REAL NOT NULL DEFAULT 0"),
+        ):
+            if name not in cols:
+                self.conn.execute(ddl)
         self.conn.executescript("""
 CREATE TABLE IF NOT EXISTS video_playlists (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -271,6 +279,22 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
     def codecs(self) -> list[str]:
         return [r["video_codec"] for r in self.conn.execute(
             "SELECT DISTINCT video_codec FROM videos WHERE status='active' AND video_codec!='' ORDER BY video_codec")]
+
+    def save_scrape(self, video_id: int, provider: str, meta: dict, apply_title: bool = False):
+        if not self.get(video_id):
+            raise ValueError("视频不存在")
+        if not meta.get("id") or not meta.get("title"):
+            raise ValueError("刮削候选缺少 ID 或标题")
+        raw = json.dumps(meta, ensure_ascii=False)
+        if len(raw.encode("utf-8")) > 512 * 1024:
+            raise ValueError("刮削元数据过大")
+        if apply_title:
+            self.conn.execute("UPDATE videos SET scrape_provider=?,scrape_id=?,scrape_json=?,scraped_at=?,title_manual=?,updated_at=? WHERE id=?",
+                              (provider, str(meta["id"]), raw, time.time(), meta["title"], time.time(), video_id))
+        else:
+            self.conn.execute("UPDATE videos SET scrape_provider=?,scrape_id=?,scrape_json=?,scraped_at=?,updated_at=? WHERE id=?",
+                              (provider, str(meta["id"]), raw, time.time(), time.time(), video_id))
+        self.conn.commit()
 
     def bookmarks(self, video_id: int) -> list[dict]:
         rows = self.conn.execute(

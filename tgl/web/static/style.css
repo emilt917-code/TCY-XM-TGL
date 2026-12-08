@@ -969,3 +969,15 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
 .timeline-hover video { width:160px;height:90px;object-fit:contain;background:#000;display:block; }
 .timeline-hover span { display:block;margin-top:4px;font-size:10px;color:#eee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
 @media(max-width:700px) { .timeline-hover { width:130px; } .timeline-hover video { width:120px;height:68px; } }
+
+.video-scraper { margin:12px 0; }
+.video-scraper h2 { margin-top:0; }
+.scrape-search-row select { flex:none;min-width:210px; }
+.scrape-search-row input { flex:1;min-width:200px; }
+.scrape-current { padding:8px 0; }
+.scrape-current img { width:110px;max-height:160px;object-fit:cover;float:right;margin-left:14px;border-radius:6px; }
+.scrape-candidates { display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:10px;margin-top:10px; }
+.scrape-candidate { position:relative;display:flex;flex-direction:column;gap:7px;padding:10px;border:1px solid var(--border);border-radius:8px;background:rgba(255,255,255,.035);min-width:0; }
+.scrape-candidate img { width:100%;max-height:230px;object-fit:contain;background:#111; }
+.scrape-candidate p { max-height:110px;overflow:auto;color:var(--muted);font-size:12px;line-height:1.55; }
+.scrape-candidate button { margin-top:auto;align-self:flex-start; }

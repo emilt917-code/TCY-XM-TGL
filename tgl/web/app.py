@@ -840,6 +840,11 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         video = vdb.get(video_id)
         if not video:
             return redirect(url_for("videos_page"))
+        try:
+            video["scrape"] = json.loads(video.get("scrape_json") or "{}")
+        except ValueError:
+            video["scrape"] = {}
+        from tgl.core.video_scrapers import PROVIDERS as VIDEO_SCRAPE_PROVIDERS
         return render_template("video_player.html", v=video,
                                bookmarks=vdb.bookmarks(video_id),
                                mime_type=mimetypes.guess_type(video["path"])[0] or "application/octet-stream",
@@ -849,7 +854,53 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                playlists=vdb.playlists(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
                                smart_folders=vdb.smart_folders(), video_nav_data=_video_query(request.args)[1],
                                capabilities=capabilities(),
+                               scrape_providers=VIDEO_SCRAPE_PROVIDERS,
                                version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/api/video_scrape/<int:video_id>", methods=["POST"])
+    def api_video_scrape(video_id):
+        from tgl.core.video_scrapers import VideoScraperRegistry
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        data = request.get_json(silent=True) or {}
+        action = str(data.get("action") or "search")
+        provider = str(data.get("provider") or "")
+        try:
+            if action == "search":
+                query = " ".join(str(data.get("query") or video["title"]).split())
+                result = VideoScraperRegistry.search(provider, query, settings)
+                if not result.ok:
+                    return jsonify({"ok": False, "message": result.error or "刮削搜索失败"}), 502
+                return jsonify({"ok": True, "provider": provider, "query": query,
+                                "candidates": result.meta.get("candidates", []), "cached": result.cached})
+            if action == "apply":
+                result = VideoScraperRegistry.details(provider, str(data.get("id") or ""), settings)
+                if not result.ok:
+                    return jsonify({"ok": False, "message": result.error or "候选详情获取失败"}), 502
+                meta = result.meta
+                apply_title = bool(data.get("apply_title"))
+                vdb.save_scrape(video_id, provider, meta, apply_title=apply_title)
+                oplog.log("VIDEO-SCRAPE", f"#{video_id} 绑定 {provider}/{meta['id']}；改标题={apply_title}")
+                return jsonify({"ok": True, "message": "刮削资料已绑定" + ("，标题已更新" if apply_title else "，原标题保留"),
+                                "scrape": meta, "title": vdb.get(video_id)["title"]})
+            return jsonify({"ok": False, "message": "未知刮削操作"}), 400
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+        except Exception as e:
+            return jsonify({"ok": False, "message": f"数据源请求失败：{str(e)[:200]}"}), 502
+
+    @app.route("/api/video_scrape/<int:video_id>", methods=["GET"])
+    def api_video_scrape_current(video_id):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        try:
+            meta = json.loads(video.get("scrape_json") or "{}")
+        except ValueError:
+            meta = {}
+        return jsonify({"ok": True, "provider": video.get("scrape_provider") or "",
+                        "id": video.get("scrape_id") or "", "scrape": meta})
 
     @app.route("/video_cover/<int:video_id>")
     def video_cover(video_id: int):
@@ -1401,6 +1452,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 steam_client_roots=steam_roots,
                 video_preview_volume=preview_volume,
                 mpv_path=request.form.get("mpv_path", "").strip() or "mpv",
+                tmdb_api_key=request.form.get("tmdb_api_key", "").strip(),
                 page_size=page_size,
                 **({"bg_custom": bg_custom_val} if bg_custom_val else {}),
                 # 旧单值字段兼容：表单没有就不动（旧测试/脚本仍可用）
@@ -2565,7 +2617,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         cookie/proxy 为敏感凭据：默认不导出，勾选「包含凭据」才写入（TCY 2026-11-29 定）。
         """
         import json as _json
-        cred_keys = ("dlsite_cookie", "proxy") if \
+        cred_keys = ("dlsite_cookie", "proxy", "tmdb_api_key") if \
             request.form.get("include_credentials") else ()
         path = data_file(_FULL_EXPORT)
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
@@ -2708,14 +2760,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 video_missing += 1
                 continue
             fields = {}
-            for key in ("title_manual", "watch_status", "preview_seconds"):
+            for key in ("title_manual", "watch_status", "preview_seconds", "scrape_provider", "scrape_id", "scrape_json"):
                 if key in rec:
                     fields[key] = str(rec.get(key) or "")
             if "rating" in rec:
                 fields["rating"] = max(0, min(5, int(rec.get("rating") or 0)))
             if "favorite" in rec:
                 fields["favorite"] = int(bool(rec.get("favorite")))
-            for key in ("play_seconds", "last_played"):
+            for key in ("play_seconds", "last_played", "scraped_at"):
                 if key in rec:
                     fields[key] = max(0.0, float(rec.get(key) or 0))
             if "play_count" in rec:

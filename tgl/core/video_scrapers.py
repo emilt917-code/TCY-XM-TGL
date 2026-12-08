@@ -1,0 +1,249 @@
+"""视频刮削：独立数据源、候选预览与人工确认；不自动覆盖手写标题。"""
+from __future__ import annotations
+
+import html
+import re
+from urllib.parse import urlencode
+
+import requests
+
+from .fetchers import BaseFetcher, FetchResult
+
+PROVIDERS = {
+    "tmdb_movie": "TMDB 电影（需 API key）",
+    "tmdb_tv": "TMDB 剧集（需 API key）",
+    "tv_maze": "TVmaze 剧集（免 key）",
+    "anilist": "AniList 动画（免 key）",
+    "javdb": "JavDB 番号（免 key）",
+}
+
+
+def _meta(provider, ident, title, **kwargs):
+    base = {"provider": provider, "id": str(ident), "title": str(title or "").strip(),
+            "original_title": "", "year": "", "release_date": "", "overview": "",
+            "genres": [], "poster_url": "", "source_url": "", "rating": None,
+            "studio": "", "credits": [], "kind": ""}
+    base.update(kwargs)
+    base["genres"] = [str(x) for x in base["genres"] if x][:30]
+    base["credits"] = [str(x) for x in base["credits"] if x][:50]
+    return base
+
+
+def _json(response):
+    if response.status_code == 404:
+        raise ValueError("404 作品不存在")
+    if response.status_code in (401, 403):
+        raise ValueError(f"数据源拒绝访问（HTTP {response.status_code}），请检查 key/地区/站点限制")
+    response.raise_for_status()
+    return response.json()
+
+
+class VideoScraper(BaseFetcher):
+    platform = "video"
+    min_interval = 1.0
+
+    def cache_key(self, code, **kwargs):
+        return ("detail:" if kwargs.get("detail") else "search:") + code.casefold()
+
+    def fetch(self, code, **kwargs):
+        return self.details(code) if kwargs.get("detail") else self.search(code)
+
+    def parse(self, raw):
+        raise NotImplementedError
+
+
+class TmdbScraper(VideoScraper):
+    min_interval = .35
+
+    def __init__(self, media_type="movie", settings=None):
+        super().__init__()
+        self.media_type = media_type
+        self.provider_name = f"tmdb_{media_type}"
+        self.settings = settings
+
+    def _key(self):
+        key = self.settings.get("tmdb_api_key") if self.settings else None
+        if not key:
+            raise ValueError("TMDB 需要在设置页填写 API key；其他数据源可免 key 使用")
+        return key
+
+    def _convert(self, item):
+        date = item.get("release_date") or item.get("first_air_date") or ""
+        return _meta(self.provider_name, item["id"], item.get("title") or item.get("name"),
+                     original_title=item.get("original_title") or item.get("original_name") or "",
+                     year=date[:4], release_date=date, overview=item.get("overview") or "",
+                     genres=[], poster_url=("https://image.tmdb.org/t/p/w500" + item["poster_path"]) if item.get("poster_path") else "",
+                     source_url=f"https://www.themoviedb.org/{self.media_type}/{item['id']}",
+                     rating=item.get("vote_average"), kind=self.media_type)
+
+    def _request(self, url):
+        try:
+            return _json(requests.get(url, timeout=20, headers={"Accept": "application/json"}))
+        except requests.RequestException as e:
+            raise ValueError(str(e).replace(self._key(), "***"))
+
+    def search(self, query):
+        query = " ".join(str(query or "").split())
+        if len(query) < 2:
+            return FetchResult(ok=False, platform=self.provider_name, code=query, error="搜索词至少 2 个字符")
+        url = f"https://api.themoviedb.org/3/search/{self.media_type}?{urlencode({'api_key': self._key(), 'query': query, 'include_adult': 'true', 'language': 'zh-CN'})}"
+        data = _json(self._request(url))
+        return FetchResult(ok=True, platform=self.provider_name, code=query,
+                           meta={"candidates": [self._convert(x) for x in data.get("results", [])[:10]]})
+
+    def details(self, ident):
+        if not str(ident).isdigit():
+            return FetchResult(ok=False, platform=self.provider_name, code=str(ident), error="TMDB ID 必须为数字")
+        url = f"https://api.themoviedb.org/3/{self.media_type}/{ident}?{urlencode({'api_key': self._key(), 'language': 'zh-CN', 'append_to_response': 'credits,genres'})}"
+        raw = self._request(url)
+        data = self._convert(raw)
+        data["genres"] = [x.get("name") for x in raw.get("genres", []) if x.get("name")]
+        cast = (raw.get("credits") or {}).get("cast") or []
+        data["credits"] = [x.get("name") for x in cast[:15] if x.get("name")]
+        return FetchResult(ok=True, platform=self.provider_name, code=str(ident), meta=data)
+
+
+class TvMazeScraper(VideoScraper):
+    min_interval = .5
+
+    def _convert(self, show):
+        network = show.get("network") or show.get("webChannel") or {}
+        image = show.get("image") or {}
+        return _meta("tv_maze", show["id"], show.get("name"), year=(show.get("premiered") or "")[:4],
+                     release_date=show.get("premiered") or "", overview=re.sub(r"<[^>]+>", "", show.get("summary") or ""),
+                     genres=show.get("genres") or [], poster_url=image.get("original") or image.get("medium") or "",
+                     source_url=show.get("url") or "", rating=(show.get("rating") or {}).get("average"),
+                     studio=network.get("name") or "", kind="series")
+
+    def search(self, query):
+        url = "https://api.tvmaze.com/search/shows?" + urlencode({"q": str(query or "").strip()})
+        data = _json(requests.get(url, timeout=20))
+        return FetchResult(ok=True, platform="tv_maze", code=query,
+                           meta={"candidates": [self._convert(x["show"]) for x in data[:10]]})
+
+    def details(self, ident):
+        if not str(ident).isdigit():
+            return FetchResult(ok=False, platform="tv_maze", code=str(ident), error="TVmaze ID 必须为数字")
+        return FetchResult(ok=True, platform="tv_maze", code=str(ident),
+                           meta=self._convert(_json(requests.get(f"https://api.tvmaze.com/shows/{ident}", timeout=20))))
+
+
+class AniListScraper(VideoScraper):
+    min_interval = 1.0
+    endpoint = "https://graphql.anilist.co"
+    fields = "id title{romaji english native} startDate{year month day} coverImage{large} genres averageScore description(asHtml:false) siteUrl studios(isMain:true){nodes{name}}"
+
+    def _convert(self, item):
+        title = item["title"]
+        date = item.get("startDate") or {}
+        release = f"{date.get('year') or ''}-{str(date.get('month') or '').zfill(2)}-{str(date.get('day') or '').zfill(2)}" if date.get("year") else ""
+        studios = (item.get("studios") or {}).get("nodes") or []
+        return _meta("anilist", item["id"], title.get("english") or title.get("romaji") or title.get("native"),
+                     original_title=title.get("native") or title.get("romaji") or "",
+                     year=str(date.get("year") or ""), release_date=release,
+                     overview=html.unescape(re.sub(r"<[^>]+>", "", item.get("description") or "")),
+                     genres=item.get("genres") or [], poster_url=(item.get("coverImage") or {}).get("large") or "",
+                     source_url=item.get("siteUrl") or "", rating=item.get("averageScore"),
+                     studio=" / ".join(x["name"] for x in studios), kind="anime")
+
+    def _call(self, query, variables):
+        data = _json(requests.post(self.endpoint, json={"query": query, "variables": variables}, timeout=20))
+        if data.get("errors"):
+            raise ValueError("AniList 返回错误：" + str(data["errors"][0].get("message"))[:160])
+        return data["data"]
+
+    def search(self, query):
+        query = str(query or "").strip()
+        data = self._call(f"query($search:String!){{Page(perPage:10){{media(search:$search,type:ANIME){{{self.fields}}}}}}}", {"search": query})
+        return FetchResult(ok=True, platform="anilist", code=query,
+                           meta={"candidates": [self._convert(x) for x in data["Page"]["media"]]})
+
+    def details(self, ident):
+        if not str(ident).isdigit():
+            return FetchResult(ok=False, platform="anilist", code=str(ident), error="AniList ID 必须为数字")
+        data = self._call(f"query($id:Int!){{Media(id:$id,type:ANIME){{{self.fields}}}}}", {"id": int(ident)})
+        return FetchResult(ok=True, platform="anilist", code=str(ident), meta=self._convert(data["Media"]))
+
+
+class JavDbScraper(VideoScraper):
+    min_interval = 3.0
+
+    def _request(self, url):
+        response = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
+        if response.status_code in (401, 403, 503):
+            raise ValueError(f"JavDB 返回 HTTP {response.status_code}（可能有地区或反爬限制），不自动换镜像绕过")
+        response.raise_for_status()
+        response.encoding = "utf-8"
+        return response.text
+
+    def _candidate(self, ident, title, poster="", source=""):
+        code = ""
+        match = re.search(r"([A-Za-z]{2,12})[-_ ]?(\d{1,7})", title or "")
+        if match:
+            code = f"{match.group(1).upper()}-{match.group(2)}"
+        return _meta("javdb", ident, title, original_title=code, poster_url=poster,
+                     source_url=source, kind="adult_video")
+
+    def search(self, query):
+        query = str(query or "").strip()
+        raw = self._request("https://javdb.com/search?" + urlencode({"q": query, "f": "all"}))
+        found = []
+        seen = set()
+        for match in re.finditer(r'<a[^>]+href="(/v/[^"?#]+)"[^>]*>(.*?)</a>', raw, re.S | re.I):
+            href, block = match.group(1), match.group(2)
+            if href in seen:
+                continue
+            seen.add(href)
+            img = re.search(r'<img[^>]+(?:src|data-src)="([^"]+)"[^>]*>', block, re.I)
+            alt = re.search(r'<img[^>]+alt="([^"]*)"', block, re.I)
+            strong = re.search(r"<strong[^>]*>(.*?)</strong>", block, re.S | re.I)
+            title = html.unescape(re.sub(r"<[^>]+>", "", (strong.group(1) if strong else (alt.group(1) if alt else "")))).strip()
+            if title:
+                found.append(self._candidate(href, title, html.unescape(img.group(1)) if img else "", "https://javdb.com" + href))
+            if len(found) >= 10:
+                break
+        return FetchResult(ok=True, platform="javdb", code=query, meta={"candidates": found})
+
+    def details(self, ident):
+        if not re.fullmatch(r"/v/[A-Za-z0-9_-]+", str(ident)):
+            return FetchResult(ok=False, platform="javdb", code=str(ident), error="JavDB 候选链接无效")
+        url = "https://javdb.com" + str(ident)
+        raw = self._request(url)
+        title_match = re.search(r'<meta\s+property="og:title"\s+content="([^"]+)"', raw, re.I) or re.search(r"<h2[^>]*>(.*?)</h2>", raw, re.S | re.I)
+        image_match = re.search(r'<meta\s+property="og:image"\s+content="([^"]+)"', raw, re.I)
+        title = html.unescape(title_match.group(1) if title_match else "").strip()
+        title = re.sub(r"<[^>]+>", "", title).strip()
+        if not title:
+            raise ValueError("JavDB 详情页未解析到标题，页面结构可能已变化")
+        meta = self._candidate(ident, title, html.unescape(image_match.group(1)) if image_match else "", url)
+        date = re.search(r'(\d{4}-\d{2}-\d{2})', raw)
+        if date:
+            meta["release_date"] = meta["year"] = date.group(1)[:4]
+            meta["release_date"] = date.group(1)
+        return FetchResult(ok=True, platform="javdb", code=str(ident), meta=meta)
+
+
+class VideoScraperRegistry:
+    @staticmethod
+    def get(provider, settings=None):
+        if provider == "tmdb_movie":
+            return TmdbScraper("movie", settings)
+        if provider == "tmdb_tv":
+            return TmdbScraper("tv", settings)
+        if provider == "tv_maze":
+            return TvMazeScraper()
+        if provider == "anilist":
+            return AniListScraper()
+        if provider == "javdb":
+            return JavDbScraper()
+        raise ValueError("未知视频数据源")
+
+    @classmethod
+    def search(cls, provider, query, settings=None):
+        scraper = cls.get(provider, settings)
+        return scraper.fetch_with_retry(str(query or "").strip(), max_retries=2)
+
+    @classmethod
+    def details(cls, provider, ident, settings=None):
+        scraper = cls.get(provider, settings)
+        return scraper.fetch_with_retry(str(ident), detail=True, max_retries=2)

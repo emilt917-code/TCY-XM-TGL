@@ -89,7 +89,8 @@ def c3_schema() -> str:
     bcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(video_bookmarks)")}
     assert not bneed - bcols, f"video_bookmarks 缺列: {bneed - bcols}"
     vneed = {"id", "path", "title", "title_manual", "duration_seconds", "video_codec",
-             "favorite", "play_seconds", "play_count", "thumb_path", "status"}
+             "favorite", "play_seconds", "play_count", "thumb_path", "status",
+             "scrape_provider", "scrape_id", "scrape_json", "scraped_at"}
     vcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(videos)")}
     db.close()
     if missing or vneed - vcols:

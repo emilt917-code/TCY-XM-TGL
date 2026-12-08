@@ -38,6 +38,15 @@
       <tr><th>文件</th><td class="mono">{{ v.path }}</td></tr>
     </tbody></table>
   </div>
+  <section class="video-scraper glass page-card">
+    <h2><span class="ic" data-icon="ph:sparkle"></span> 视频资料与刮削</h2>
+    <p class="hint">本地信息优先，模糊候选需人工确认；绑定资料默认不改标题。普通电影/剧集用 TMDB，剧集可用 TVmaze，动画用 AniList，番号用 JavDB。</p>
+    {% if v.scrape %}<div class="scrape-current"><strong>已绑定：{{ scrape_providers.get(v.scrape_provider, v.scrape_provider) }} / {{ v.scrape_id }}</strong>{% if v.scrape.poster_url %}<img src="{{ v.scrape.poster_url }}" alt="刮削封面" loading="lazy" referrerpolicy="no-referrer">{% endif %}<div>{{ v.scrape.title }}{% if v.scrape.year %}（{{ v.scrape.year }}）{% endif %}</div>{% if v.scrape.overview %}<details><summary>简介</summary><p>{{ v.scrape.overview }}</p></details>{% endif %}</div>{% endif %}
+    <div class="opsrow scrape-search-row"><select id="scrape-provider" title="按媒体类型选择数据源">{% for key, label in scrape_providers.items() %}<option value="{{ key }}" {% if v.scrape_provider == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><input id="scrape-query" value="{{ v.title_manual or v.title_scan }}" placeholder="标题、年份或明确番号"><button class="mini" id="scrape-search" type="button">搜索候选</button></div>
+    <label class="fenable"><input type="checkbox" id="scrape-apply-title">确认绑定时将候选标题应用到 TGL 显示标题（不改文件名）</label>
+    <div id="scrape-status" class="hint" aria-live="polite"></div>
+    <div id="scrape-candidates" class="scrape-candidates"></div>
+  </section>
   <section class="video-mpv-controls glass page-card" id="mpv-controls" hidden>
     <h2><span class="ic" data-icon="ph:monitor-play"></span> mpv 控制</h2>
     <p class="hint">控制外部 mpv，不改变网页播放器。空格=播放/暂停，←/→=±5 秒，[/]=后退/前进一帧；帧位置以 mpv 为准，不用 FPS 估算。</p>
@@ -449,6 +458,46 @@ const pbfDrop = document.getElementById('pbf-drop');
 pbfDrop.addEventListener('dragover', event => { event.preventDefault(); pbfDrop.classList.add('dragging'); });
 pbfDrop.addEventListener('dragleave', () => pbfDrop.classList.remove('dragging'));
 pbfDrop.addEventListener('drop', event => { event.preventDefault(); pbfDrop.classList.remove('dragging'); importPbfFile(event.dataTransfer.files[0]); });
+// 刮削候选只创建 DOM 文本节点，外部标题/简介不注入 HTML。
+const scrapeStatus = document.getElementById('scrape-status');
+let selectedScrape = null;
+function safePoster(url) { return /^https:\/\//i.test(url || '') ? url : ''; }
+document.getElementById('scrape-search').addEventListener('click', async () => {
+  selectedScrape = null;
+  const provider = document.getElementById('scrape-provider').value;
+  const query = document.getElementById('scrape-query').value.trim();
+  scrapeStatus.textContent = '正在搜索候选…';
+  try {
+    const response = await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'search',provider,query})});
+    const result = await response.json();
+    if (!result.ok) { scrapeStatus.textContent = result.message; return; }
+    const holder = document.getElementById('scrape-candidates');
+    holder.replaceChildren();
+    scrapeStatus.textContent = result.candidates.length ? `找到 ${result.candidates.length} 个候选，请核对后点击绑定` : '没有匹配候选，可调整标题/年份或数据源';
+    result.candidates.forEach(candidate => {
+      const card = document.createElement('article'); card.className = 'scrape-candidate';
+      const title = document.createElement('strong'); title.textContent = `${candidate.title}${candidate.year ? '（'+candidate.year+'）' : ''}`;
+      const source = document.createElement('span'); source.className = 'hint'; source.textContent = `${candidate.studio || candidate.original_title || candidate.kind || ''}`;
+      const choose = document.createElement('button'); choose.type = 'button'; choose.className = 'mini'; choose.textContent = '绑定此候选';
+      choose.addEventListener('click', () => applyScrape(candidate, choose));
+      card.append(title, source);
+      if (safePoster(candidate.poster_url)) { const img = document.createElement('img'); img.src = candidate.poster_url; img.loading = 'lazy'; img.referrerPolicy = 'no-referrer'; img.alt = '候选封面'; card.appendChild(img); }
+      if (candidate.overview) { const overview = document.createElement('p'); overview.textContent = candidate.overview.slice(0, 260); card.appendChild(overview); }
+      card.appendChild(choose); holder.appendChild(card);
+    });
+  } catch (error) { scrapeStatus.textContent = `请求失败：${error.message}`; }
+});
+async function applyScrape(candidate, button) {
+  button.disabled = true;
+  scrapeStatus.textContent = '正在获取候选详情并绑定…';
+  try {
+    const response = await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'apply',provider:candidate.provider,id:candidate.id,apply_title:document.getElementById('scrape-apply-title').checked})});
+    const result = await response.json();
+    scrapeStatus.textContent = result.message;
+    if (result.ok) setTimeout(() => location.reload(), 600);
+  } catch (error) { scrapeStatus.textContent = `绑定失败：${error.message}`; }
+  finally { button.disabled = false; }
+}
 // window 捕获覆盖播放器原生控件焦点；命中后已 stopImmediatePropagation，不再重复监听。
 window.addEventListener('keydown', handleMediaKey, true);
 window.addEventListener('mousedown', handleMediaKey, true);
