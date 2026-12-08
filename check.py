@@ -92,6 +92,7 @@ def c3_schema() -> str:
     vneed = {"id", "path", "title", "title_manual", "duration_seconds", "video_codec",
              "favorite", "play_seconds", "play_count", "thumb_path", "status",
              "scrape_provider", "scrape_id", "scrape_json", "scraped_at",
+             "poster_path", "poster_status", "poster_error", "poster_source_url",
              "subtitle_path_manual", "subtitle_track_manual", "audio_track_manual", "playback_profile_id"}
     vcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(videos)")}
     db.close()

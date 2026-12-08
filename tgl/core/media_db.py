@@ -76,6 +76,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
         if "preview_seconds" not in cols:
             self.conn.execute("ALTER TABLE videos ADD COLUMN preview_seconds REAL NOT NULL DEFAULT 0")
         for name, ddl in (
+            ("poster_path", "ALTER TABLE videos ADD COLUMN poster_path TEXT NOT NULL DEFAULT ''"),
+            ("poster_status", "ALTER TABLE videos ADD COLUMN poster_status TEXT NOT NULL DEFAULT ''"),
+            ("poster_error", "ALTER TABLE videos ADD COLUMN poster_error TEXT NOT NULL DEFAULT ''"),
+            ("poster_source_url", "ALTER TABLE videos ADD COLUMN poster_source_url TEXT NOT NULL DEFAULT ''"),
             ("scrape_provider", "ALTER TABLE videos ADD COLUMN scrape_provider TEXT NOT NULL DEFAULT ''"),
             ("scrape_id", "ALTER TABLE videos ADD COLUMN scrape_id TEXT NOT NULL DEFAULT ''"),
             ("scrape_json", "ALTER TABLE videos ADD COLUMN scrape_json TEXT NOT NULL DEFAULT '{}'"),
@@ -464,19 +468,32 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         return facets
 
     def save_scrape(self, video_id: int, provider: str, meta: dict, apply_title: bool = False):
-        if not self.get(video_id):
+        video = self.get(video_id)
+        if not video:
             raise ValueError("视频不存在")
         if not meta.get("id") or not meta.get("title"):
             raise ValueError("刮削候选缺少 ID 或标题")
         raw = json.dumps(meta, ensure_ascii=False)
         if len(raw.encode("utf-8")) > 512 * 1024:
             raise ValueError("刮削元数据过大")
+        changed = video.get("scrape_provider") != provider or video.get("scrape_id") != str(meta["id"])
+        if changed:
+            self.conn.execute("UPDATE videos SET poster_path='',poster_status='',poster_error='',poster_source_url='' WHERE id=?", (video_id,))
         if apply_title:
             self.conn.execute("UPDATE videos SET scrape_provider=?,scrape_id=?,scrape_json=?,scraped_at=?,title_manual=?,updated_at=? WHERE id=?",
                               (provider, str(meta["id"]), raw, time.time(), meta["title"], time.time(), video_id))
         else:
             self.conn.execute("UPDATE videos SET scrape_provider=?,scrape_id=?,scrape_json=?,scraped_at=?,updated_at=? WHERE id=?",
                               (provider, str(meta["id"]), raw, time.time(), time.time(), video_id))
+        self.conn.commit()
+
+    def set_poster(self, video_id: int, status: str, value: str, source_url: str = ""):
+        if status == "ok":
+            self.conn.execute("UPDATE videos SET poster_path=?,poster_status='ok',poster_error='',poster_source_url=? WHERE id=?",
+                              (value, source_url, video_id))
+        else:
+            self.conn.execute("UPDATE videos SET poster_status=?,poster_error=?,poster_source_url='' WHERE id=?",
+                              (status, value[:500], video_id))
         self.conn.commit()
 
     def bookmarks(self, video_id: int) -> list[dict]:

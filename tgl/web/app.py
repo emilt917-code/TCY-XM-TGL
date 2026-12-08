@@ -21,6 +21,7 @@ from tgl.core.mpv_ipc import MpvController, MpvError
 from tgl.core.nfo import discover_nfo, parse_nfo, build_nfo
 from tgl.core.thumb_runner import ThumbnailRunner
 from tgl.core.bookmark_thumbnails import BookmarkThumbRunner
+from tgl.core.video_posters import download_video_poster
 from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings
 from tgl.core.subtitles import discover_subtitles, resolve_subtitle, srt_to_vtt
 from tgl.core.video_scanner import VideoScanRunner
@@ -840,6 +841,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def video_scan_status():
         return jsonify(_video_scan_runner.status())
 
+    def _bind_scrape(video_id: int, provider: str, meta: dict, apply_title: bool) -> dict:
+        vdb.save_scrape(video_id, provider, meta, apply_title=apply_title)
+        status, value, source_url = download_video_poster(video_id, provider, meta.get("poster_url") or "", data_file)
+        vdb.set_poster(video_id, status, value, source_url)
+        oplog.log("VIDEO-POSTER", f"#{video_id} {provider}/{meta['id']} 海报 {status}：{value if status != 'ok' else source_url}")
+        return {"poster_status": status, "poster_message": "海报已下载到工具目录，视频墙将优先使用" if status == "ok" else value}
+
     @app.route("/video/<int:video_id>")
     def video_page(video_id: int):
         import mimetypes
@@ -886,9 +894,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 scraper = VideoScraperRegistry.get(provider, settings)
                 if data.get("kind") == "detail":
                     meta = scraper.import_detail_html(str(data.get("id") or ""), raw)
-                    vdb.save_scrape(video_id, provider, meta, apply_title=bool(data.get("apply_title")))
+                    poster = _bind_scrape(video_id, provider, meta, bool(data.get("apply_title")))
                     oplog.log("VIDEO-SCRAPE-HTML", f"#{video_id} 通过浏览器 HTML 绑定 {meta['id']}")
-                    return jsonify({"ok": True, "message": "已从粘贴页面绑定资料", "scrape": meta})
+                    return jsonify({"ok": True, "message": "已从粘贴页面绑定资料；" + poster["poster_message"], "scrape": meta, **poster})
                 candidates = scraper.parse_search_html(str(data.get("query") or video["title"]), raw).meta["candidates"]
                 return jsonify({"ok": True, "provider": provider, "candidates": candidates})
             if action == "search":
@@ -909,10 +917,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     return jsonify({"ok": False, "message": result.error or "候选详情获取失败"}), 502
                 meta = result.meta
                 apply_title = bool(data.get("apply_title"))
-                vdb.save_scrape(video_id, provider, meta, apply_title=apply_title)
+                poster = _bind_scrape(video_id, provider, meta, apply_title)
                 oplog.log("VIDEO-SCRAPE", f"#{video_id} 绑定 {provider}/{meta['id']}；改标题={apply_title}")
-                return jsonify({"ok": True, "message": "刮削资料已绑定" + ("，标题已更新" if apply_title else "，原标题保留"),
-                                "scrape": meta, "title": vdb.get(video_id)["title"]})
+                return jsonify({"ok": True, "message": "刮削资料已绑定" + ("，标题已更新" if apply_title else "，原标题保留") + "；" + poster["poster_message"],
+                                "scrape": meta, "title": vdb.get(video_id)["title"], **poster})
             return jsonify({"ok": False, "message": "未知刮削操作"}), 400
         except (ValueError, TypeError) as e:
             return jsonify({"ok": False, "message": str(e)}), 400
@@ -990,6 +998,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         video = vdb.get(video_id)
         if not video:
             return Response(placeholder_svg("记录不存在"), mimetype="image/svg+xml", status=404)
+        poster = os.path.realpath(video.get("poster_path") or "")
+        if video.get("poster_status") == "ok" and os.path.isfile(poster) \
+                and os.path.dirname(poster) == os.path.realpath(data_file("video_posters")):
+            return send_file(poster, mimetype="image/jpeg")
         if video.get("thumb_status") == "ok" and os.path.isfile(video.get("thumb_path") or ""):
             return send_file(video["thumb_path"])
         if request.args.get("force"):
@@ -2841,7 +2853,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         path = data_file(_FULL_EXPORT)
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                    "has_credentials": bool(cred_keys), "games": [],
-                   "videos": [dict(v) for v in vdb.all()],
+                   "videos": [{k: val for k, val in dict(v).items() if k not in {"poster_path", "poster_status", "poster_error", "poster_source_url"}} for v in vdb.all()],
                    "video_bookmarks": vdb.all_bookmarks(),
                    "video_playlists": [dict(p, items=[{"video_path": v["path"], "position": i}
                                                        for i, v in enumerate(vdb.playlist_items(p["id"]))])
