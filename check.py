@@ -85,7 +85,8 @@ def c3_schema() -> str:
     assert "video_bookmarks" in tables, "缺少独立视频书签表"
     for table in ("video_playlists", "video_playlist_items", "video_smart_folders", "playback_profiles"):
         assert table in tables, f"缺少视频组织表 {table}"
-    bneed = {"id", "video_id", "seconds", "title", "source", "source_key"}
+    bneed = {"id", "video_id", "seconds", "title", "source", "source_key",
+             "thumb_path", "thumb_status", "thumb_error", "thumb_source_mtime"}
     bcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(video_bookmarks)")}
     assert not bneed - bcols, f"video_bookmarks 缺列: {bneed - bcols}"
     vneed = {"id", "path", "title", "title_manual", "duration_seconds", "video_codec",

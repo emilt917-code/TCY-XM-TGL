@@ -100,7 +100,7 @@
   </section>
   <aside class="video-bookmarks glass page-card">
     <h2><span class="ic" data-icon="ph:bookmarks"></span> 书签 <span id="bookmark-count">{{ bookmarks | length }}</span></h2>
-    <p class="hint">书签存在 TGL 数据库，全量导出会备份；刻度只显示在 TGL 自定义时间轴。PBF 只读导入不改原文件、不回写 PotPlayer。</p>
+    <p class="hint">书签存在 TGL 数据库，全量导出会备份；刻度只显示在 TGL 自定义时间轴。PBF 只读导入不改原文件、不回写 PotPlayer。可见书签的画面按需后台生成，缓存只存工具目录，不读取 PBF 内嵌图片，失败后可手动重试。</p>
     <form id="bookmark-form" class="opsrow">
       <input type="hidden" id="bookmark-id">
       <input type="number" id="bookmark-seconds" min="0" step="0.001" required title="书签时间（秒，支持毫秒）" placeholder="秒">
@@ -112,6 +112,7 @@
       {% for b in bookmarks %}<div class="bookmark-row" data-id="{{ b.id }}" data-seconds="{{ b.seconds }}" data-title="{{ b.title }}">
         <button type="button" class="bookmark-seek mono" title="跳到此时间">{{ b.seconds | durationfmt }}</button>
         <span class="bookmark-title" title="{{ b.title }}">{{ b.title or '未命名书签' }}</span>
+        <button type="button" class="bookmark-thumb-button" data-thumb-id="{{ b.id }}" title="生成后点击跳转到书签时间；失败时点击重试" hidden></button>
         <span class="hint">{{ 'PBF' if b.source == 'pbf' else '手动' }}</span>
         <button type="button" class="mini bookmark-edit" title="编辑时间与标题"><span class="ic" data-icon="ph:pencil-simple"></span></button>
         <button type="button" class="mini bookmark-delete" title="只删除 TGL 库内书签，不修改 PBF"><span class="ic" data-icon="ph:trash"></span></button>
@@ -346,6 +347,55 @@ function bookmarkTime(seconds) {
   const s = (value % 60).toFixed(3).padStart(6, '0');
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${s}`;
 }
+const bookmarkThumbObserver = new IntersectionObserver(entries => {
+  entries.filter(entry => entry.isIntersecting).forEach(entry => {
+    bookmarkThumbObserver.unobserve(entry.target);
+    const button = entry.target.querySelector('[data-thumb-id]');
+    if (button) requestBookmarkThumb(button.dataset.thumbId);
+  });
+}, {rootMargin:'100px'});
+const bookmarkThumbTimers = new Map();
+function bookmarkThumbElement(id) {
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = 'bookmark-thumb-button';
+  button.dataset.thumbId = id; button.hidden = true;
+  button.title = '生成后点击跳转到书签时间；失败时点击重试';
+  return button;
+}
+async function requestBookmarkThumb(id, retry = false, attempt = 0) {
+  if (bookmarkThumbTimers.has(id)) clearTimeout(bookmarkThumbTimers.get(id));
+  bookmarkThumbTimers.delete(id);
+  try {
+    const result = await (await fetch(`/api/bookmark_thumbs/${vid}?ids=${encodeURIComponent(id)}${retry ? '&retry='+encodeURIComponent(id) : ''}`)).json();
+    const state = result.bookmarks?.[id];
+    const button = bookmarkList.querySelector(`[data-thumb-id="${id}"]`);
+    if (!state || !button) return;
+    button.replaceChildren(); button.classList.remove('is-error'); button.hidden = false;
+    button.dataset.state = state.status;
+    if (state.url) {
+      const img = document.createElement('img'); img.src = state.url; img.alt = '书签画面'; img.loading = 'lazy'; button.appendChild(img);
+    } else {
+      button.textContent = state.status === 'error' ? '重试' : '生成中…';
+      button.classList.toggle('is-error', state.status === 'error');
+      if (state.status === 'error') button.title = `生成失败：${state.error || '未知错误'}。点击重试。`;
+    }
+    if (state.status === 'pending' && attempt < 40) bookmarkThumbTimers.set(id, setTimeout(() => requestBookmarkThumb(id, false, attempt + 1), 1500));
+    else if (state.status === 'pending') { button.textContent = '重试'; button.classList.add('is-error'); button.dataset.state = 'error'; button.title = '后台生成尚未完成，请点击查询或重试。'; }
+  } catch (error) { /* 网络轮询失败不影响书签播放与编辑。 */ }
+}
+function observeBookmarkThumbs() {
+  bookmarkList.querySelectorAll('.bookmark-row').forEach(row => bookmarkThumbObserver.observe(row));
+}
+bookmarkList.addEventListener('click', event => {
+  const button = event.target.closest('[data-thumb-id]');
+  if (!button) return;
+  const row = button.closest('.bookmark-row');
+  if (button.dataset.state === 'ok') {
+    if (mpvActive) mpvCommand('seek_absolute', Number(row.dataset.seconds));
+    else player.currentTime = Number(row.dataset.seconds);
+    player.focus();
+  } else if (button.dataset.state === 'error') requestBookmarkThumb(button.dataset.thumbId, true);
+});
 function bookmarkElement(b) {
   const row = document.createElement('div');
   row.className = 'bookmark-row';
@@ -364,7 +414,7 @@ function bookmarkElement(b) {
   edit.type = 'button'; edit.className = 'mini bookmark-edit'; edit.title = '编辑时间与标题'; edit.textContent = '编辑';
   const remove = document.createElement('button');
   remove.type = 'button'; remove.className = 'mini bookmark-delete'; remove.title = '只删除 TGL 库内书签，不修改 PBF'; remove.textContent = '删除';
-  row.append(seek, title, source, edit, remove);
+  row.append(seek, title, bookmarkThumbElement(b.id), source, edit, remove);
   return row;
 }
 function renderBookmarks(items) {
@@ -373,7 +423,9 @@ function renderBookmarks(items) {
   document.getElementById('bookmark-count').textContent = items.length;
   renderTimelineMarkers(items);
   renderTimeline();
+  observeBookmarkThumbs();
 }
+observeBookmarkThumbs();
 function cancelBookmarkEdit() {
   document.getElementById('bookmark-id').value = '';
   document.getElementById('bookmark-title').value = '';

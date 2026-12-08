@@ -20,6 +20,7 @@ from tgl.core.media_tools import capabilities, generate_thumbnail, placeholder_s
 from tgl.core.mpv_ipc import MpvController, MpvError
 from tgl.core.nfo import discover_nfo, parse_nfo, build_nfo
 from tgl.core.thumb_runner import ThumbnailRunner
+from tgl.core.bookmark_thumbnails import BookmarkThumbRunner
 from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings
 from tgl.core.subtitles import discover_subtitles, resolve_subtitle, srt_to_vtt
 from tgl.core.video_scanner import VideoScanRunner
@@ -267,6 +268,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     vdb = VideoDB(db.conn)
     mpv_controller = MpvController(data_file("mpv"), settings.get("mpv_path") or "mpv")
     thumb_runner = ThumbnailRunner(vdb, data_file)
+    bookmark_thumb_runner = BookmarkThumbRunner(vdb, data_file)
     _video_scan_runner = VideoScanRunner(vdb, settings)
     @app.context_processor
     def _bg_ctx():
@@ -1278,6 +1280,45 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         oplog.log("VIDEO-BOOKMARK", f"#{video_id} 编辑书签 #{bookmark_id}")
         return jsonify({"ok": True, "bookmark": vdb.bookmark(video_id, bookmark_id),
                         "message": "书签已更新"})
+
+    @app.route("/api/bookmark_thumbs/<int:video_id>")
+    def api_bookmark_thumbs(video_id: int):
+        if not vdb.get(video_id):
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        try:
+            ids = list(dict.fromkeys(int(x) for x in request.args.get("ids", "").split(",") if x))[:200]
+        except ValueError:
+            return jsonify({"ok": False, "message": "书签 id 无效"}), 400
+        if not ids:
+            return jsonify({"ok": True, "bookmarks": {}})
+        force_ids = set()
+        if request.args.get("retry"):
+            try:
+                force_ids = {int(x) for x in request.args["retry"].split(",") if x}
+            except ValueError:
+                return jsonify({"ok": False, "message": "重试书签 id 无效"}), 400
+        result = {}
+        for bookmark_id in ids:
+            if not vdb.bookmark(video_id, bookmark_id):
+                return jsonify({"ok": False, "message": "书签不存在或不属于此视频"}), 404
+            bookmark_thumb_runner.ensure(video_id, bookmark_id, force=bookmark_id in force_ids)
+            result[str(bookmark_id)] = bookmark_thumb_runner.status(video_id, bookmark_id)
+        return jsonify({"ok": True, "bookmarks": result})
+
+    @app.route("/bookmark_thumb/<int:video_id>/<int:bookmark_id>")
+    def bookmark_thumb(video_id: int, bookmark_id: int):
+        video = vdb.get(video_id)
+        bookmark = vdb.bookmark(video_id, bookmark_id)
+        if not video or not bookmark:
+            return Response(placeholder_svg("书签不存在"), mimetype="image/svg+xml", status=404)
+        cached = bookmark_thumb_runner.status(video_id, bookmark_id)
+        if cached["status"] != "ok" or not cached["url"]:
+            return Response(placeholder_svg("暂无书签画面"), mimetype="image/svg+xml", status=404)
+        cache_root = os.path.realpath(data_file("bookmark_thumbs"))
+        path = os.path.realpath(bookmark["thumb_path"])
+        if os.path.dirname(path) != cache_root or not os.path.isfile(path):
+            return Response(placeholder_svg("缓存不可用"), mimetype="image/svg+xml", status=404)
+        return send_file(path, mimetype="image/jpeg")
 
     @app.route("/api/video_bookmarks/<int:video_id>/import_pbf", methods=["POST"])
     def api_video_import_pbf(video_id: int):

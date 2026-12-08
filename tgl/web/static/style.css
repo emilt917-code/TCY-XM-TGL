@@ -855,12 +855,16 @@ button.b-danger { border-left-color: #b71c1c; }
 #mpv-controls[hidden] { display:none!important; }
 #bookmark-form input[type=number] { width:110px; flex:none; }
 #bookmark-form input[type=text],#pbf-form input { flex:1;min-width:140px; }
-.bookmark-row { display:grid;grid-template-columns:110px minmax(80px,1fr) auto auto auto;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line); }
+.bookmark-row { display:grid;grid-template-columns:110px minmax(80px,1fr) 80px auto auto auto;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line); }
+.bookmark-thumb-button { padding:0;width:80px;height:48px;border:1px solid var(--line);border-radius:6px;background:rgba(255,255,255,.04);color:var(--muted);font-size:11px;cursor:pointer;overflow:hidden; }
+.bookmark-thumb-button img { display:block;width:100%;height:100%;object-fit:cover; }
+.bookmark-thumb-button.is-error { color:var(--warn); }
+@media(max-width:700px) { .bookmark-row { grid-template-columns:100px minmax(70px,1fr) 60px auto auto;gap:4px; } .bookmark-row .hint { display:none; } .bookmark-thumb-button { width:60px;height:42px; } }
 .bookmark-seek { background:transparent;border:1px solid var(--line);border-radius:6px;color:var(--accent);padding:5px;cursor:pointer; }
 .bookmark-title { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .pbf-import { margin-top:15px; }
 .pbf-import summary { cursor:pointer;color:var(--accent); }
-@media(max-width:700px) { .bookmark-row { grid-template-columns:100px minmax(70px,1fr) auto auto;gap:4px; } .bookmark-row .hint { display:none; } }
+
 
 /* M05/M06 视频加载与音量控件 */
 .fenable input[type=range],.volume-control input[type=range] { width:190px;min-width:190px;height:6px;flex:none; }

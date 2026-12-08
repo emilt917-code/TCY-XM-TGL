@@ -63,6 +63,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
     ON video_bookmarks(video_id, source_key) WHERE source='pbf';
 """)
         # 后续新增列使用 ALTER，保证老视频库可升级。
+        bookmark_cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(video_bookmarks)")}
+        for name, ddl in (
+            ("thumb_path", "ALTER TABLE video_bookmarks ADD COLUMN thumb_path TEXT NOT NULL DEFAULT ''"),
+            ("thumb_status", "ALTER TABLE video_bookmarks ADD COLUMN thumb_status TEXT NOT NULL DEFAULT 'pending'"),
+            ("thumb_error", "ALTER TABLE video_bookmarks ADD COLUMN thumb_error TEXT NOT NULL DEFAULT ''"),
+            ("thumb_source_mtime", "ALTER TABLE video_bookmarks ADD COLUMN thumb_source_mtime REAL NOT NULL DEFAULT 0"),
+        ):
+            if name not in bookmark_cols:
+                self.conn.execute(ddl)
         cols = {r["name"] for r in self.conn.execute("PRAGMA table_info(videos)")}
         if "preview_seconds" not in cols:
             self.conn.execute("ALTER TABLE videos ADD COLUMN preview_seconds REAL NOT NULL DEFAULT 0")
@@ -472,7 +481,7 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
 
     def bookmarks(self, video_id: int) -> list[dict]:
         rows = self.conn.execute(
-            "SELECT id,video_id,seconds,title,source,source_key,created_at,updated_at "
+            "SELECT * "
             "FROM video_bookmarks WHERE video_id=? ORDER BY seconds,id", (video_id,)).fetchall()
         return [dict(r) for r in rows]
 
@@ -502,8 +511,17 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         if not math.isfinite(seconds) or not 0 <= seconds < 864000:
             raise ValueError("书签时间超出合理范围")
         self.conn.execute(
-            "UPDATE video_bookmarks SET seconds=?,title=?,updated_at=? WHERE id=? AND video_id=?",
+            "UPDATE video_bookmarks SET seconds=?,title=?,updated_at=?,thumb_status='pending',thumb_source_mtime=0,thumb_error='' WHERE id=? AND video_id=?",
             (seconds, title.strip()[:500], time.time(), bookmark_id, video_id))
+        self.conn.commit()
+
+    def set_bookmark_thumb(self, video_id: int, bookmark_id: int, status: str, value: str, source_mtime: float):
+        if status == "ok":
+            self.conn.execute("UPDATE video_bookmarks SET thumb_path=?,thumb_status='ok',thumb_error='',thumb_source_mtime=? WHERE id=? AND video_id=?",
+                              (value, source_mtime, bookmark_id, video_id))
+        else:
+            self.conn.execute("UPDATE video_bookmarks SET thumb_status='error',thumb_error=?,thumb_source_mtime=? WHERE id=? AND video_id=?",
+                              (value[:500], source_mtime, bookmark_id, video_id))
         self.conn.commit()
 
     def delete_bookmark(self, video_id: int, bookmark_id: int) -> bool:
@@ -541,7 +559,7 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
 
     def all_bookmarks(self) -> list[dict]:
         return [dict(r) for r in self.conn.execute(
-            "SELECT b.*,v.path AS video_path FROM video_bookmarks b "
+            "SELECT b.id,b.video_id,b.seconds,b.title,b.source,b.source_key,b.created_at,b.updated_at,v.path AS video_path FROM video_bookmarks b "
             "JOIN videos v ON v.id=b.video_id ORDER BY v.path,b.seconds,b.id")]
 
     def restore_bookmarks(self, records: list[dict], by_path: dict[str, dict]) -> dict:
