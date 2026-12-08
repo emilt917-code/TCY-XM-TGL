@@ -979,6 +979,11 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
 .scrape-current { padding:8px 0; }
 .scrape-current img { width:110px;max-height:160px;object-fit:cover;float:right;margin-left:14px;border-radius:6px; }
 .playback-profile-editor { margin-top:12px; }
+#video-filter-form { flex-wrap:wrap; }
+#video-filter-form .video-advanced-filters { flex:0 0 100%;min-width:0; }
+.video-advanced-filters .toolbar { display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:10px; }
+.video-advanced-filters .toolbar > * { min-width:0;max-width:100%; }
+.video-advanced-filters .toolbar input,.video-advanced-filters .toolbar select { width:100%;box-sizing:border-box; }
 .playback-profile-editor .opsrow { flex-wrap:wrap; }
 .playback-profile-editor .opsrow > * { min-width:0;max-width:100%; }
 .profile-numbers label { display:flex;align-items:center;gap:5px; }

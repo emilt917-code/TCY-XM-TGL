@@ -303,6 +303,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/nfo.py", "def parse_nfo", "本地 NFO 只读 XML 解析"),
     ("tgl/web/app.py", "nfo_exports", "NFO 仅写工具目录的导出边界"),
     ("tgl/web/templates/video_player.html", "nfo-import", "NFO 导入与标题确认操作链"),
+    ("tgl/core/media_db.py", "def _metadata_where", "本地/NFO/刮削元数据深度筛选"),
+    ("tgl/core/media_db.py", "def metadata_facets", "多来源类型演员导演工作室选项"),
+    ("tgl/web/templates/videos.html", "video-advanced-filters", "高级筛选表单与查询队列"),
 ]
 
 

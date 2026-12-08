@@ -15,7 +15,7 @@ from tgl.core import covers
 from tgl.core.db import GameDB
 from tgl.core import dlsite as dlsite_mod
 from tgl.core.paths import data_file
-from tgl.core.media_db import VideoDB
+from tgl.core.media_db import VideoDB, VIDEO_FILTER_KEYS
 from tgl.core.media_tools import capabilities, generate_thumbnail, placeholder_svg, resolve_media_binary
 from tgl.core.mpv_ipc import MpvController, MpvError
 from tgl.core.nfo import discover_nfo, parse_nfo, build_nfo
@@ -716,13 +716,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if playlist_id and not playlist:
             raise ValueError("播放列表不存在")
         if playlist:
-            videos = vdb.playlist_items(playlist_id)
+            videos = vdb.playlist_items(playlist_id, filters)
         else:
             videos = vdb.list(q=str(filters.get("q") or "").strip(), codec=str(filters.get("codec") or ""),
                               favorite=str(filters.get("favorite") or "") == "1",
-                              watched=str(filters.get("watched") or ""), sort=str(filters.get("sort") or "title"))
+                              watched=str(filters.get("watched") or ""), sort=str(filters.get("sort") or "title"),
+                              filters=filters)
             videos = filter_folder(videos, roots, folder, recursive=recursive)
-        queue = {key: filters[key] for key in ("playlist", "folder", "smart", "recursive", "q", "codec", "favorite", "watched", "sort") if filters.get(key) not in (None, "")}
+        queue = {key: filters[key] for key in VIDEO_FILTER_KEYS if filters.get(key) not in (None, "")}
         queue_videos = videos
         page_info = None
         pager_qs = {}
@@ -748,6 +749,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except (ValueError, TypeError) as e:
             return str(e), 400
         return render_template("videos.html", videos=videos, stats=vdb.stats(), codecs=vdb.codecs(), **context,
+                               facets=vdb.metadata_facets(),
                                q=context["filters"].get("q", ""), codec=context["filters"].get("codec", ""),
                                favorite=context["filters"].get("favorite") == "1",
                                watched=context["filters"].get("watched", ""), sort=context["filters"].get("sort", "title"),

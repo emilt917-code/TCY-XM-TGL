@@ -5,6 +5,10 @@ import json
 import math
 import time
 
+VIDEO_FILTER_KEYS = ("playlist", "folder", "smart", "recursive", "q", "codec", "favorite", "watched", "sort",
+                     "year_from", "year_to", "genre", "studio", "actor", "director", "resolution", "duration",
+                     "bookmarked", "rating_min", "provider")
+
 
 class VideoDB:
     def __init__(self, conn):
@@ -158,8 +162,81 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         row = self.conn.execute("SELECT v.*,p.name AS playback_profile_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id WHERE v.path=?", (path,)).fetchone()
         return self._dict(row) if row else None
 
+    @staticmethod
+    def _metadata_where(filters: dict | None) -> tuple[list[str], list]:
+        filters = filters or {}
+        where, params = [], []
+        def number(key, low=None, high=None):
+            raw = str(filters.get(key) or "").strip()
+            if not raw:
+                return None
+            try:
+                value = float(raw)
+            except ValueError as e:
+                raise ValueError(f"筛选数值无效：{key}") from e
+            if not math.isfinite(value) or (low is not None and value < low) or (high is not None and value > high):
+                raise ValueError(f"筛选数值超出范围：{key}")
+            return value
+        for key in ("year_from", "year_to"):
+            value = number(key, 0, 9999)
+            if value is not None:
+                where.append(f"COALESCE(json_extract(scrape_json,'$.year'),'')<>'' AND CAST(json_extract(scrape_json,'$.year') AS INTEGER) {'>=' if key == 'year_from' else '<='} ?")
+                params.append(int(value))
+        rating = number("rating_min", 0, 5)
+        if rating is not None:
+            where.append("rating>=?")
+            params.append(rating)
+        for key in ("genre", "studio", "actor", "director"):
+            value = str(filters.get(key) or "").strip()
+            if not value:
+                continue
+            pattern = f"%{value}%"
+            if key == "genre":
+                where.append("EXISTS (SELECT 1 FROM json_each(videos.scrape_json,'$.genres') WHERE value LIKE ?)")
+                params.append(pattern)
+            elif key == "studio":
+                where.append("COALESCE(json_extract(scrape_json,'$.studio'),'') LIKE ?")
+                params.append(pattern)
+            elif key == "actor":
+                where.append("EXISTS (SELECT 1 FROM json_each(videos.scrape_json,'$.credits') WHERE COALESCE(json_extract(value,'$.name'),'') LIKE ?)")
+                params.append(pattern)
+            else:
+                where.append("(COALESCE(json_extract(scrape_json,'$.director'),'') LIKE ? OR EXISTS (SELECT 1 FROM json_each(videos.scrape_json,'$.credits') WHERE json_extract(value,'$.job')='Director' AND COALESCE(json_extract(value,'$.name'),'') LIKE ?))")
+                params.extend([pattern, pattern])
+        resolution = str(filters.get("resolution") or "")
+        resolution_cases = {
+            "4k": "(height>=2000 OR width>=3400)",
+            "1440p": "(height>=1400 AND height<2000 OR width>=2400 AND width<3400)",
+            "1080p": "(height>=1000 AND height<1400 OR width>=1700 AND width<2400)",
+            "720p": "(height>=700 AND height<1000 OR width>=1200 AND width<1700)",
+            "sd": "((height>0 AND height<700) OR (width>0 AND width<1200 AND height=0))",
+            "unknown": "width=0 AND height=0",
+        }
+        if resolution:
+            if resolution not in resolution_cases:
+                raise ValueError("分辨率筛选无效")
+            where.append(resolution_cases[resolution])
+        duration = str(filters.get("duration") or "")
+        duration_cases = {
+            "lt10": "duration_seconds>0 AND duration_seconds<600",
+            "10to60": "duration_seconds>=600 AND duration_seconds<3600",
+            "gt60": "duration_seconds>=3600",
+            "unknown": "duration_seconds<=0",
+        }
+        if duration:
+            if duration not in duration_cases:
+                raise ValueError("时长筛选无效")
+            where.append(duration_cases[duration])
+        if str(filters.get("bookmarked") or "") == "1":
+            where.append("EXISTS (SELECT 1 FROM video_bookmarks b WHERE b.video_id=videos.id)")
+        if str(filters.get("provider") or ""):
+            where.append("scrape_provider=?")
+            params.append(str(filters["provider"]))
+        return where, params
+
     def list(self, q: str = "", codec: str = "", favorite: bool = False,
-             watched: str = "", sort: str = "title") -> list[dict]:
+             watched: str = "", sort: str = "title", filters: dict | None = None) -> list[dict]:
+        sort = str((filters or {}).get("sort") or sort)
         where = ["status='active'"]
         params: list = []
         if q:
@@ -176,12 +253,19 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
             where.append("play_seconds>0 AND watch_status!='watched'")
         elif watched == "unwatched":
             where.append("play_seconds=0 AND watch_status!='watched'")
+        extra_where, extra_params = self._metadata_where(filters)
+        where.extend(extra_where)
+        params.extend(extra_params)
         order = {"title": "COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE",
                  "duration": "duration_seconds DESC",
                  "size": "size_bytes DESC",
-                 "recent": "COALESCE(last_played,0) DESC"}.get(sort, "title")
+                 "recent": "COALESCE(last_played,0) DESC",
+                 "rating": "rating DESC,COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE",
+                 "year": "CASE WHEN COALESCE(json_extract(scrape_json,'$.year'),'')='' THEN 1 ELSE 0 END,json_extract(scrape_json,'$.year') DESC",
+                 "studio": "CASE WHEN COALESCE(json_extract(scrape_json,'$.studio'),'')='' THEN 1 ELSE 0 END,json_extract(scrape_json,'$.studio') COLLATE NOCASE",
+                 "scraped_at": "COALESCE(scraped_at,0) DESC"}.get(sort, "title")
         rows = self.conn.execute(
-            f"SELECT * FROM videos WHERE {' AND '.join(where)} ORDER BY {order}", params).fetchall()
+            f"SELECT * FROM videos WHERE {' AND '.join(where)} ORDER BY {order},COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE", params).fetchall()
         return [self._dict(r) for r in rows]
 
     def all(self) -> list[dict]:
@@ -264,7 +348,15 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         self.replace_playlist_items(cur.lastrowid, video_ids or [])
         return cur.lastrowid
 
-    def playlist_items(self, playlist_id: int) -> list[dict]:
+    def playlist_items(self, playlist_id: int, filters: dict | None = None) -> list[dict]:
+        if filters:
+            filtered = self.list(q=str(filters.get("q") or "").strip(), codec=str(filters.get("codec") or ""),
+                                 favorite=str(filters.get("favorite") or "") == "1",
+                                 watched=str(filters.get("watched") or ""), sort=str(filters.get("sort") or "title"),
+                                 filters=filters)
+            positions = {row["video_id"]: row["position"] for row in self.conn.execute(
+                "SELECT video_id,position FROM video_playlist_items WHERE playlist_id=?", (playlist_id,)).fetchall()}
+            return sorted((video for video in filtered if video["id"] in positions), key=lambda video: (positions[video["id"]], video["id"]))
         rows = self.conn.execute("""SELECT v.* FROM video_playlist_items i JOIN videos v ON v.id=i.video_id
             WHERE i.playlist_id=? AND v.status='active' ORDER BY i.position,i.video_id""", (playlist_id,)).fetchall()
         return [self._dict(r) for r in rows]
@@ -323,7 +415,7 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         name = " ".join(str(name or "").split())[:200]
         if not name or not isinstance(filters, dict):
             raise ValueError("智能文件夹名称或规则无效")
-        allowed = {"q", "codec", "favorite", "watched", "sort", "folder", "recursive"}
+        allowed = set(VIDEO_FILTER_KEYS) - {"playlist", "smart"}
         filters = {key: value for key, value in filters.items() if key in allowed and isinstance(value, (str, int, bool))}
         now = time.time()
         cur = self.conn.execute("INSERT INTO video_smart_folders(name,filters_json,created_at,updated_at) VALUES(?,?,?,?)",
@@ -347,6 +439,20 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
     def codecs(self) -> list[str]:
         return [r["video_codec"] for r in self.conn.execute(
             "SELECT DISTINCT video_codec FROM videos WHERE status='active' AND video_codec!='' ORDER BY video_codec")]
+
+    def metadata_facets(self) -> dict:
+        facets = {}
+        for key, expression in (("genres", "$.genres"),):
+            rows = self.conn.execute(f"SELECT DISTINCT value FROM videos,json_each(videos.scrape_json,'{expression}') WHERE videos.status='active'").fetchall()
+            facets[key] = sorted({str(row[0]).strip() for row in rows if str(row[0] or "").strip()}, key=str.casefold)
+        for key, field in (("years", "year"), ("studios", "studio"), ("directors", "director")):
+            rows = self.conn.execute("SELECT DISTINCT COALESCE(json_extract(scrape_json,?), '') FROM videos WHERE status='active'", (f"$.{field}",)).fetchall()
+            facets[key] = sorted({str(row[0]).strip() for row in rows if str(row[0] or "").strip()}, key=str.casefold)
+        rows = self.conn.execute("SELECT DISTINCT COALESCE(json_extract(value,'$.name'), '') FROM videos,json_each(videos.scrape_json,'$.credits') WHERE videos.status='active'").fetchall()
+        facets["actors"] = sorted({str(row[0]).strip() for row in rows if str(row[0] or "").strip()}, key=str.casefold)
+        director_rows = self.conn.execute("SELECT DISTINCT COALESCE(json_extract(value,'$.name'), '') FROM videos,json_each(videos.scrape_json,'$.credits') WHERE videos.status='active' AND json_extract(value,'$.job')='Director'").fetchall()
+        facets["directors"] = sorted(set(facets["directors"]) | {str(row[0]).strip() for row in director_rows if str(row[0] or "").strip()}, key=str.casefold)
+        return facets
 
     def save_scrape(self, video_id: int, provider: str, meta: dict, apply_title: bool = False):
         if not self.get(video_id):
