@@ -27,12 +27,16 @@ def test_shared_page_size_preserves_full_result_queue(tmp_path):
     second = client.get("/videos?page=2").get_data(as_text=True)
     assert first.count('class="video-card"') == 2 and second.count('class="video-card"') == 1
     assert "第 1 / 2 页 · 共 3 部" in first and "播放当前结果（3）" in first
-    assert "const currentVideoIds = [1, 2, 3];" in first
+    assert "const videoIds = [1, 2, 3];" in first
     player = client.get("/video/1").get_data(as_text=True)
     assert "playlistIds = [1, 2, 3]" in player
     # 重复物理根只显示一份，一级 nested 目录不能再次作为顶层。
     assert first.count('class="folder-tree"') == 2
-    assert first.count("nested（1）") == 1
+    assert first.count('nested<span class="folder-count">1</span>') == 1
+    player_nav = client.get("/video/1").get_data(as_text=True)
+    assert 'id="player-organization"' in player_nav
+    assert 'class="folder-toggle"' in player_nav and 'aria-expanded="true"' in player_nav
+    assert "const videoIds = [1, 2, 3];" in player_nav
 
 
 def test_library_scroll_memory_and_cover_badge_container(tmp_path):

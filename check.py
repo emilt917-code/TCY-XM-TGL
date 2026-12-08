@@ -290,7 +290,7 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/media_tools.py", "CREATE_NO_WINDOW", "Windows 媒体子进程隐藏窗口"),
     ("tgl/core/video_collections.py", "def folder_tree", "物理目录只读投影与递归计数"),
     ("tgl/core/media_db.py", "_replace_playlist_transaction", "播放列表重排完整事务锁"),
-    ("tgl/web/templates/videos.html", "create-smart-folder", "智能文件夹规则保存入口"),
+    ("tgl/web/templates/_video_navigation.html", "create-smart-folder", "共享导航中的智能文件夹规则保存入口"),
 ]
 
 

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import '_video_navigation.html' as video_nav %}
 {% block title %}{{ v.title }}{% endblock %}
 {% block content %}
 <div class="video-player-head">
@@ -7,6 +8,7 @@
   <button class="mini" id="video-title-edit" title="手写标题，重扫不覆盖"><span class="ic" data-icon="ph:pencil-simple"></span></button>
   <form id="video-title-form" hidden><input type="text" id="video-title-input" value="{{ v.title_manual or v.title_scan }}" placeholder="清空恢复文件名"><button type="submit" class="mini">保存</button></form>
 </div>
+{{ video_nav.navigation('player-organization', video_nav_data.folders, video_nav_data.folder, video_nav_data.recursive, video_nav_data.playlist, playlists, video_nav_data.smart, smart_folders, video_nav_data.queue_videos | length, video_nav_data.queue_videos | map(attribute='id') | list, video_nav_data.filters) }}
 <div class="video-player-layout">
   <div class="video-stage" id="video-stage">
     <video id="main-video" src="/media/video/{{ v.id }}" type="{{ mime_type }}" playsinline preload="metadata" tabindex="0"></video>

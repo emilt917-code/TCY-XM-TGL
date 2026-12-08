@@ -318,25 +318,27 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         """PBF 追加导入；只跳过同源同毫秒，绝不清空手工或既有 PBF 书签。"""
         inserted = duplicate = 0
         now = time.time()
-        self.conn.execute("BEGIN")
-        try:
-            for b in bookmarks:
-                key = str(b["source_key"])
-                exists = self.conn.execute(
-                    "SELECT 1 FROM video_bookmarks WHERE video_id=? AND source='pbf' AND source_key=?",
-                    (video_id, key)).fetchone()
-                if exists:
-                    duplicate += 1
-                    continue
-                self.conn.execute(
-                    "INSERT INTO video_bookmarks(video_id,seconds,title,source,source_key,created_at,updated_at) "
-                    "VALUES(?,?,?,'pbf',?,?,?)",
-                    (video_id, b["seconds"], b["title"][:500], key, now, now))
-                inserted += 1
-            self.conn.commit()
-        except Exception:
-            self.conn.execute("ROLLBACK")
-            raise
+        # 自动扫描与手工导入可并发；整段去重和插入必须独占连接。
+        with self.conn._lock:
+            self.conn._conn.execute("BEGIN")
+            try:
+                for b in bookmarks:
+                    key = str(b["source_key"])
+                    exists = self.conn._conn.execute(
+                        "SELECT 1 FROM video_bookmarks WHERE video_id=? AND source='pbf' AND source_key=?",
+                        (video_id, key)).fetchone()
+                    if exists:
+                        duplicate += 1
+                        continue
+                    self.conn._conn.execute(
+                        "INSERT INTO video_bookmarks(video_id,seconds,title,source,source_key,created_at,updated_at) "
+                        "VALUES(?,?,?,'pbf',?,?,?)",
+                        (video_id, b["seconds"], b["title"][:500], key, now, now))
+                    inserted += 1
+                self.conn._conn.commit()
+            except Exception:
+                self.conn._conn.execute("ROLLBACK")
+                raise
         return {"imported": inserted, "duplicate": duplicate}
 
     def all_bookmarks(self) -> list[dict]:

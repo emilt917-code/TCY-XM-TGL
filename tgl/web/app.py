@@ -847,6 +847,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                playlist=_video_query(request.args)[0] if any(request.args.get(k) for k in ("playlist","folder","smart")) else vdb.list(),
                                queue_query=_video_query(request.args)[1]["queue_query"],
                                playlists=vdb.playlists(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
+                               smart_folders=vdb.smart_folders(), video_nav_data=_video_query(request.args)[1],
                                capabilities=capabilities(),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 

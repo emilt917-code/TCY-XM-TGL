@@ -85,6 +85,7 @@ class VideoScanRunner:
         self.thread = None
         self.events = queue.Queue()
         self._done = self._total = self._ok = self._failed = self._skipped = 0
+        self._pbf_files = self._bookmarks = self._pbf_duplicates = 0
         self._logs = []
 
     def _log(self, text):
@@ -96,6 +97,7 @@ class VideoScanRunner:
             return False
         self.cancel = False
         self._done = self._total = self._ok = self._failed = self._skipped = 0
+        self._pbf_files = self._bookmarks = self._pbf_duplicates = 0
         self._logs = []
         self.running = True
         self.thread = threading.Thread(target=self._run, args=(force,), daemon=True)
@@ -104,6 +106,23 @@ class VideoScanRunner:
 
     def stop(self):
         self.cancel = True
+
+    def _import_sidecar(self, video_path: str, video_id: int):
+        from .pbf import parse_pbf, sidecar_pbf_path
+        sidecar = sidecar_pbf_path(video_path)
+        if not sidecar:
+            return
+        try:
+            parsed = parse_pbf(sidecar)
+            result = self.db.import_pbf_bookmarks(video_id, parsed["bookmarks"])
+        except (OSError, ValueError, UnicodeError) as e:
+            self._log(f"PBF 解析失败（不影响视频）：{sidecar}（{e}）")
+            return
+        self._pbf_files += 1
+        self._bookmarks += result["imported"]
+        self._pbf_duplicates += result["duplicate"]
+        if result["imported"]:
+            self._log(f"PBF 导入：{sidecar}（新增 {result['imported']}，重复 {result['duplicate']}）")
 
     def _run(self, force: bool):
         from .oplog import log
@@ -136,17 +155,20 @@ class VideoScanRunner:
                         if old and not force and old["size_bytes"] == stat.st_size \
                                 and old["file_mtime"] == stat.st_mtime:
                             self._skipped += 1
+                            video_id = old["id"]
                         else:
                             entry = VideoEntry(path=path, folder_name=os.path.basename(path),
                                                title=os.path.splitext(os.path.basename(path))[0],
                                                size_bytes=stat.st_size, file_mtime=stat.st_mtime,
                                                **probe_video(path, self.ffprobe_bin))
-                            self.db.upsert(entry)
+                            video_id = self.db.upsert(entry)
                             if entry.probe_status == "ok":
                                 self._ok += 1
                             else:
                                 self._failed += 1
                                 self._log(f"探测失败：{path}（{entry.probe_error}）")
+                        # 视频未变化也检查同名 PBF，支持后放的书签文件；重复毫秒幂等跳过。
+                        self._import_sidecar(path, video_id)
                     except OSError as e:
                         self._failed += 1
                         self._log(f"读取失败：{path}（{e}）")
@@ -164,9 +186,12 @@ class VideoScanRunner:
                         self.db.mark_missing_by_path(active[real])
             status = "cancelled" if self.cancel else "done"
             self.events.put({"type": status, "done": self._done, "total": self._total,
-                             "ok": self._ok, "failed": self._failed, "skipped": self._skipped})
+                             "ok": self._ok, "failed": self._failed, "skipped": self._skipped,
+                             "pbf_files": self._pbf_files, "bookmarks": self._bookmarks,
+                             "pbf_duplicates": self._pbf_duplicates})
             log("VIDEO-SCAN", f"{status}：{self._done} 项，成功 {self._ok}，"
-                              f"失败 {self._failed}，跳过 {self._skipped}")
+                              f"失败 {self._failed}，跳过 {self._skipped}；"
+                              f"PBF {self._pbf_files} 个，新增书签 {self._bookmarks}，重复 {self._pbf_duplicates}")
         except Exception as e:
             self.events.put({"type": "error", "message": str(e)[:300]})
         finally:
@@ -176,4 +201,6 @@ class VideoScanRunner:
         return {"running": self.running, "cancelled": self.cancel,
                 "done": self._done, "total": self._total, "ok": self._ok,
                 "failed": self._failed, "skipped": self._skipped,
+                "pbf_files": self._pbf_files, "bookmarks": self._bookmarks,
+                "pbf_duplicates": self._pbf_duplicates,
                 "logs": self._logs[-30:]}

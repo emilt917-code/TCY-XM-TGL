@@ -1,0 +1,48 @@
+{% macro folder_nodes(nodes, selected_folder, recursive) %}<ul class="folder-tree">{% for node in nodes %}<li class="folder-node"><div class="folder-row">{% if node.children %}<button type="button" class="folder-toggle" aria-expanded="true" title="收起子目录"><span class="ic" data-icon="ph:caret-down"></span></button>{% else %}<span class="folder-toggle-space"></span>{% endif %}<a class="{% if selected_folder == node.key %}active{% endif %}" href="{{ url_for('videos_page', folder=node.key, recursive='1' if recursive else '0') }}" title="浏览此物理目录；不改变文件位置">{{ node.name }}<span class="folder-count">{{ node.count }}</span></a></div>{% if node.children %}{{ folder_nodes(node.children, selected_folder, recursive) }}{% endif %}</li>{% endfor %}</ul>{% endmacro %}
+{% macro navigation(nav_id, folders, selected_folder, recursive, selected_playlist, playlists, selected_smart, smart_folders, total, video_ids, filters) %}
+<button class="mini organization-toggle" id="organization-toggle" type="button" aria-controls="{{ nav_id }}" aria-expanded="false"><span class="ic" data-icon="ph:folder-open"></span> 目录与列表</button>
+<div class="organization-scrim" id="organization-scrim" hidden></div>
+<div class="video-organization glass" id="{{ nav_id }}" aria-label="视频目录与集合导航">
+  <div class="organization-heading"><strong>库导航</strong><button class="mini organization-close" id="organization-close" type="button" title="关闭目录导航">关闭</button></div>
+  <details name="video-organization" open><summary><span class="ic" data-icon="ph:folder"></span> 物理目录</summary><p class="hint">只读目录；点击筛选，不移动文件、不自动建列表。</p><a class="organization-all {% if not selected_folder and not selected_playlist and not selected_smart %}active{% endif %}" href="{{ url_for('videos_page') }}">全部视频（{{ total }}）</a>{{ folder_nodes(folders, selected_folder, recursive) }}<label class="fenable"><input type="checkbox" id="folder-recursive" {% if recursive %}checked{% endif %}>包含子目录</label></details>
+  <details name="video-organization" {% if selected_playlist %}open{% endif %}><summary><span class="ic" data-icon="ph:list-numbers"></span> 播放列表</summary><p class="hint">人工保存 ID 与顺序；物理目录队列不会自动建表。</p><select id="wall-playlist"><option value="">全库/目录队列</option>{% for p in playlists %}<option value="{{ p.id }}" {% if selected_playlist and selected_playlist.id == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select><div class="opsrow"><input id="playlist-name" placeholder="新列表名称"><button class="mini" id="create-playlist">保存当前结果</button>{% if selected_playlist %}<button class="mini b-danger" id="delete-playlist">删除列表</button>{% endif %}</div></details>
+  <details name="video-organization" {% if selected_smart %}open{% endif %}><summary><span class="ic" data-icon="ph:funnel"></span> 智能文件夹</summary><p class="hint">动态筛选规则，不是实体目录或固定列表。</p><div class="smart-folder-links">{% for f in smart_folders %}<a class="mini {% if selected_smart and selected_smart.id == f.id %}active{% endif %}" href="{{ url_for('videos_page', smart=f.id) }}">{{ f.name }}</a>{% endfor %}</div><div class="opsrow"><input id="smart-name" placeholder="新智能文件夹名称"><button class="mini" id="create-smart-folder">保存筛选</button>{% if selected_smart %}<button class="mini b-danger" id="delete-smart-folder">删除规则</button>{% endif %}</div></details>
+</div>
+<script>
+(() => {
+  const panel = document.getElementById({{ nav_id | tojson }});
+  const toggle = document.getElementById('organization-toggle');
+  const scrim = document.getElementById('organization-scrim');
+  const videoIds = {{ video_ids | tojson }};
+  const currentFilters = {{ filters | tojson }};
+  function setOpen(open) { panel.classList.toggle('is-open', open); toggle.setAttribute('aria-expanded', String(open)); scrim.hidden = !open; }
+  toggle.onclick = () => setOpen(!panel.classList.contains('is-open'));
+  document.getElementById('organization-close').onclick = () => setOpen(false);
+  scrim.onclick = () => setOpen(false);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape') setOpen(false); });
+  panel.querySelectorAll('details').forEach(detail => detail.addEventListener('toggle', () => { if (detail.open) panel.querySelectorAll('details').forEach(other => { if (other !== detail) other.open = false; }); }));
+  panel.querySelectorAll('.folder-toggle').forEach(button => button.addEventListener('click', () => {
+    const children = button.closest('.folder-node').querySelector(':scope > .folder-tree');
+    const expanded = button.getAttribute('aria-expanded') !== 'true';
+    button.setAttribute('aria-expanded', String(expanded));
+    button.title = expanded ? '收起子目录' : '展开子目录';
+    children.hidden = !expanded;
+    const icon = button.querySelector('.ic');
+    icon.dataset.icon = expanded ? 'ph:caret-down' : 'ph:caret-right';
+    icon.classList.remove('ic-loaded'); loadIcon(icon);
+  }));
+  document.getElementById('folder-recursive').onchange = event => { const u = new URL(location.href); u.searchParams.set('recursive', event.target.checked ? '1' : '0'); location.assign(u); };
+  document.getElementById('wall-playlist').onchange = event => location.assign(event.target.value ? `/videos?playlist=${event.target.value}` : '/videos');
+  document.getElementById('create-playlist').onclick = async () => {
+    const name = document.getElementById('playlist-name').value.trim();
+    const r = await fetch('/api/video_playlists', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,video_ids:videoIds})});
+    const j = await r.json(); if (j.ok) location.assign(`/videos?playlist=${j.id}`); else tglToast('✗ ' + j.message, false);
+  };
+  const deletePlaylist = document.getElementById('delete-playlist');
+  if (deletePlaylist) deletePlaylist.onclick = async () => { const r = await fetch('/api/video_playlists/{{ selected_playlist.id if selected_playlist else 0 }}', {method:'DELETE'}); const j = await r.json(); if (j.ok) location.assign('/videos'); else tglToast('✗ ' + j.message, false); };
+  document.getElementById('create-smart-folder').onclick = async () => { const name = document.getElementById('smart-name').value.trim(); const r = await fetch('/api/video_smart_folders', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,filters:currentFilters})}); const j = await r.json(); if (j.ok) location.assign(`/videos?smart=${j.id}`); else tglToast('✗ ' + j.message, false); };
+  const deleteSmart = document.getElementById('delete-smart-folder');
+  if (deleteSmart) deleteSmart.onclick = async () => { const r = await fetch('/api/video_smart_folders/{{ selected_smart.id if selected_smart else 0 }}', {method:'DELETE'}); const j = await r.json(); if (j.ok) location.assign('/videos'); else tglToast('✗ ' + j.message, false); };
+})();
+</script>
+{% endmacro %}

@@ -22,6 +22,18 @@ def allowed_pbf_path(video_path: str, pbf_path: str) -> bool:
     return os.path.basename(pbf_path).casefold() in {stem + ".pbf", video_name + ".pbf"}
 
 
+def sidecar_pbf_path(video_path: str) -> str:
+    """扫描用同名 PBF 发现：优先 PotPlayer 常见的 stem.pbf，其次 filename.ext.pbf。"""
+    directory = os.path.dirname(os.path.abspath(video_path))
+    video_name = os.path.basename(video_path)
+    stem = os.path.splitext(video_name)[0]
+    for name in (stem + ".pbf", video_name + ".pbf"):
+        candidate = os.path.join(directory, name)
+        if os.path.isfile(candidate):
+            return candidate
+    return ""
+
+
 def parse_pbf(path: str) -> dict:
     """返回书签及警告；即使文件含 JPEG 也不解码、不复制、不修改原文件。"""
     if os.path.getsize(path) > MAX_PBF_BYTES:

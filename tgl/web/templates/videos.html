@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}视频库{% endblock %}
 {% block content %}
-{% macro folder_nodes(nodes) %}<ul class="folder-tree">{% for node in nodes %}<li><a class="{% if folder == node.key %}active{% endif %}" href="{{ url_for('videos_page', folder=node.key, recursive='1' if recursive else '0') }}" title="浏览此物理目录；不改变文件位置">{{ node.name }}（{{ node.count }}）</a>{% if node.children %}{{ folder_nodes(node.children) }}{% endif %}</li>{% endfor %}</ul>{% endmacro %}
+{% import '_video_navigation.html' as video_nav %}
 {% macro video_pager() %}{% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}<div class="pager"><a class="pager-btn" href="{{ url_for('videos_page', page=page_info.page - 1, **pager_qs) }}" style="{% if page_info.page <= 1 %}visibility:hidden;{% endif %}">上一页</a><span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} 部</span><a class="pager-btn" href="{{ url_for('videos_page', page=page_info.page + 1, **pager_qs) }}" style="{% if page_info.page >= page_info.total_pages %}visibility:hidden;{% endif %}">下一页</a></div>{% endif %}{% endmacro %}
 <div class="video-head">
   <div>
@@ -30,14 +30,7 @@
   <pre id="video-scan-logs" class="diag" style="max-height:140px">（暂无日志）</pre>
 </div>
 {% if not capabilities.ffmpeg.available or not capabilities.ffprobe.available %}<p class="hint warn-hint">FFmpeg/FFprobe 未完整安装：视频仍可扫描，探测或缩略图可能不可用。请配置运行环境后重试。</p>{% endif %}
-<button class="mini organization-toggle" id="organization-toggle" type="button" aria-controls="video-organization" aria-expanded="false"><span class="ic" data-icon="ph:folder-open"></span> 目录与列表</button>
-<div class="organization-scrim" id="organization-scrim" hidden></div>
-<div class="video-organization glass" id="video-organization" aria-label="视频目录与集合导航">
-  <div class="organization-heading"><strong>库导航</strong><button class="mini organization-close" id="organization-close" type="button" title="关闭目录导航">关闭</button></div>
-  <details name="video-organization" open><summary><span class="ic" data-icon="ph:folder"></span> 物理目录</summary><p class="hint">只读目录；点击筛选，不移动文件、不自动建列表。</p><a class="organization-all {% if not folder and not playlist and not smart %}active{% endif %}" href="{{ url_for('videos_page') }}">全部视频（{{ stats.total }}）</a>{{ folder_nodes(folders) }}<label class="fenable"><input type="checkbox" id="folder-recursive" {% if recursive %}checked{% endif %}>包含子目录</label></details>
-  <details name="video-organization" {% if playlist %}open{% endif %}><summary><span class="ic" data-icon="ph:list-numbers"></span> 播放列表</summary><p class="hint">人工保存 ID 与顺序；物理目录队列不会自动建表。</p><select id="wall-playlist"><option value="">全库/目录队列</option>{% for p in playlists %}<option value="{{ p.id }}" {% if playlist and playlist.id == p.id %}selected{% endif %}>{{ p.name }}</option>{% endfor %}</select><div class="opsrow"><input id="playlist-name" placeholder="新列表名称"><button class="mini" id="create-playlist">保存当前结果</button>{% if playlist %}<button class="mini b-danger" id="delete-playlist">删除列表</button>{% endif %}</div></details>
-  <details name="video-organization" {% if smart %}open{% endif %}><summary><span class="ic" data-icon="ph:funnel"></span> 智能文件夹</summary><p class="hint">动态筛选规则，不是实体目录或固定列表。</p><div class="smart-folder-links">{% for f in smart_folders %}<a class="mini {% if smart and smart.id == f.id %}active{% endif %}" href="{{ url_for('videos_page', smart=f.id) }}">{{ f.name }}</a>{% endfor %}</div><div class="opsrow"><input id="smart-name" placeholder="新智能文件夹名称"><button class="mini" id="create-smart-folder">保存筛选</button>{% if smart %}<button class="mini b-danger" id="delete-smart-folder">删除规则</button>{% endif %}</div></details>
-</div>
+{{ video_nav.navigation('video-organization', folders, folder, recursive, playlist, playlists, smart, smart_folders, stats.total, queue_videos | map(attribute='id') | list, filters) }}
 <div class="video-scope glass"><span class="ic" data-icon="ph:folder-open"></span><span id="video-scope-path">{% if playlist %}播放列表 / {{ playlist.name }}{% elif smart %}智能文件夹 / {{ smart.name }}{% elif folder %}当前目录{% else %}全部视频{% endif %}</span><span class="hint">{{ videos | length }} 部</span></div>
 {% if queue_videos %}<a class="mini" id="play-current-videos" href="/video/{{ queue_videos[0].id }}?{{ queue_query[1:] if queue_query else '' }}" title="按当前目录/筛选/列表完整顺序生成播放队列，不自动新建播放列表；分页不改变队列"><span class="ic" data-icon="ph:play"></span> 播放当前结果（{{ queue_videos | length }}）</a>{% endif %}
 {{ video_pager() }}
@@ -65,30 +58,10 @@
 {{ video_pager() }}
 {% if not videos %}<div class="empty">当前没有视频。请先在设置页添加视频扫描根目录并扫描，或放宽筛选条件。</div>{% endif %}
 <script>
-const currentVideoIds = {{ queue_videos | map(attribute='id') | list | tojson }};
-const currentVideoFilters = {{ filters | tojson }};
-const organization = document.getElementById('video-organization');
-const organizationToggle = document.getElementById('organization-toggle');
-const organizationScrim = document.getElementById('organization-scrim');
-function setOrganization(open) { organization.classList.toggle('is-open', open); organizationToggle.setAttribute('aria-expanded', String(open)); organizationScrim.hidden = !open; }
-organizationToggle.onclick = () => setOrganization(!organization.classList.contains('is-open'));
-document.getElementById('organization-close').onclick = () => setOrganization(false);
-organizationScrim.onclick = () => setOrganization(false);
-document.addEventListener('keydown', event => { if (event.key === 'Escape') setOrganization(false); });
-document.querySelectorAll('#video-organization details').forEach(detail => detail.addEventListener('toggle', () => { if (detail.open) document.querySelectorAll('#video-organization details').forEach(other => { if (other !== detail) other.open = false; }); }));
 const activeFolder = document.querySelector('.folder-tree a.active');
 if (activeFolder) { const names = []; let item = activeFolder.closest('li'); while (item) { const link = item.querySelector(':scope > a'); if (link) names.unshift(link.childNodes[0].textContent.trim()); item = item.parentElement.closest('li'); } document.getElementById('video-scope-path').textContent = names.join(' / '); }
+document.querySelectorAll('[data-move]').forEach(btn=>btn.onclick=async()=>{const ids={{ queue_videos | map(attribute='id') | list | tojson }},from=ids.indexOf(Number(btn.dataset.id)),to=from+Number(btn.dataset.move);if(to<0||to>=ids.length)return;[ids[from],ids[to]]=[ids[to],ids[from]];const r=await fetch(`/api/video_playlists/{{ playlist.id if playlist else 0 }}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({video_ids:ids})});const j=await r.json();if(j.ok)location.reload();else tglToast('✗ '+j.message,false);});
 document.getElementById('folder-recursive').onchange = event => { const u=new URL(location.href);u.searchParams.set('recursive',event.target.checked?'1':'0');location.assign(u); };
-document.getElementById('wall-playlist').onchange = event => location.assign(event.target.value ? `/videos?playlist=${event.target.value}` : '/videos');
-document.getElementById('create-playlist').onclick = async () => {
-  const name=document.getElementById('playlist-name').value.trim();
-  const r=await fetch('/api/video_playlists',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,video_ids:currentVideoIds})});const j=await r.json();
-  if(j.ok) location.assign(`/videos?playlist=${j.id}`);else tglToast('✗ '+j.message,false);
-};
-if(document.getElementById('delete-playlist')) document.getElementById('delete-playlist').onclick = async () => {const r=await fetch(`/api/video_playlists/{{ playlist.id if playlist else 0 }}`,{method:'DELETE'});const j=await r.json();if(j.ok)location.assign('/videos');else tglToast('✗ '+j.message,false);};
-document.querySelectorAll('[data-move]').forEach(btn=>btn.onclick=async()=>{const ids=[...currentVideoIds],from=ids.indexOf(Number(btn.dataset.id)),to=from+Number(btn.dataset.move);if(to<0||to>=ids.length)return;[ids[from],ids[to]]=[ids[to],ids[from]];const r=await fetch(`/api/video_playlists/{{ playlist.id if playlist else 0 }}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({video_ids:ids})});const j=await r.json();if(j.ok)location.reload();else tglToast('✗ '+j.message,false);});
-document.getElementById('create-smart-folder').onclick = async () => {const name=document.getElementById('smart-name').value.trim();const r=await fetch('/api/video_smart_folders',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,filters:currentVideoFilters})});const j=await r.json();if(j.ok)location.assign(`/videos?smart=${j.id}`);else tglToast('✗ '+j.message,false);};
-if(document.getElementById('delete-smart-folder')) document.getElementById('delete-smart-folder').onclick = async () => {const r=await fetch(`/api/video_smart_folders/{{ smart.id if smart else 0 }}`,{method:'DELETE'});const j=await r.json();if(j.ok)location.assign('/videos');else tglToast('✗ '+j.message,false);};
 let currentPreview = null;
 let previewSeek = null;
 const volumeRange = document.getElementById('preview-volume');
@@ -182,7 +155,7 @@ let scanWasRunning = {{ scanning | tojson }};
 async function pollVideoScan(force = false) {
   if (!scanWasRunning && !force) return;
   const j = await (await fetch('/video_scan/status')).json();
-  const counters = `成功 ${j.ok} / 失败 ${j.failed} / 跳过 ${j.skipped}`;
+  const counters = `成功 ${j.ok} / 失败 ${j.failed} / 跳过 ${j.skipped} · PBF ${j.pbf_files || 0} / 新书签 ${j.bookmarks || 0}`;
   document.getElementById('video-scan-status').textContent = j.running ? `扫描中 ${j.done}/${j.total}（${counters}）` : (j.done ? `已完成 ${j.done}/${j.total}（${counters}）` : '空闲');
   if (j.logs && j.logs.length) document.getElementById('video-scan-logs').textContent = j.logs.join('\n');
   document.getElementById('video-scan-start').disabled = j.running;
