@@ -8,8 +8,16 @@
   <form id="video-title-form" hidden><input type="text" id="video-title-input" value="{{ v.title_manual or v.title_scan }}" placeholder="清空恢复文件名"><button type="submit" class="mini">保存</button></form>
 </div>
 <div class="video-player-layout">
-  <div class="video-stage">
-    <video id="main-video" src="/media/video/{{ v.id }}" type="{{ mime_type }}" controls playsinline preload="metadata"></video>
+  <div class="video-stage" id="video-stage">
+    <video id="main-video" src="/media/video/{{ v.id }}" type="{{ mime_type }}" playsinline preload="metadata" tabindex="0"></video>
+    <div class="player-timeline" id="player-timeline">
+      <div class="timeline-hover" id="timeline-hover" hidden><video id="timeline-preview-video" muted playsinline preload="none" src="/media/video/{{ v.id }}"></video><span id="timeline-hover-text" class="mono"></span></div>
+      <div class="timeline-track" id="timeline-track">
+        <div class="timeline-fill" id="timeline-fill"></div><div id="timeline-markers"></div>
+        <input type="range" id="video-seek" min="0" max="1000" step="1" value="0" aria-label="播放进度；悬停查看预览，拖动跳转">
+      </div>
+      <div class="timeline-meta"><button class="mini" id="timeline-play" title="播放/暂停" aria-label="播放/暂停"><span class="ic" data-icon="ph:play"></span></button><span id="timeline-current" class="mono">00:00:00.000</span><span class="timeline-spacer"></span><span id="timeline-duration" class="mono">{{ '%.3f' | format(v.duration_seconds or 0) }} 秒</span></div>
+    </div>
   </div>
   <div class="video-controls glass page-card">
     <div class="opsrow">
@@ -51,7 +59,7 @@
   </section>
   <aside class="video-bookmarks glass page-card">
     <h2><span class="ic" data-icon="ph:bookmarks"></span> 书签 <span id="bookmark-count">{{ bookmarks | length }}</span></h2>
-    <p class="hint">点击时间跳转；书签存在 TGL 数据库，全量导出会备份。PBF 只读导入不改原文件、不回写 PotPlayer。</p>
+    <p class="hint">书签存在 TGL 数据库，全量导出会备份；刻度只显示在 TGL 自定义时间轴。PBF 只读导入不改原文件、不回写 PotPlayer。</p>
     <form id="bookmark-form" class="opsrow">
       <input type="hidden" id="bookmark-id">
       <input type="number" id="bookmark-seconds" min="0" step="0.001" required title="书签时间（秒，支持毫秒）" placeholder="秒">
@@ -91,6 +99,89 @@ let lastSaved = 0;
 let mpvActive = false;
 let mpvSeconds = 0;
 let mpvDuration = 0;
+const timelineTrack = document.getElementById('timeline-track');
+const timelineSeek = document.getElementById('video-seek');
+const timelinePreview = document.getElementById('timeline-preview-video');
+const timelineHover = document.getElementById('timeline-hover');
+const timelinePlay = document.getElementById('timeline-play');
+let timelineDragging = false;
+let timelineHoverActive = false;
+let timelinePreviewLoaded = false;
+let timelinePreviewTarget = 0;
+function playbackDuration() {
+  if (mpvActive && mpvDuration > 0) return mpvDuration;
+  if (Number.isFinite(player.duration) && player.duration > 0) return player.duration;
+  return Number({{ v.duration_seconds or 0 }});
+}
+function playbackSeconds() { return mpvActive ? mpvSeconds : Number(player.currentTime || 0); }
+function renderTimeline() {
+  const duration = playbackDuration();
+  const fraction = duration > 0 ? Math.max(0, Math.min(1, playbackSeconds() / duration)) : 0;
+  if (!timelineDragging) timelineSeek.value = Math.round(fraction * 1000);
+  timelineTrack.style.setProperty('--progress', `${fraction * 100}%`);
+  document.getElementById('timeline-current').textContent = bookmarkTime(playbackSeconds());
+  document.getElementById('timeline-duration').textContent = bookmarkTime(duration);
+  const icon = timelinePlay.querySelector('.ic');
+  const playing = mpvActive ? !document.getElementById('mpv-state').textContent.includes('已暂停') : !player.paused;
+  const nextIcon = playing ? 'ph:pause' : 'ph:play';
+  if (icon.dataset.icon !== nextIcon) { icon.dataset.icon = nextIcon; icon.classList.remove('ic-loaded'); loadIcon(icon); }
+}
+function seekToTimeline(seconds) {
+  bookmarkJumpSeconds = null;
+  bookmarkJumpAt = 0;
+  if (mpvActive) mpvCommand('seek_absolute', seconds);
+  else player.currentTime = Math.max(0, Math.min(playbackDuration() || Infinity, seconds));
+  renderTimeline();
+}
+function renderTimelineMarkers(items) {
+  const holder = document.getElementById('timeline-markers');
+  holder.replaceChildren();
+  const duration = playbackDuration();
+  items.forEach(item => {
+    if (!(duration > 0)) return;
+    const marker = document.createElement('button');
+    marker.type = 'button'; marker.className = 'timeline-marker';
+    marker.style.left = `${Math.max(0, Math.min(100, Number(item.seconds) / duration * 100))}%`;
+    marker.dataset.seconds = item.seconds;
+    marker.title = `${bookmarkTime(Number(item.seconds))} · ${item.title || '未命名书签'}（TGL 库内书签）`;
+    marker.setAttribute('aria-label', marker.title);
+    marker.addEventListener('click', event => { event.stopPropagation(); seekToTimeline(Number(item.seconds)); });
+    holder.appendChild(marker);
+  });
+}
+function previewTimelineAt(fraction, label = '') {
+  const duration = playbackDuration();
+  if (!duration || !timelineHoverActive) return;
+  const seconds = Math.max(0, Math.min(duration, fraction * duration));
+  const rect = timelineTrack.getBoundingClientRect();
+  const popup = timelineHover;
+  popup.hidden = false;
+  popup.style.left = `${Math.max(85, Math.min(rect.width - 85, fraction * rect.width))}px`;
+  document.getElementById('timeline-hover-text').textContent = `${bookmarkTime(seconds)}${label ? ' · ' + label : ''}`;
+  timelinePreviewTarget = seconds;
+  if (!timelinePreviewLoaded) { timelinePreviewLoaded = true; timelinePreview.preload = 'metadata'; timelinePreview.load(); }
+  if (timelinePreview.readyState >= 1 && Math.abs(timelinePreview.currentTime - seconds) > .12) timelinePreview.currentTime = seconds;
+}
+timelinePreview.addEventListener('loadedmetadata', () => { timelinePreview.currentTime = Math.min(timelinePreviewTarget, timelinePreview.duration || timelinePreviewTarget); });
+timelineTrack.addEventListener('pointerenter', () => { timelineHoverActive = true; });
+timelineTrack.addEventListener('pointermove', event => {
+  const rect = timelineTrack.getBoundingClientRect();
+  const fraction = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+  const marker = event.target.closest('.timeline-marker');
+  previewTimelineAt(fraction, marker ? (marker.title.split('·')[1] || '').trim() : '');
+});
+timelineTrack.addEventListener('pointerleave', () => { timelineHoverActive = false; if (!timelineDragging) timelineHover.hidden = true; });
+timelineSeek.addEventListener('pointerdown', () => { timelineDragging = true; timelineHoverActive = true; });
+timelineSeek.addEventListener('input', () => { const fraction = Number(timelineSeek.value) / 1000; seekToTimeline(fraction * playbackDuration()); previewTimelineAt(fraction); });
+timelineSeek.addEventListener('change', () => { timelineDragging = false; if (!timelineHoverActive) timelineHover.hidden = true; renderTimeline(); });
+timelinePlay.addEventListener('click', () => { if (mpvActive) mpvCommand('pause'); else if (player.paused) player.play(); else player.pause(); });
+player.addEventListener('click', () => { player.focus(); if (player.paused) player.play(); else player.pause(); });
+player.addEventListener('timeupdate', renderTimeline);
+player.addEventListener('loadedmetadata', renderTimeline);
+player.addEventListener('play', renderTimeline);
+player.addEventListener('pause', renderTimeline);
+renderTimelineMarkers({{ bookmarks | tojson }});
+renderTimeline();
 function renderMpvState(state) {
   mpvActive = !!state.connected && Number(state.video_id) === vid;
   document.getElementById('mpv-controls').hidden = !mpvActive;
@@ -100,6 +191,8 @@ function renderMpvState(state) {
   document.getElementById('mpv-volume').value = Math.round(Number(state.volume || 0));
   document.getElementById('mpv-volume-value').textContent = Math.round(Number(state.volume || 0));
   document.getElementById('mpv-state').textContent = `已连接 · ${state.paused ? '已暂停' : '播放中'} · ${bookmarkTime(mpvSeconds)} / ${bookmarkTime(mpvDuration)} · ${state.muted ? '静音' : '音量 ' + Math.round(state.volume || 0) + '%'}`;
+  renderTimeline();
+  renderTimelineMarkers([...document.querySelectorAll('.bookmark-row')].map(row => ({seconds:Number(row.dataset.seconds),title:row.dataset.title})));
 }
 async function mpvCommand(action, value) {
   const j = await (await fetch(`/api/video_mpv_action/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,value})})).json();
@@ -156,6 +249,8 @@ function renderBookmarks(items) {
   items.sort((a, b) => a.seconds - b.seconds || a.id - b.id);
   bookmarkList.replaceChildren(...items.map(bookmarkElement));
   document.getElementById('bookmark-count').textContent = items.length;
+  renderTimelineMarkers(items);
+  renderTimeline();
 }
 function cancelBookmarkEdit() {
   document.getElementById('bookmark-id').value = '';
@@ -197,7 +292,7 @@ bookmarkList.addEventListener('click', async event => {
     document.getElementById('bookmark-title').focus();
   } else if (event.target.closest('.bookmark-delete')) {
     const j = await (await fetch(`/api/video_bookmarks/${vid}/${row.dataset.id}`, {method:'DELETE'})).json();
-    if (j.ok) { row.remove(); document.getElementById('bookmark-count').textContent = bookmarkList.children.length; }
+    if (j.ok) { row.remove(); document.getElementById('bookmark-count').textContent = bookmarkList.children.length; renderTimelineMarkers([...bookmarkList.children].map(row => ({seconds:Number(row.dataset.seconds),title:row.dataset.title}))); }
     tglToast((j.ok ? '✓ ' : '✗ ') + j.message, j.ok);
   }
 });
@@ -243,7 +338,7 @@ document.getElementById('video-mute').onclick = () => { player.muted = !player.m
 async function toggleVideoFullscreen() {
   if (mpvActive) { await mpvCommand('fullscreen'); return; }
   if (document.fullscreenElement) await document.exitFullscreen();
-  else await document.getElementById('main-video').requestFullscreen();
+  else await document.getElementById('video-stage').requestFullscreen();
 }
 document.getElementById('video-fullscreen').onclick = toggleVideoFullscreen;
 document.getElementById('video-mpv').onclick = async () => {

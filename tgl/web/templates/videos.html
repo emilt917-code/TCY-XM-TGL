@@ -2,6 +2,7 @@
 {% block title %}视频库{% endblock %}
 {% block content %}
 {% macro folder_nodes(nodes) %}<ul class="folder-tree">{% for node in nodes %}<li><a class="{% if folder == node.key %}active{% endif %}" href="{{ url_for('videos_page', folder=node.key, recursive='1' if recursive else '0') }}" title="浏览此物理目录；不改变文件位置">{{ node.name }}（{{ node.count }}）</a>{% if node.children %}{{ folder_nodes(node.children) }}{% endif %}</li>{% endfor %}</ul>{% endmacro %}
+{% macro video_pager() %}{% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}<div class="pager"><a class="pager-btn" href="{{ url_for('videos_page', page=page_info.page - 1, **pager_qs) }}" style="{% if page_info.page <= 1 %}visibility:hidden;{% endif %}">上一页</a><span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} 部</span><a class="pager-btn" href="{{ url_for('videos_page', page=page_info.page + 1, **pager_qs) }}" style="{% if page_info.page >= page_info.total_pages %}visibility:hidden;{% endif %}">下一页</a></div>{% endif %}{% endmacro %}
 <div class="video-head">
   <div>
     <h1><span class="ic" data-icon="ph:video-camera"></span> 视频库</h1>
@@ -38,11 +39,12 @@
   <details name="video-organization" {% if smart %}open{% endif %}><summary><span class="ic" data-icon="ph:funnel"></span> 智能文件夹</summary><p class="hint">动态筛选规则，不是实体目录或固定列表。</p><div class="smart-folder-links">{% for f in smart_folders %}<a class="mini {% if smart and smart.id == f.id %}active{% endif %}" href="{{ url_for('videos_page', smart=f.id) }}">{{ f.name }}</a>{% endfor %}</div><div class="opsrow"><input id="smart-name" placeholder="新智能文件夹名称"><button class="mini" id="create-smart-folder">保存筛选</button>{% if smart %}<button class="mini b-danger" id="delete-smart-folder">删除规则</button>{% endif %}</div></details>
 </div>
 <div class="video-scope glass"><span class="ic" data-icon="ph:folder-open"></span><span id="video-scope-path">{% if playlist %}播放列表 / {{ playlist.name }}{% elif smart %}智能文件夹 / {{ smart.name }}{% elif folder %}当前目录{% else %}全部视频{% endif %}</span><span class="hint">{{ videos | length }} 部</span></div>
-{% if videos %}<a class="mini" id="play-current-videos" href="/video/{{ videos[0].id }}?{{ queue_query[1:] if queue_query else '' }}" title="按当前目录/筛选/列表顺序生成播放队列，不自动新建播放列表"><span class="ic" data-icon="ph:play"></span> 播放当前结果（{{ videos | length }}）</a>{% endif %}
+{% if queue_videos %}<a class="mini" id="play-current-videos" href="/video/{{ queue_videos[0].id }}?{{ queue_query[1:] if queue_query else '' }}" title="按当前目录/筛选/列表完整顺序生成播放队列，不自动新建播放列表；分页不改变队列"><span class="ic" data-icon="ph:play"></span> 播放当前结果（{{ queue_videos | length }}）</a>{% endif %}
+{{ video_pager() }}
 <div class="video-grid">
 {% for v in videos %}
   <article class="video-card" data-vid="{{ v.id }}">
-    <a class="video-thumb-link {% if v.thumb_status != 'ok' %}loading{% endif %}" href="/video/{{ v.id }}" title="打开 {{ v.title }}" data-thumb-id="{{ v.id }}">
+    <a class="video-thumb-link {% if v.thumb_status != 'ok' %}loading{% endif %}" href="/video/{{ v.id }}" data-thumb-id="{{ v.id }}">
       <img class="video-poster" src="/video_cover/{{ v.id }}" alt="{{ v.title }} 缩略图" loading="lazy">
       <video class="video-thumb" muted playsinline preload="none" data-src="/media/video/{{ v.id }}" data-preview-seconds="{{ v.preview_seconds or 0 }}" data-duration="{{ v.duration_seconds or 0 }}" aria-label="{{ v.title }} 悬停预览，从上次预览位置继续"></video>
       <span class="video-duration">{{ v.duration_seconds | durationfmt }}</span>
@@ -60,9 +62,10 @@
   </article>
 {% endfor %}
 </div>
+{{ video_pager() }}
 {% if not videos %}<div class="empty">当前没有视频。请先在设置页添加视频扫描根目录并扫描，或放宽筛选条件。</div>{% endif %}
 <script>
-const currentVideoIds = {{ videos | map(attribute='id') | list | tojson }};
+const currentVideoIds = {{ queue_videos | map(attribute='id') | list | tojson }};
 const currentVideoFilters = {{ filters | tojson }};
 const organization = document.getElementById('video-organization');
 const organizationToggle = document.getElementById('organization-toggle');
@@ -111,6 +114,7 @@ function stopPreview() {
 }
 document.querySelectorAll('.video-thumb').forEach(video => {
   const bar = video.closest('.video-card').querySelector('.video-preview-progress');
+  video.loop = true;
   video.addEventListener('loadedmetadata', () => {
     const saved = Number(video.dataset.previewSeconds || 0);
     if (saved > 0 && saved < video.duration * .95) video.currentTime = saved;
@@ -135,7 +139,7 @@ document.querySelectorAll('.video-thumb').forEach(video => {
     video.src = video.dataset.src;
     video.play().catch(() => {});
   });
-  video.closest('.video-thumb-link').addEventListener('mouseleave', stopPreview);
+  video.closest('.video-card').addEventListener('mouseleave', stopPreview);
   function seekPreview() {
     if (!previewSeek || previewSeek.video !== video) return;
     previewSeek.fraction = Number(bar.value) / 1000;
@@ -151,7 +155,7 @@ document.querySelectorAll('.video-thumb').forEach(video => {
   bar.addEventListener('change', () => {
     if (!previewSeek || previewSeek.video !== video) return;
     seekPreview();
-    const resume = previewSeek.wasPlaying && video.closest('.video-thumb-link').matches(':hover');
+    const resume = previewSeek.wasPlaying;
     previewSeek = null;
     savePreviewPosition(video);
     if (resume) video.play().catch(() => {}); else stopPreview();

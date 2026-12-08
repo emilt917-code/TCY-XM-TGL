@@ -895,6 +895,8 @@ body.library-image { --library-accent:#a5d6a7; }
 button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { outline-color:var(--library-accent); }
 .launch-primary { border-left:3px solid var(--library-accent); }
 .card-platforms { display:flex;gap:3px;position:absolute;right:8px;bottom:8px;z-index:2; }
+.card-cover { position:relative;display:block; }
+.card-cover > img { display:block; }
 .card-platforms .platform-badge { position:static;opacity:.9; }
 .card-platforms .platform-badge.primary { outline:1px solid currentColor;outline-offset:1px; }
 .video-preview-progress { -webkit-appearance:none;appearance:none;display:block;width:100%;height:14px;min-height:14px;margin:0;padding:0;background:transparent;cursor:pointer;flex-shrink:0; }
@@ -938,3 +940,25 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
   .video-organization { display:none; }
   .video-organization.is-open { display:block;position:fixed;left:16px;top:116px;width:min(320px,calc(100vw - 32px));max-height:calc(100vh - 136px);overflow:auto;z-index:70;box-shadow:0 16px 50px #0008; }
 }
+
+/* TGL 自定义播放时间轴：数据库书签刻度 + 按需小画面；原生 video 控件不再重复显示。 */
+.video-stage { position:relative;background:#08090d; }
+.video-stage:fullscreen { display:flex;align-items:center;justify-content:center; }
+.video-stage:fullscreen #main-video { max-height:100vh; }
+.player-timeline { position:absolute;left:0;right:0;bottom:0;padding:18px 12px 8px;background:linear-gradient(transparent,rgba(0,0,0,.88));z-index:4; }
+.timeline-track { --progress:0%;position:relative;height:20px; }
+.timeline-track::before { content:'';position:absolute;left:0;right:0;top:7px;height:6px;border-radius:4px;background:rgba(255,255,255,.25); }
+.timeline-fill { position:absolute;left:0;top:7px;height:6px;width:var(--progress);border-radius:4px;background:#b39ddb;pointer-events:none; }
+.timeline-track::after { content:'';position:absolute;top:4px;left:var(--progress);width:12px;height:12px;margin-left:-6px;border-radius:50%;background:#fff;box-shadow:0 1px 5px #000;pointer-events:none;z-index:2; }
+#video-seek { position:absolute;inset:0;width:100%;height:20px;margin:0;opacity:0;cursor:pointer;z-index:3; }
+.timeline-track:focus-within { outline:1px solid #b39ddb;outline-offset:3px; }
+.timeline-marker { position:absolute;top:3px;width:7px;height:14px;margin-left:-3px;padding:0;border:0;border-radius:2px;background:#ffd166;box-shadow:0 0 0 1px #0008;z-index:4;cursor:pointer; }
+.timeline-marker:hover,.timeline-marker:focus-visible { background:#fff0a6;transform:scale(1.3); }
+.timeline-meta { display:flex;align-items:center;gap:8px;color:#eee;font-size:11px; }
+.timeline-meta #timeline-play { padding:2px 8px; }
+.timeline-spacer { flex:1; }
+.timeline-hover { position:absolute;bottom:52px;width:170px;transform:translateX(-50%);padding:5px;border:1px solid #777;background:#111722;border-radius:7px;box-shadow:0 5px 22px #000;z-index:8;pointer-events:none; }
+.timeline-hover[hidden] { display:none!important; }
+.timeline-hover video { width:160px;height:90px;object-fit:contain;background:#000;display:block; }
+.timeline-hover span { display:block;margin-top:4px;font-size:10px;color:#eee;white-space:nowrap;overflow:hidden;text-overflow:ellipsis; }
+@media(max-width:700px) { .timeline-hover { width:130px; } .timeline-hover video { width:120px;height:68px; } }

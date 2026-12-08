@@ -4,7 +4,7 @@ import zipfile
 
 from tgl.core.db import GameDB
 from tgl.core.paths import data_file
-from tgl.core.video_collections import filter_folder, folder_key, folder_tree, relative_folder
+from tgl.core.video_collections import filter_folder, folder_key, folder_tree, relative_folder, unique_roots
 from tgl.core.video_scanner import VideoEntry
 from tgl.web.app import create_app
 
@@ -22,6 +22,8 @@ def test_windows_physical_folder_projection_and_recursion():
     assert relative_folder(videos[2]["path"], roots[0]) is None
     assert folder_key(videos[3]["path"], roots) == "0:a"
     tree = folder_tree(videos, roots)
+    assert len(tree) == 2, "只能返回 Media/Media2 两个扫描根，不能把一级子目录重复提到顶层"
+    assert unique_roots([r"G:\Media", "g:/media/", r"G:\Media2"]) == [r"G:\Media", r"G:\Media2"]
     media = next(node for node in tree if node["key"] == "0:")
     assert media["count"] == 3 and media["children"][0]["name"] == "A"
     assert media["children"][0]["children"][0]["name"] == "B"

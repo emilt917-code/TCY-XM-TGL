@@ -697,8 +697,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         oplog.log("LIBRARY", f"切换媒体库：{library}")
         return redirect(url_for("index") if library == "game" else url_for("videos_page"))
 
-    def _video_query(params):
-        from tgl.core.video_collections import filter_folder, folder_tree
+    def _video_query(params, paginate: bool = False):
+        from tgl.core.video_collections import filter_folder, folder_tree, unique_roots
         filters = params.to_dict() if hasattr(params, "to_dict") else dict(params)
         smart_id = int(filters.get("smart") or 0)
         smart = vdb.smart_folder(smart_id) if smart_id else None
@@ -706,7 +706,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             raise ValueError("智能文件夹不存在")
         if smart:
             filters.update(smart["filters"])
-        roots = settings.get("video_scan_roots") or []
+        roots = unique_roots(settings.get("video_scan_roots") or [])
         folder = str(filters.get("folder") or "")
         recursive = str(filters.get("recursive", "1")) != "0"
         playlist_id = int(filters.get("playlist") or 0)
@@ -721,15 +721,28 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                               watched=str(filters.get("watched") or ""), sort=str(filters.get("sort") or "title"))
             videos = filter_folder(videos, roots, folder, recursive=recursive)
         queue = {key: filters[key] for key in ("playlist", "folder", "smart", "recursive", "q", "codec", "favorite", "watched", "sort") if filters.get(key) not in (None, "")}
+        queue_videos = videos
+        page_info = None
+        pager_qs = {}
+        if paginate:
+            page_size = int(settings.get("page_size") or 0)
+            total = len(videos)
+            total_pages = (total + page_size - 1) // page_size if page_size > 0 else 1
+            page = min(max(int(filters.get("page") or 1), 1), max(total_pages, 1))
+            if page_size > 0:
+                videos = videos[(page - 1) * page_size: page * page_size]
+            page_info = {"page": page, "total_pages": total_pages, "total": total, "page_size": page_size}
+            pager_qs = {key: value for key, value in filters.items() if key != "page"}
         return videos, {"filters": filters, "roots": roots, "folder": folder, "recursive": recursive,
-                        "playlist": playlist, "smart": smart,
+                        "playlist": playlist, "smart": smart, "queue_videos": queue_videos,
+                        "page_info": page_info, "pager_qs": pager_qs,
                         "folders": folder_tree([v for v in vdb.all() if v.get("status") == "active"], roots),
                         "queue_query": "&" + urlencode(queue) if queue else ""}
 
     @app.route("/videos")
     def videos_page():
         try:
-            videos, context = _video_query(request.args)
+            videos, context = _video_query(request.args, paginate=True)
         except (ValueError, TypeError) as e:
             return str(e), 400
         return render_template("videos.html", videos=videos, stats=vdb.stats(), codecs=vdb.codecs(), **context,

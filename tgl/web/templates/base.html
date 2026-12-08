@@ -105,5 +105,36 @@
   _icObserver.observe(document.body, {childList: true, subtree: true});
   </script>
   <footer class="foot">TGL v{{ version }} — TCY's General Library · 作者 {{ author }} · 数据存本地，联网抓取由你触发</footer>
+  {% if active_library in ('game', 'video', 'image') %}
+  <script>
+  /* 库滚动位置：按完整路径/筛选/页码分别记忆；后续图片库沿用同一机制。 */
+  (() => {
+    if (!/^\/(wall|videos|images)(?:$|\?)/.test(location.pathname + location.search)) return;
+    const key = `tgl:scroll:${location.pathname}${location.search}`;
+    let saved = 0, restoring = true, scheduled = false;
+    try { saved = Number(localStorage.getItem(key) || 0); } catch (_) {}
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    function save() {
+      if (restoring) return;
+      try { localStorage.setItem(key, String(Math.round(window.scrollY))); } catch (_) {}
+    }
+    function restore() {
+      if (!saved) { restoring = false; return; }
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        window.scrollTo({top: saved, behavior: 'instant'});
+        setTimeout(() => { restoring = false; }, 250);
+      }));
+    }
+    window.addEventListener('scroll', () => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => { scheduled = false; save(); });
+    }, {passive:true});
+    window.addEventListener('pagehide', () => { restoring = false; save(); });
+    window.addEventListener('pageshow', event => { if (event.persisted) restore(); });
+    restore();
+  })();
+  </script>
+  {% endif %}
 </body>
 </html>

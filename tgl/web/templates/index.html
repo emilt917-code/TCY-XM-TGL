@@ -202,11 +202,13 @@
 <div class="grid">
   {% for g in games %}
   <a class="card {% if g.status == 'missing' %}card-missing{% endif %}" href="{{ url_for('game_page', game_id=g.id) }}">
-    <img loading="lazy" src="{{ url_for('cover', game_id=g.id) }}" alt="">
-    {% if g.status == 'missing' %}<span class="missing-badge" title="目录已删除，可到设置页批量清理">目录已删除</span>{% endif %}
-    {% if g.play_status %}<span class="ps-badge ps-{{ g.play_status }}">{{ play_status_meta[g.play_status] }}</span>{% endif %}
-    <span class="card-platforms" title="平台归属：{{ g._platforms | map(attribute=platform_labels.get) | join(' / ') }}；彩色边框为主显示平台">{% for platform in g._platforms %}<span class="platform-badge platform-badge-{{ platform }} {% if platform == g.platform %}primary{% endif %}">{{ {'dlsite':'DL','fanza':'FZ','steam':'ST','vndb':'VN'}[platform] }}</span>{% endfor %}</span>
-    {% if g.has_update %}<span class="update-badge" title="DLsite 官方有更新（{{ g._ud }}），点进详情页可去下载新版">有新版</span>{% endif %}
+    <div class="card-cover">
+      <img loading="lazy" src="{{ url_for('cover', game_id=g.id) }}" alt="">
+      {% if g.status == 'missing' %}<span class="missing-badge" title="目录已删除，可到设置页批量清理">目录已删除</span>{% endif %}
+      {% if g.play_status %}<span class="ps-badge ps-{{ g.play_status }}">{{ play_status_meta[g.play_status] }}</span>{% endif %}
+      <span class="card-platforms" title="平台归属：{{ g._platforms | map(attribute=platform_labels.get) | join(' / ') }}；彩色边框为主显示平台">{% for platform in g._platforms %}<span class="platform-badge platform-badge-{{ platform }} {% if platform == g.platform %}primary{% endif %}">{{ {'dlsite':'DL','fanza':'FZ','steam':'ST','vndb':'VN'}[platform] }}</span>{% endfor %}</span>
+      {% if g.has_update %}<span class="update-badge" title="DLsite 官方有更新（{{ g._ud }}），点进详情页可去下载新版">有新版</span>{% endif %}
+    </div>
     <div class="card-body">
       <div class="rating">{% for i in range(5) %}{{ '★' if i < g.rating else '☆' }}{% endfor %}</div>
       <div class="title" title="{{ g.folder_name }}">{{ g.title_manual or g.title or g.folder_name }}</div>

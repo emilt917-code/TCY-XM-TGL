@@ -6,6 +6,18 @@ def _norm(path: str) -> str:
     return str(path or "").replace("\\", "/").rstrip("/").casefold()
 
 
+def unique_roots(roots: list[str]) -> list[str]:
+    """同一物理根的斜杠/大小写变体只保留一个，筛选与目录 key 共用同一序列。"""
+    result = []
+    seen = set()
+    for root in roots:
+        normalized = _norm(root)
+        if normalized and normalized not in seen:
+            seen.add(normalized)
+            result.append(root)
+    return result
+
+
 def relative_folder(path: str, root: str) -> str | None:
     """返回视频文件相对扫描根的父目录；不把扫描根外路径伪装成目录成员。"""
     raw, base = str(path or "").replace("\\", "/"), str(root or "").replace("\\", "/").rstrip("/")
@@ -49,7 +61,8 @@ def folder_tree(videos: list[dict], roots: list[str]) -> list[dict]:
         parent = f"{node['key'].split(':', 1)[0]}:{parent_rel}" if node["path"] else ""
         if parent and parent in nodes:
             nodes[parent]["children"].append(node)
-    return sorted((attach(n) for key, n in nodes.items() if "/" not in key[len(key.split(":", 1)[0]) + 1:]), key=lambda x: x["name"].casefold())
+    # 只有 rel 为空的扫描根本身是顶层；一级子目录已 attach 到根节点，不能再次返回。
+    return sorted((attach(n) for key, n in nodes.items() if key.endswith(":")), key=lambda x: x["name"].casefold())
 
 
 def filter_folder(videos: list[dict], roots: list[str], selected: str, recursive: bool = True) -> list[dict]:
