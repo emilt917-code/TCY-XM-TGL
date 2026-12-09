@@ -62,7 +62,8 @@ def ensure_thumbnail_cache_version(settings, vdb) -> bool:
 def generate_thumbnail(video: dict, data_file_fn, ffmpeg_bin: str = "ffmpeg",
                        force: bool = False) -> tuple[str, str]:
     """返回 (状态, 路径或错误)。失败写状态，避免墙每次刷新都重复解码。"""
-    if video.get("thumb_path") and os.path.isfile(video["thumb_path"]) and not force:
+    if video.get("thumb_status") == "ok" and video.get("thumb_path") \
+            and os.path.isfile(video["thumb_path"]) and not force:
         return "ok", video["thumb_path"]
     if video.get("thumb_status") == "error" and not force:
         return "error", video.get("thumb_error") or "缩略图失败"

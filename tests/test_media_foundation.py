@@ -182,6 +182,31 @@ def test_thumbnail_cache_migration_is_lazy_and_only_once(tmp_path):
     db.close()
 
 
+def test_pending_thumbnail_regenerates_even_when_legacy_file_exists(tmp_path, monkeypatch):
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "tool"))
+    source = tmp_path / "a.mp4"
+    source.write_bytes(b"fake")
+    legacy = tmp_path / "legacy.jpg"
+    legacy.write_bytes(b"old")
+    seen = []
+
+    def fake_run(args, **kwargs):
+        seen.append(args)
+        with open(args[-1], "wb") as f:
+            f.write(b"new midpoint")
+        return subprocess.CompletedProcess(args, 0, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    status, out = generate_thumbnail(
+        {"id": 1, "path": str(source), "duration_seconds": 4,
+         "thumb_status": "pending", "thumb_path": str(legacy)}, data_file)
+    assert status == "ok"
+    assert out != str(legacy)
+    assert open(out, "rb").read() == b"new midpoint"
+    assert legacy.read_bytes() == b"old"
+    assert seen and seen[0][seen[0].index("-ss") + 1] == "1.900"
+
+
 def test_video_routes_range_and_personal_actions(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
     vdb = app.config["VIDEO_DB"]
