@@ -87,3 +87,20 @@ def test_scrape_binding_poster_fallback_and_backup_boundary(tmp_path, monkeypatc
         payload = json.loads(z.read("TGL全量导出.json"))
     assert not {"poster_path", "poster_status", "poster_error", "poster_source_url"} & set(payload["videos"][0])
     assert not any(name.startswith("video_posters/") for name in z.namelist())
+
+
+def test_scrape_download_poster_option_defaults_on_and_can_skip(tmp_path, monkeypatch):
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "tool"))
+    app = create_app(str(tmp_path / "db.sqlite"), str(tmp_path / "settings.json"))
+    app.config["TESTING"] = True
+    vdb = VideoDB(app.config["DB"].conn)
+    vid = vdb.upsert(entry(tmp_path / "media" / "clip.mp4"))
+    detail = '<meta property="og:title" content="ADN-476 Test"><meta property="og:image" content="https://c0.jdbstatic.com/a.jpg">'
+    with patch("tgl.web.app.download_video_poster") as poster:
+        result = app.test_client().post(f"/api/video_scrape/{vid}", json={
+            "action": "import_html", "provider": "javdb", "kind": "detail", "id": "/v/test",
+            "html": detail, "download_poster": False}).get_json()
+    assert result["ok"] and result["poster_status"] == "disabled"
+    assert not poster.called and vdb.get(vid)["scrape_provider"] == "javdb"
+    page = app.test_client().get(f"/video/{vid}").get_data(as_text=True)
+    assert 'id="scrape-download-poster" checked' in page

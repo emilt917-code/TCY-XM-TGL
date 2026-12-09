@@ -51,7 +51,7 @@ class VideoBatchScrapeRunner:
             json.dump(data, f, ensure_ascii=False, indent=2)
         os.replace(temp, self.path)
 
-    def start(self, provider: str, ids: list[int], apply_title: bool = False):
+    def start(self, provider: str, ids: list[int], apply_title: bool = False, download_poster: bool = True):
         with self._lock:
             if self._thread and self._thread.is_alive():
                 return False
@@ -61,7 +61,7 @@ class VideoBatchScrapeRunner:
             if not videos:
                 raise ValueError("没有可预览的视频")
             data = {"id": uuid.uuid4().hex, "provider": provider, "status": "running", "apply_title": bool(apply_title),
-                    "items": [{"video_id": v["id"], "title": v["title"], "path": v["path"], "query": v["title"], "state": "pending", "candidates": [], "selected": 0, "confidence": 0, "reason": "", "error": ""} for v in videos],
+                    "download_poster": bool(download_poster), "items": [{"video_id": v["id"], "title": v["title"], "path": v["path"], "query": v["title"], "state": "pending", "candidates": [], "selected": 0, "confidence": 0, "reason": "", "error": ""} for v in videos],
                     "logs": []}
             self._write(data)
             self._cancel = False
@@ -146,5 +146,6 @@ class VideoBatchScrapeRunner:
                 raise ValueError("没有可应用的候选")
             # 暂不预览的数据一律不变；调用方复用单部绑定/海报下载。
             for item in targets:
-                binder(item["video_id"], data["provider"], item["candidates"][item["selected"]], data["apply_title"])
+                binder(item["video_id"], data["provider"], item["candidates"][item["selected"]],
+                       data["apply_title"], data.get("download_poster", True))
             return len(targets)

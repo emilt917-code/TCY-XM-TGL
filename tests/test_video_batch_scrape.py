@@ -62,3 +62,17 @@ def test_batch_api_cancel_does_not_recomplete(tmp_path, monkeypatch):
         assert status["status"] == "cancelled"
         assert client.post("/api/video_batch_scrape/apply", json={"video_ids": [1]}).status_code == 400
     assert not app.config["VIDEO_DB"].get(1)["scrape_provider"]
+
+
+def test_batch_download_poster_option_persists_and_skips_download(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    runner = app.config["VIDEO_BATCH_SCRAPER"]
+    with patch.object(VideoScraperRegistry, "search", classmethod(lambda cls, provider, query, settings=None: FetchResult(ok=True, platform=provider, code=query, meta={"candidates": [candidate()]}))):
+        assert runner.start("javbus", [1], download_poster=False)
+        runner._thread.join(3)
+    assert runner.status()["download_poster"] is False
+    with patch.object(VideoScraperRegistry, "details", classmethod(lambda cls, provider, ident, settings=None: FetchResult(ok=True, platform=provider, code=ident, meta=candidate(ident)))), \
+         patch("tgl.web.app.download_video_poster") as poster:
+        result = app.test_client().post("/api/video_batch_scrape/apply", json={"video_ids": [1]}).get_json()
+    assert result["ok"] and result["count"] == 1
+    assert not poster.called and app.config["VIDEO_DB"].get(1)["scrape_provider"] == "javbus"

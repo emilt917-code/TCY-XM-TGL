@@ -268,10 +268,11 @@ class JavDbScraper(VideoScraper):
 class JavBusScraper(JavDbScraper):
     min_interval = 2.0
 
-    def __init__(self, base_url="https://www.javbus.com"):
+    def __init__(self, base_url="https://www.javbus.com", browser_path=""):
         super().__init__(base_url)
+        self.browser_path = str(browser_path or "").strip()
 
-    def _request(self, url):
+    def _http_request(self, url):
         response = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
         if response.status_code in (401, 403, 503):
             raise ValueError(f"JavBus 返回 HTTP {response.status_code}，不自动绕过验证")
@@ -279,8 +280,23 @@ class JavBusScraper(JavDbScraper):
         response.encoding = "utf-8"
         raw = response.text
         if "Age Verification JavBus" in raw or "/doc/driver-verify" in raw:
-            raise ValueError("JavBus 需要正常浏览器完成年龄确认；可粘贴详情页 HTML 离线绑定")
+            raise ValueError("普通 HTTP 请求遇到年龄验证页")
         return raw
+
+    def _request(self, url):
+        try:
+            return self._http_request(url)
+        except (requests.RequestException, ValueError) as http_error:
+            # 不点击确认、不注入 Cookie；真实浏览器也遇验证页时仍失败。
+            from .browser_html import fetch_browser_html
+            from .paths import data_file
+            try:
+                raw = fetch_browser_html(url, data_file("browser_profiles/javbus"), browser_path=self.browser_path)
+            except ValueError as browser_error:
+                raise ValueError(f"{http_error}；浏览器自动获取也失败：{browser_error}；可粘贴详情页 HTML 离线绑定") from browser_error
+            if "Age Verification JavBus" in raw or "/doc/driver-verify" in raw:
+                raise ValueError("浏览器自动获取也遇到年龄验证页，不自动点击或绕过；可粘贴详情页 HTML 离线绑定")
+            return raw
 
     def _candidate(self, ident, title, poster="", source="", code="", date="", director="", studio="", genres=None, actors=None):
         return _meta("javbus", ident, title, original_title=code, year=date[:4], release_date=date,

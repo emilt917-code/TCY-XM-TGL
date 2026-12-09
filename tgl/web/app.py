@@ -845,8 +845,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def video_scan_status():
         return jsonify(_video_scan_runner.status())
 
-    def _bind_scrape(video_id: int, provider: str, meta: dict, apply_title: bool) -> dict:
+    def _bind_scrape(video_id: int, provider: str, meta: dict, apply_title: bool, download_poster: bool = True) -> dict:
         vdb.save_scrape(video_id, provider, meta, apply_title=apply_title)
+        if not download_poster:
+            return {"poster_status": "disabled", "poster_message": "按选项未下载海报，保留现有缩略图"}
         status, value, source_url = download_video_poster(video_id, provider, meta.get("poster_url") or "", data_file)
         vdb.set_poster(video_id, status, value, source_url)
         oplog.log("VIDEO-POSTER", f"#{video_id} {provider}/{meta['id']} 海报 {status}：{value if status != 'ok' else source_url}")
@@ -857,7 +859,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         data = request.get_json(silent=True) or {}
         try:
             ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))[:200]
-            started = video_batch_scraper.start(str(data.get("provider") or ""), ids, bool(data.get("apply_title")))
+            started = video_batch_scraper.start(str(data.get("provider") or ""), ids, bool(data.get("apply_title")),
+                                                bool(data.get("download_poster", True)))
             if not started:
                 return jsonify({"ok": False, "message": "预览队列正在运行"}), 400
             oplog.log("VIDEO-BATCH-SCRAPE", f"开始 {len(ids)} 部预览，不改写资料")
@@ -889,11 +892,11 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         try:
             ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))[:200]
             from tgl.core.video_scrapers import VideoScraperRegistry
-            def apply_selected(video_id, provider, candidate, apply_title):
+            def apply_selected(video_id, provider, candidate, apply_title, download_poster):
                 detail = VideoScraperRegistry.details(provider, candidate["id"], settings)
                 if not detail.ok:
                     raise ValueError(f"#{video_id} 详情获取失败：{detail.error}")
-                _bind_scrape(video_id, provider, detail.meta, apply_title)
+                _bind_scrape(video_id, provider, detail.meta, apply_title, download_poster=download_poster)
             count = video_batch_scraper.apply(ids, apply_selected)
             oplog.log("VIDEO-BATCH-SCRAPE", f"明确应用 {count} 部候选")
             return jsonify({"ok": True, "count": count, "message": f"已应用 {count} 部；未勾选视频未改变"})
@@ -947,7 +950,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 scraper = VideoScraperRegistry.get(provider, settings)
                 if data.get("kind") == "detail":
                     meta = scraper.import_detail_html(str(data.get("id") or ""), raw)
-                    poster = _bind_scrape(video_id, provider, meta, bool(data.get("apply_title")))
+                    poster = _bind_scrape(video_id, provider, meta, bool(data.get("apply_title")),
+                                          bool(data.get("download_poster", True)))
                     oplog.log("VIDEO-SCRAPE-HTML", f"#{video_id} 通过浏览器 HTML 绑定 {meta['id']}")
                     return jsonify({"ok": True, "message": "已从粘贴页面绑定资料；" + poster["poster_message"], "scrape": meta, **poster})
                 candidates = scraper.parse_search_html(str(data.get("query") or video["title"]), raw).meta["candidates"]
@@ -968,7 +972,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     if not detail.ok:
                         return jsonify({"ok": False, "message": detail.error or "首选详情获取失败", "can_import_html": True,
                                         "browser_url": candidates[0]["source_url"], "candidates": candidates}), 502
-                    poster = _bind_scrape(video_id, provider, detail.meta, bool(data.get("apply_title")))
+                    poster = _bind_scrape(video_id, provider, detail.meta, bool(data.get("apply_title")),
+                                          bool(data.get("download_poster", True)))
                     oplog.log("VIDEO-SCRAPE", f"#{video_id} JavBus 自动绑定首选 {detail.meta['id']}")
                     return jsonify({"ok": True, "provider": provider, "query": query, "candidates": candidates,
                                     "auto_applied": True, "scrape": detail.meta,
@@ -981,7 +986,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     return jsonify({"ok": False, "message": result.error or "候选详情获取失败"}), 502
                 meta = result.meta
                 apply_title = bool(data.get("apply_title"))
-                poster = _bind_scrape(video_id, provider, meta, apply_title)
+                poster = _bind_scrape(video_id, provider, meta, apply_title,
+                                      bool(data.get("download_poster", True)))
                 oplog.log("VIDEO-SCRAPE", f"#{video_id} 绑定 {provider}/{meta['id']}；改标题={apply_title}")
                 return jsonify({"ok": True, "message": "刮削资料已绑定" + ("，标题已更新" if apply_title else "，原标题保留") + "；" + poster["poster_message"],
                                 "scrape": meta, "title": vdb.get(video_id)["title"], **poster})

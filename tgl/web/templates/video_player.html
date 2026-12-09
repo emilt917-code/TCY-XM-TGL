@@ -56,7 +56,7 @@
   </section>
   <section class="video-scraper glass page-card">
     <h2><span class="ic" data-icon="ph:sparkle"></span> 视频资料与刮削</h2>
-    <p class="hint">本地信息优先，模糊候选需人工确认；绑定资料默认不改标题。普通电影/剧集用 TMDB，剧集可用 TVmaze，动画用 AniList，番号用 JavDB。</p>
+    <p class="hint">本地信息优先，模糊候选需人工确认；绑定资料默认不改标题。普通电影/剧集用 TMDB，剧集可用 TVmaze，动画用 AniList，番号用 JavDB/JavBus。JavBus 普通 HTTP 遇到验证页时，会调用本机已安装的 Chrome/Edge（独立工具配置，不读个人浏览器配置，不自动点击验证）；首次可能多等数秒，请保持正常浏览器能打开站点。刮削成功默认下载海报，取消下方勾选则只绑定资料。</p>
     {% if v.scrape %}<div class="scrape-current"><strong>已绑定：{{ scrape_providers.get(v.scrape_provider, '本地 NFO' if v.scrape_provider == 'nfo' else v.scrape_provider) }} / {{ v.scrape_id }}</strong>{% if v.poster_status == 'ok' and v.poster_path %}<img src="/video_cover/{{ v.id }}" alt="本地刮削海报" loading="lazy">{% elif v.scrape.poster_url %}<img src="{{ v.scrape.poster_url }}" alt="远程刮削封面（可能无法加载）" loading="lazy" referrerpolicy="no-referrer">{% endif %}<div>{{ v.scrape.title }}{% if v.scrape.year %}（{{ v.scrape.year }}）{% endif %}</div><p class="hint">{% if v.poster_status == 'ok' %}海报已存工具目录，视频墙优先展示。{% elif v.poster_status == 'error' %}海报未替换，保留原视频缩略图：{{ v.poster_error }}{% else %}海报未下载，保留原视频缩略图。{% endif %}</p>{% if v.scrape.overview %}<details><summary>简介</summary><p>{{ v.scrape.overview }}</p></details>{% endif %}</div>{% endif %}
     <div class="opsrow scrape-search-row"><select id="scrape-provider" title="按媒体类型选择数据源">{% for key, label in scrape_providers.items() %}<option value="{{ key }}" {% if v.scrape_provider == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select><input id="scrape-query" value="{{ v.title_manual or v.title_scan }}" placeholder="标题、年份或明确番号"><button class="mini" id="scrape-search" type="button">搜索候选</button></div>
     <details class="nfo-tools">
@@ -66,6 +66,7 @@
       <p id="nfo-result" class="hint" aria-live="polite"></p>
     </details>
     <label class="fenable"><input type="checkbox" id="scrape-apply-title">确认绑定时将候选标题应用到 TGL 显示标题（不改文件名）</label>
+    <label class="fenable" title="默认下载到工具目录；取消则只绑定资料，不新增海报下载，保留现有缩略图"><input type="checkbox" id="scrape-download-poster" checked>刮削成功后下载海报（默认）</label>
     <div id="scrape-status" class="hint" aria-live="polite"></div>
     <div class="opsrow"><button class="mini" id="scrape-import-toggle" type="button" title="直连遇到反爬挑战时，用你正常浏览器已打开的 JavDB 页面导入；不自动绕过验证">浏览器打开 / HTML 导入</button></div>
     <div id="scrape-html-panel" hidden class="scrape-html-panel">
@@ -653,7 +654,7 @@ document.getElementById('scrape-search').addEventListener('click', async () => {
   const provider = document.getElementById('scrape-provider').value;
   scrapeStatus.textContent = '正在搜索候选…';
   try {
-    const response = await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'search',provider,query})});
+    const response = await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'search',provider,query,download_poster:document.getElementById('scrape-download-poster').checked})});
     const result = await response.json();
     if (!result.ok) {
       scrapeStatus.textContent = result.message;
@@ -722,7 +723,7 @@ document.getElementById('scrape-html-import').addEventListener('click', async ev
   const kind = document.getElementById('scrape-html-kind').value;
   if (kind === 'detail' && !selectedScrape) { scrapeStatus.textContent = '请先从搜索结果选择候选'; button.disabled = false; return; }
   try {
-    const result = await (await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'import_html',provider:document.getElementById('scrape-provider').value,kind,html:document.getElementById('scrape-html').value,query:document.getElementById('scrape-query').value.trim(),id:selectedScrape?.id,apply_title:document.getElementById('scrape-apply-title').checked})})).json();
+    const result = await (await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'import_html',provider:document.getElementById('scrape-provider').value,kind,html:document.getElementById('scrape-html').value,query:document.getElementById('scrape-query').value.trim(),id:selectedScrape?.id,apply_title:document.getElementById('scrape-apply-title').checked,download_poster:document.getElementById('scrape-download-poster').checked})})).json();
     scrapeStatus.textContent = result.message || (kind === 'search' ? `解析到 ${result.candidates?.length || 0} 个候选` : '');
     if (result.ok && kind === 'search') { scrapeImportMode = true; renderScrapeCandidates(result.candidates, true); }
     if (result.ok && kind === 'detail') setTimeout(() => location.reload(), 600);
@@ -746,7 +747,7 @@ async function applyScrape(candidate, button) {
   }
   scrapeStatus.textContent = '正在获取候选详情并绑定…';
   try {
-    const response = await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'apply',provider:candidate.provider,id:candidate.id,apply_title:document.getElementById('scrape-apply-title').checked})});
+    const response = await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'apply',provider:candidate.provider,id:candidate.id,apply_title:document.getElementById('scrape-apply-title').checked,download_poster:document.getElementById('scrape-download-poster').checked})});
     const result = await response.json();
     scrapeStatus.textContent = result.message;
     if (result.ok) setTimeout(() => location.reload(), 600);
