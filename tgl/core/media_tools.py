@@ -42,6 +42,23 @@ def placeholder_svg(text: str = "视频") -> str:
             f"<text x='320' y='300' text-anchor='middle' fill='#aaa' font-size='20'>{escape(text)}</text></svg>")
 
 
+THUMBNAIL_CACHE_VERSION = 2
+
+
+def ensure_thumbnail_cache_version(settings, vdb) -> bool:
+    """旧片头缓存只做一次懒迁移：看到时重生成，不全库跑任务。"""
+    try:
+        current = int(settings.get("thumbnail_cache_version") or 0)
+    except (TypeError, ValueError):
+        current = 0
+    if current >= THUMBNAIL_CACHE_VERSION:
+        return False
+    vdb.conn.execute("UPDATE videos SET thumb_status='pending',thumb_error=''")
+    vdb.conn.commit()
+    settings.update(thumbnail_cache_version=THUMBNAIL_CACHE_VERSION)
+    return True
+
+
 def generate_thumbnail(video: dict, data_file_fn, ffmpeg_bin: str = "ffmpeg",
                        force: bool = False) -> tuple[str, str]:
     """返回 (状态, 路径或错误)。失败写状态，避免墙每次刷新都重复解码。"""

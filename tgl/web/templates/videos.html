@@ -63,6 +63,7 @@
   <p class="hint">只获取候选，不立即修改资料。精确番号/标题标为可应用，其余需人工核对；选中并明确应用后才获取详情与绑定。海报默认下载，取消勾选则只绑定。JavBus 遇到验证页会尝试本机 Chrome/Edge，需已安装浏览器且站点可访问；仍失败会停止并保留 HTML 导入，不会无限重试。</p>
   <div class="opsrow">
     <select id="batch-scrape-provider" title="批量预览数据源">{% for key,label in scrape_providers.items() %}<option value="{{ key }}" {% if key == 'javbus' %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <label class="fenable" title="只勾选或取消当前页全部视频；半选时显示中间状态"><input type="checkbox" id="video-batch-select-all" {% if not videos %}disabled{% endif %}>全选当前页（<span id="video-batch-selected-count">0</span>/<span id="video-batch-total-count">{{ videos | length }}</span>）</label>
     <button class="mini" id="batch-scrape-start" data-video-ids="{{ videos | map(attribute='id') | list | tojson }}">预览当前页（{{ videos | length }}）</button>
     <button class="mini" id="batch-scrape-filtered" data-video-ids="{{ queue_videos | map(attribute='id') | list | tojson }}" title="使用当前目录/筛选的完整结果，最多取前200部">预览当前筛选（{{ queue_videos | length }}）</button>
     <button class="mini" id="batch-scrape-stop">停止预览</button>
@@ -293,6 +294,20 @@ async function startBatchScrape(ids) {
     if (!batchScrapeTimer) batchScrapeTimer = setInterval(pollBatchScrape,1500);
   } catch (e) { tglToast('✗ '+e.message,false); }
 }
+const batchSelectAll = document.getElementById('video-batch-select-all');
+const batchSelectBoxes = [...document.querySelectorAll('.video-batch-select')];
+function syncBatchSelectAll() {
+  const count = batchSelectBoxes.filter(input => input.checked).length;
+  document.getElementById('video-batch-selected-count').textContent = count;
+  batchSelectAll.checked = count > 0 && count === batchSelectBoxes.length;
+  batchSelectAll.indeterminate = count > 0 && count < batchSelectBoxes.length;
+}
+batchSelectAll.addEventListener('change', () => {
+  batchSelectBoxes.forEach(input => { input.checked = batchSelectAll.checked; });
+  syncBatchSelectAll();
+});
+batchSelectBoxes.forEach(input => input.addEventListener('change', syncBatchSelectAll));
+syncBatchSelectAll();
 document.getElementById('batch-scrape-start').onclick = event => {
   const selected = [...document.querySelectorAll('.video-batch-select:checked')].map(input => Number(input.value));
   startBatchScrape(selected.length ? selected : event.currentTarget.dataset.videoIds ? JSON.parse(event.currentTarget.dataset.videoIds) : []);

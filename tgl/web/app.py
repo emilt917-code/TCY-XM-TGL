@@ -16,7 +16,7 @@ from tgl.core.db import GameDB
 from tgl.core import dlsite as dlsite_mod
 from tgl.core.paths import data_file
 from tgl.core.media_db import VideoDB, VIDEO_FILTER_KEYS
-from tgl.core.media_tools import capabilities, generate_thumbnail, placeholder_svg, resolve_media_binary
+from tgl.core.media_tools import capabilities, ensure_thumbnail_cache_version, generate_thumbnail, placeholder_svg, resolve_media_binary
 from tgl.core.mpv_ipc import MpvController, MpvError
 from tgl.core.nfo import discover_nfo, parse_nfo, build_nfo
 from tgl.core.thumb_runner import ThumbnailRunner
@@ -272,6 +272,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     thumb_runner = ThumbnailRunner(vdb, data_file)
     bookmark_thumb_runner = BookmarkThumbRunner(vdb, data_file)
     video_batch_scraper = VideoBatchScrapeRunner(vdb, settings, data_file)
+    ensure_thumbnail_cache_version(settings, vdb)
     app.config["VIDEO_BATCH_SCRAPER"] = video_batch_scraper
     _video_scan_runner = VideoScanRunner(vdb, settings)
     @app.context_processor
@@ -849,7 +850,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         vdb.save_scrape(video_id, provider, meta, apply_title=apply_title)
         if not download_poster:
             return {"poster_status": "disabled", "poster_message": "按选项未下载海报，保留现有缩略图"}
-        status, value, source_url = download_video_poster(video_id, provider, meta.get("poster_url") or "", data_file)
+        status, value, source_url = download_video_poster(video_id, provider, meta.get("poster_url") or "", data_file,
+                                                          source_page=meta.get("source_url") or "")
         vdb.set_poster(video_id, status, value, source_url)
         oplog.log("VIDEO-POSTER", f"#{video_id} {provider}/{meta['id']} 海报 {status}：{value if status != 'ok' else source_url}")
         return {"poster_status": status, "poster_message": "海报已下载到工具目录，视频墙将优先使用" if status == "ok" else value}

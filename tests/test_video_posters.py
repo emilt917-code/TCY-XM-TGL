@@ -104,3 +104,14 @@ def test_scrape_download_poster_option_defaults_on_and_can_skip(tmp_path, monkey
     assert not poster.called and vdb.get(vid)["scrape_provider"] == "javdb"
     page = app.test_client().get(f"/video/{vid}").get_data(as_text=True)
     assert 'id="scrape-download-poster" checked' in page
+
+
+def test_javbus_poster_uses_browser_headers_and_source_referer(tmp_path):
+    with patch("tgl.core.video_posters.requests.get", return_value=Response(image_bytes())) as get:
+        status, _, _ = download_video_poster(
+            1, "javbus", "https://www.javbus.com/pics/cover/example_b.jpg",
+            lambda name: str(tmp_path / name), source_page="https://www.javbus.com/HUNTB-202")
+    assert status == "ok"
+    headers = get.call_args.kwargs["headers"]
+    assert headers["Referer"] == "https://www.javbus.com/HUNTB-202"
+    assert "Chrome/" in headers["User-Agent"] and "TGL/" not in headers["User-Agent"]

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 from tgl.core.db import GameDB
 from tgl.core.media_db import VideoDB
-from tgl.core.media_tools import generate_thumbnail
+from tgl.core.media_tools import ensure_thumbnail_cache_version, generate_thumbnail
 from tgl.core.paths import data_file
 from tgl.core.settings import Settings
 from tgl.core.video_scanner import VideoEntry, VideoScanRunner, probe_video
@@ -161,6 +161,25 @@ def test_thumbnail_only_writes_tool_directory(tmp_path, monkeypatch):
     assert status == "ok" and out.startswith(str(tmp_path / "tool"))
     assert not out.startswith(str(source_dir))
     assert seen_args[0][seen_args[0].index("-ss") + 1] == "49.900"
+
+
+def test_thumbnail_cache_migration_is_lazy_and_only_once(tmp_path):
+    db = GameDB(str(tmp_path / "db.sqlite"))
+    vdb = VideoDB(db.conn)
+    source = tmp_path / "a.mp4"
+    source.write_bytes(b"fake")
+    vid = vdb.upsert(_entry(source))
+    vdb.set(vid, thumb_path=str(tmp_path / "old.jpg"), thumb_status="ok")
+    settings = Settings(str(tmp_path / "settings.json"))
+    assert ensure_thumbnail_cache_version(settings, vdb) is True
+    migrated = vdb.get(vid)
+    assert migrated["thumb_status"] == "pending" and migrated["thumb_error"] == ""
+    assert migrated["thumb_path"] == str(tmp_path / "old.jpg")
+    assert settings.get("thumbnail_cache_version") == 2
+    vdb.set(vid, thumb_status="ok")
+    assert ensure_thumbnail_cache_version(settings, vdb) is False
+    assert vdb.get(vid)["thumb_status"] == "ok"
+    db.close()
 
 
 def test_video_routes_range_and_personal_actions(tmp_path, monkeypatch):

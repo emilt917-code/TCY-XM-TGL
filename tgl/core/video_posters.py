@@ -21,7 +21,7 @@ MAX_POSTER_BYTES = 12 * 1024 * 1024
 MAX_POSTER_PIXELS = 40_000_000
 
 
-def download_video_poster(video_id: int, provider: str, url: str, data_file_fn) -> tuple[str, str, str]:
+def download_video_poster(video_id: int, provider: str, url: str, data_file_fn, source_page: str = "") -> tuple[str, str, str]:
     """返回 status/value/source_url；value 成功是路径，失败是精简错误。"""
     if not url:
         return "empty", "该资料没有海报", ""
@@ -34,9 +34,16 @@ def download_video_poster(video_id: int, provider: str, url: str, data_file_fn) 
     os.makedirs(out_dir, exist_ok=True)
     temp = os.path.join(out_dir, f"video_{video_id}_{uuid.uuid4().hex}.tmp")
     final = os.path.join(out_dir, f"video_{video_id}.jpg")
+    headers = {"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)", "Accept": "image/*"}
+    if provider == "javbus":
+        headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.130 Safari/537.36"
+        source = urlsplit(source_page)
+        source_host = (source.hostname or "").casefold()
+        headers["Referer"] = source_page if source.scheme == "https" and (
+            source_host == "javbus.com" or source_host.endswith(".javbus.com")) else "https://www.javbus.com/"
     try:
         with requests.get(url, timeout=(8, 20), stream=True, allow_redirects=False,
-                          headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)", "Accept": "image/*"}) as response:
+                          headers=headers) as response:
             if response.status_code != 200:
                 return "error", f"海报下载 HTTP {response.status_code}", ""
             length = int(response.headers.get("Content-Length") or 0)
