@@ -1003,6 +1003,35 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return jsonify({"ok": True, "provider": video.get("scrape_provider") or "",
                         "id": video.get("scrape_id") or "", "scrape": meta})
 
+    def _import_video_nfo(video, apply_title=False):
+        found = discover_nfo(video["path"])
+        if not found:
+            raise FileNotFoundError("未找到视频同目录的 视频名.nfo / 视频名.扩展名.nfo")
+        meta = parse_nfo(found["path"])
+        vdb.save_scrape(video["id"], "nfo", meta, apply_title=apply_title)
+        return found, meta
+
+    def _export_video_nfo(video):
+        try:
+            meta = json.loads(video.get("scrape_json") or "{}")
+        except ValueError:
+            meta = {}
+        if not meta.get("title"):
+            raise ValueError("请先绑定资料，再导出 NFO")
+        folder = data_file("nfo_exports")
+        os.makedirs(folder, exist_ok=True)
+        import tempfile
+        fd, temporary = tempfile.mkstemp(prefix=".video-", suffix=".nfo.tmp", dir=folder)
+        try:
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(build_nfo(meta))
+            target = os.path.join(folder, f"video-{video['id']}.nfo")
+            os.replace(temporary, target)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
+        return target, f"/api/video_nfo_export/{video['id']}/download"
+
     @app.route("/api/video_nfo/<int:video_id>", methods=["POST"])
     def api_video_nfo(video_id: int):
         video = vdb.get(video_id)
@@ -1012,40 +1041,82 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         action = str(data.get("action") or "import")
         try:
             if action == "import":
-                found = discover_nfo(video["path"])
-                if not found:
-                    return jsonify({"ok": False, "message": "未找到视频同目录的 视频名.nfo / 视频名.扩展名.nfo"}), 404
-                meta = parse_nfo(found["path"])
                 apply_title = bool(data.get("apply_title"))
-                vdb.save_scrape(video_id, "nfo", meta, apply_title=apply_title)
+                found, meta = _import_video_nfo(video, apply_title)
                 oplog.log("VIDEO-NFO", f"#{video_id} 只读导入 {found['name']}；改标题={apply_title}")
                 return jsonify({"ok": True, "message": "NFO 已绑定" + ("，标题已更新" if apply_title else "，原标题保留"), "scrape": meta})
             if action == "export":
-                try:
-                    meta = json.loads(video.get("scrape_json") or "{}")
-                except ValueError:
-                    meta = {}
-                if not meta.get("title"):
-                    return jsonify({"ok": False, "message": "请先绑定资料，再导出 NFO"}), 400
-                folder = data_file("nfo_exports")
-                os.makedirs(folder, exist_ok=True)
-                import tempfile
-                fd, temporary = tempfile.mkstemp(prefix=".video-", suffix=".nfo.tmp", dir=folder)
-                try:
-                    with os.fdopen(fd, "wb") as handle:
-                        handle.write(build_nfo(meta))
-                    target = os.path.join(folder, f"video-{video_id}.nfo")
-                    os.replace(temporary, target)
-                finally:
-                    if os.path.exists(temporary):
-                        os.unlink(temporary)
+                target, download_url = _export_video_nfo(video)
                 oplog.log("VIDEO-NFO", f"#{video_id} 导出到工具目录 nfo_exports/video-{video_id}.nfo")
-                return jsonify({"ok": True, "path": target,
-                                "download_url": f"/api/video_nfo_export/{video_id}/download",
+                return jsonify({"ok": True, "path": target, "download_url": download_url,
                                 "message": "NFO 已写入工具目录 nfo_exports，未修改视频目录"})
             return jsonify({"ok": False, "message": "未知 NFO 操作"}), 400
+        except FileNotFoundError as e:
+            return jsonify({"ok": False, "message": str(e)}), 404
         except (OSError, ValueError) as e:
             return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_nfo_batch", methods=["POST"])
+    def api_video_nfo_batch():
+        data = request.get_json(silent=True) or {}
+        action = str(data.get("action") or "preview")
+        operation = str(data.get("operation") or "import")
+        if action not in {"preview", "apply"} or operation not in {"import", "export"}:
+            return jsonify({"ok": False, "message": "NFO 批量操作无效"}), 400
+        raw_ids = data.get("video_ids")
+        if not isinstance(raw_ids, list):
+            return jsonify({"ok": False, "message": "video_ids 必须是列表"}), 400
+        try:
+            ids = list(dict.fromkeys(int(value) for value in raw_ids))
+        except (ValueError, TypeError):
+            return jsonify({"ok": False, "message": "视频 ID 无效"}), 400
+        if not ids or len(ids) > 200:
+            return jsonify({"ok": False, "message": "请选择 1–200 部视频"}), 400
+        apply_title = bool(data.get("apply_title"))
+        items = []
+        for video_id in ids:
+            video = vdb.get(video_id)
+            item = {"video_id": video_id, "title": video["title"] if video else f"#{video_id}",
+                    "ok": False, "ready": False, "detail": ""}
+            if not video or video.get("status") != "active":
+                item["detail"] = "视频不存在或已缺失"
+                items.append(item)
+                continue
+            try:
+                if action == "preview":
+                    if operation == "import":
+                        found = discover_nfo(video["path"])
+                        if not found:
+                            raise ValueError("未找到同名 NFO")
+                        meta = parse_nfo(found["path"])
+                        item["detail"] = f"{found['name']} → {meta['title']}"
+                    else:
+                        try:
+                            meta = json.loads(video.get("scrape_json") or "{}")
+                        except ValueError:
+                            meta = {}
+                        if not meta.get("title"):
+                            raise ValueError("尚未绑定可导出的资料")
+                        item["detail"] = f"{video.get('scrape_provider') or '未知来源'} / {meta['title']}"
+                    item.update(ok=True, ready=True)
+                elif operation == "import":
+                    found, meta = _import_video_nfo(video, apply_title)
+                    item.update(ok=True, detail=f"已导入 {found['name']} → {meta['title']}",
+                                display_title=vdb.get(video_id)["title"])
+                else:
+                    target, download_url = _export_video_nfo(video)
+                    item.update(ok=True, detail="已写入工具目录 nfo_exports",
+                                path=target, download_url=download_url)
+            except (OSError, ValueError) as e:
+                item["detail"] = str(e)
+            items.append(item)
+        succeeded = sum(bool(item["ok"]) for item in items)
+        failed = len(items) - succeeded
+        if action == "apply":
+            oplog.log("VIDEO-NFO-BATCH", f"{operation}：成功 {succeeded}，失败 {failed}；改标题={apply_title if operation == 'import' else False}")
+        return jsonify({"ok": True, "action": action, "operation": operation, "items": items,
+                        "succeeded": succeeded, "failed": failed,
+                        "message": (f"预览 {len(items)} 部" if action == "preview" else f"完成 {succeeded} 部，失败 {failed} 部；未勾选视频未改变")})
 
     @app.route("/api/video_nfo_export/<int:video_id>/download")
     def api_video_nfo_download(video_id: int):

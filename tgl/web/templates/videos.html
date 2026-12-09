@@ -67,6 +67,18 @@
   <div class="opsrow"><span id="batch-scrape-status" class="hint">尚未开始</span><button class="mini b-green" id="batch-scrape-apply">应用勾选候选</button></div>
   <div id="batch-scrape-results"></div>
 </details>
+<details class="glass page-card" id="batch-nfo-panel">
+  <summary>批量 NFO 导入 / 导出</summary>
+  <p class="hint">先预览当前筛选（最多 200 部），再勾选执行。导入只读视频同目录同名 NFO；导出仅写工具目录 nfo_exports。逐项报告结果，未勾选视频不变，原标题默认保留。</p>
+  <div class="opsrow">
+    <select id="batch-nfo-operation" title="选择批量操作后再预览"><option value="import">导入同名 NFO</option><option value="export">导出当前绑定资料</option></select>
+    <button class="mini" id="batch-nfo-preview" data-video-ids="{{ queue_videos | map(attribute='id') | list | tojson }}">预览当前筛选（{{ queue_videos | length }}）</button>
+    <label class="fenable" id="batch-nfo-title-row" title="仅导入生效；默认保留手写标题，不改真实文件名"><input type="checkbox" id="batch-nfo-apply-title">导入时应用 NFO 标题</label>
+    <button class="mini b-green" id="batch-nfo-apply" disabled>执行勾选项目</button>
+  </div>
+  <p id="batch-nfo-status" class="hint" aria-live="polite">尚未预览</p>
+  <div id="batch-nfo-results" class="scrape-candidates"></div>
+</details>
 <div class="video-scope glass"><span class="ic" data-icon="ph:folder-open"></span><span id="video-scope-path">{% if playlist %}播放列表 / {{ playlist.name }}{% elif smart %}智能文件夹 / {{ smart.name }}{% elif folder %}当前目录{% else %}全部视频{% endif %}</span><span class="hint">{{ videos | length }} 部</span></div>
 {% if queue_videos %}<a class="mini" id="play-current-videos" href="/video/{{ queue_videos[0].id }}?{{ queue_query[1:] if queue_query else '' }}" title="按当前目录/筛选/列表完整顺序生成播放队列，不自动新建播放列表；分页不改变队列"><span class="ic" data-icon="ph:play"></span> 播放当前结果（{{ queue_videos | length }}）</a>{% endif %}
 {{ video_pager() }}
@@ -288,5 +300,62 @@ document.getElementById('batch-scrape-apply').onclick = async () => {
   try { const j = await batchScrapeRequest('/api/video_batch_scrape/apply',{video_ids:ids}); tglToast('✓ '+j.message); setTimeout(()=>location.reload(),800); } catch (e) { tglToast('✗ '+e.message,false); }
 };
 pollBatchScrape();
+const batchNfoOperation = document.getElementById('batch-nfo-operation');
+const batchNfoResults = document.getElementById('batch-nfo-results');
+const batchNfoStatus = document.getElementById('batch-nfo-status');
+const batchNfoApply = document.getElementById('batch-nfo-apply');
+let batchNfoPreviewOperation = '';
+async function batchNfoRequest(body) {
+  const response = await fetch('/api/video_nfo_batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const result = await response.json();
+  if (!response.ok || !result.ok) throw new Error(result.message || `HTTP ${response.status}`);
+  return result;
+}
+function batchNfoReset() {
+  batchNfoPreviewOperation = ''; batchNfoResults.replaceChildren(); batchNfoApply.disabled = true;
+  batchNfoStatus.textContent = '操作已变更，请重新预览';
+}
+batchNfoOperation.addEventListener('change',batchNfoReset);
+document.getElementById('batch-nfo-preview').onclick = async event => {
+  const ids = JSON.parse(event.currentTarget.dataset.videoIds || '[]').slice(0,200);
+  if (!ids.length) { tglToast('当前筛选没有视频',false); return; }
+  const operation = batchNfoOperation.value;
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const result = await batchNfoRequest({action:'preview',operation,video_ids:ids});
+    batchNfoPreviewOperation = operation; batchNfoResults.replaceChildren();
+    result.items.forEach(item => {
+      const row = document.createElement('div'); row.className = 'scrape-candidate';
+      const label = document.createElement('label'); label.className = 'fenable';
+      const check = document.createElement('input'); check.type = 'checkbox'; check.className = 'batch-nfo-choice'; check.value = item.video_id; check.checked = item.ready; check.disabled = !item.ready;
+      const title = document.createElement('strong'); title.textContent = item.title;
+      label.append(check,title); row.append(label);
+      const detail = document.createElement('p'); detail.textContent = item.detail; row.append(detail); batchNfoResults.append(row);
+    });
+    batchNfoApply.disabled = !result.items.some(item => item.ready);
+    batchNfoStatus.textContent = `${result.message}；可执行 ${result.succeeded}，不可执行 ${result.failed}。请核对勾选。`;
+  } catch (e) { tglToast('✗ '+e.message,false); } finally { button.disabled = false; }
+};
+batchNfoApply.onclick = async () => {
+  const ids = [...batchNfoResults.querySelectorAll('.batch-nfo-choice:checked')].map(input => Number(input.value));
+  if (!ids.length || !batchNfoPreviewOperation) { tglToast('请先预览并勾选可执行项目',false); return; }
+  const operation = batchNfoPreviewOperation;
+  const applyTitle = document.getElementById('batch-nfo-apply-title').checked;
+  if (!confirm(`确定对 ${ids.length} 部视频执行${operation === 'import' ? '导入' : '导出'}？未勾选视频不变。`)) return;
+  batchNfoApply.disabled = true;
+  try {
+    const result = await batchNfoRequest({action:'apply',operation,video_ids:ids,apply_title:applyTitle});
+    batchNfoResults.replaceChildren();
+    result.items.forEach(item => {
+      const row = document.createElement('div'); row.className = 'scrape-candidate';
+      const title = document.createElement('strong'); title.textContent = `${item.ok ? '✓' : '✗'} ${item.title}`; row.append(title);
+      const detail = document.createElement('p'); detail.textContent = item.detail; row.append(detail);
+      if (item.download_url) { const link = document.createElement('a'); link.className = 'mini'; link.href = item.download_url; link.textContent = '下载 NFO'; row.append(link); }
+      batchNfoResults.append(row);
+    });
+    batchNfoStatus.textContent = result.message;
+  } catch (e) { tglToast('✗ '+e.message,false); batchNfoApply.disabled = false; }
+};
 </script>
 {% endblock %}

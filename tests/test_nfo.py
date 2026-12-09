@@ -67,6 +67,60 @@ def test_nfo_import_export_preserves_original_and_title_choice(tmp_path, monkeyp
     assert hashlib.sha256(nfo.read_bytes()).hexdigest() == before
 
 
+def test_nfo_batch_preview_selective_import_export_and_source_boundary(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    vdb = app.config["VIDEO_DB"]
+    ids = {}
+    for name in ("a", "b", "c"):
+        path = tmp_path / f"{name}.mp4"
+        path.write_bytes(b"fake")
+        ids[name] = _video(app, path)
+    source = tmp_path / "a.nfo"
+    source.write_text(NFO, encoding="utf-8")
+    invalid = tmp_path / "c.nfo"
+    invalid.write_text("<movie>broken", encoding="utf-8")
+    before = hashlib.sha256(source.read_bytes()).hexdigest()
+    original_updated = {name: vdb.get(vid)["updated_at"] for name, vid in ids.items()}
+    c = app.test_client()
+    page = c.get("/videos").get_data(as_text=True)
+    assert 'id="batch-nfo-panel"' in page and 'id="batch-nfo-preview"' in page
+
+    preview = c.post("/api/video_nfo_batch", json={
+        "action": "preview", "operation": "import", "video_ids": list(ids.values())}).get_json()
+    assert preview["ok"] and preview["succeeded"] == 1 and preview["failed"] == 2
+    assert [item["ready"] for item in preview["items"]] == [True, False, False]
+    assert "a.nfo" in preview["items"][0]["detail"]
+    assert all(vdb.get(vid)["scrape_provider"] == "" for vid in ids.values())
+    assert original_updated == {name: vdb.get(vid)["updated_at"] for name, vid in ids.items()}
+
+    applied = c.post("/api/video_nfo_batch", json={
+        "action": "apply", "operation": "import", "video_ids": [ids["a"]]}).get_json()
+    assert applied["succeeded"] == 1 and applied["failed"] == 0
+    assert vdb.get(ids["a"])["scrape_provider"] == "nfo"
+    assert vdb.get(ids["a"])["title"] == "保留标题"
+    assert vdb.get(ids["b"])["scrape_provider"] == "" and vdb.get(ids["c"])["scrape_provider"] == ""
+    changed_title = c.post("/api/video_nfo_batch", json={
+        "action": "apply", "operation": "import", "video_ids": [ids["a"]], "apply_title": True}).get_json()
+    assert changed_title["items"][0]["display_title"] == "本地电影"
+
+    export_preview = c.post("/api/video_nfo_batch", json={
+        "action": "preview", "operation": "export", "video_ids": list(ids.values())}).get_json()
+    assert export_preview["succeeded"] == 1 and export_preview["failed"] == 2
+    exported = c.post("/api/video_nfo_batch", json={
+        "action": "apply", "operation": "export", "video_ids": [ids["a"]]}).get_json()
+    item = exported["items"][0]
+    target = Path(item["path"])
+    assert exported["succeeded"] == 1 and target.parent == Path(data_file("nfo_exports"))
+    assert parse_nfo(str(target))["title"] == "本地电影"
+    assert c.get(item["download_url"]).data == target.read_bytes()
+    assert not (tmp_path / "video-1.nfo").exists() and not list(target.parent.glob("*.tmp"))
+    assert hashlib.sha256(source.read_bytes()).hexdigest() == before
+    assert invalid.read_text(encoding="utf-8") == "<movie>broken"
+    assert c.post("/api/video_nfo_batch", json={"action": "bad", "video_ids": [ids["a"]]}).status_code == 400
+    assert c.post("/api/video_nfo_batch", json={"action": "preview", "video_ids": []}).status_code == 400
+    assert c.post("/api/video_nfo_batch", json={"action": "preview", "video_ids": list(range(201))}).status_code == 400
+
+
 def test_nfo_rejects_dtd_size_missing_and_symlink(tmp_path, monkeypatch):
     video = tmp_path / "movie.mp4"
     video.write_bytes(b"fake")
