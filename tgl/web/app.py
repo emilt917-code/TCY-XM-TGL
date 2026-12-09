@@ -879,6 +879,25 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         video_batch_scraper.stop()
         return jsonify({"ok": True, "message": "已停止后续预览；未应用的数据未改变"})
 
+    @app.route("/api/video_batch_scrape/resume", methods=["POST"])
+    def api_video_batch_scrape_resume():
+        data = request.get_json(silent=True) or {}
+        try:
+            started = video_batch_scraper.resume(retry_errors=bool(data.get("retry_errors", True)))
+            if not started:
+                return jsonify({"ok": False, "message": "预览队列正在运行"}), 400
+            oplog.log("VIDEO-BATCH-SCRAPE", "人工续跑未完成/失败项；已应用项目不重复请求")
+            return jsonify({"ok": True, "status": video_batch_scraper.status(), "message": "已续跑未完成项目"})
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_batch_scrape/history/<batch_id>")
+    def api_video_batch_scrape_history(batch_id):
+        data = video_batch_scraper.history(batch_id)
+        if not data:
+            return jsonify({"ok": False, "message": "批次不存在"}), 404
+        return jsonify({"ok": True, "batch": data})
+
     @app.route("/api/video_batch_scrape/select", methods=["POST"])
     def api_video_batch_scrape_select():
         data = request.get_json(silent=True) or {}

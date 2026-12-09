@@ -318,6 +318,7 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/browser_html.py", "def fetch_browser_html", "JavBus 真实浏览器获取与验证页拒绝"),
     ("tgl/web/templates/video_player.html", "scrape-download-poster", "单部刮削海报默认下载与取消"),
     ("tgl/core/video_batch_scrape.py", "download_poster", "批量海报默认下载与取消"),
+    ("tgl/core/video_batch_scrape.py", "def resume", "批量预览断点续跑与旧线程隔离"),
     ("tgl/core/series.py", "def parse_episode_title", "仅明确 SxxEyy 的系列分集识别"),
     ("tgl/core/media_db.py", "def set_series", "系列分集手写覆盖层"),
     ("tgl/web/templates/video_player.html", "series-editor", "系列分集编辑与自动值恢复"),

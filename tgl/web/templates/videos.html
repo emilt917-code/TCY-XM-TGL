@@ -60,18 +60,20 @@
 {{ video_nav.navigation('video-organization', folders, folder, recursive, playlist, playlists, smart, smart_folders, stats.total, queue_videos | map(attribute='id') | list, filters) }}
 <details class="glass page-card" id="batch-scrape-panel">
   <summary>批量刮削预览</summary>
-  <p class="hint">只获取候选，不立即修改资料。精确番号/标题标为可应用，其余需人工核对；选中并明确应用后才获取详情与绑定。海报默认下载，取消勾选则只绑定。JavBus 遇到验证页会尝试本机 Chrome/Edge，需已安装浏览器且站点可访问；仍失败会停止并保留 HTML 导入，不会无限重试。</p>
+  <p class="hint">只获取候选，不立即修改资料。精确番号/标题标为可应用，其余需人工核对；选中并明确应用后才获取详情与绑定。停止/进程中断后可续跑未完成项，已完成和已应用项不重复请求；最近10批保留逐项只读审核记录。海报默认下载，取消勾选则只绑定。JavBus 遇到验证页会尝试本机 Chrome/Edge，需已安装浏览器且站点可访问；仍失败会停止并保留 HTML 导入，不会无限重试。</p>
   <div class="opsrow">
     <select id="batch-scrape-provider" title="批量预览数据源">{% for key,label in scrape_providers.items() %}<option value="{{ key }}" {% if key == 'javbus' %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     <label class="fenable" title="只勾选或取消当前页全部视频；半选时显示中间状态"><input type="checkbox" id="video-batch-select-all" {% if not videos %}disabled{% endif %}>全选当前页（<span id="video-batch-selected-count">0</span>/<span id="video-batch-total-count">{{ videos | length }}</span>）</label>
     <button class="mini" id="batch-scrape-start" data-video-ids="{{ videos | map(attribute='id') | list | tojson }}">预览当前页（{{ videos | length }}）</button>
     <button class="mini" id="batch-scrape-filtered" data-video-ids="{{ queue_videos | map(attribute='id') | list | tojson }}" title="使用当前目录/筛选的完整结果，最多取前200部">预览当前筛选（{{ queue_videos | length }}）</button>
     <button class="mini" id="batch-scrape-stop">停止预览</button>
+    <button class="mini" id="batch-scrape-resume" hidden title="只续跑未应用且未完成/失败的项目；已确认候选和资料不重复请求">续跑未完成项</button>
     <label class="fenable" title="默认不勾选则保留现有手写标题"><input type="checkbox" id="batch-apply-title">应用候选标题</label>
     <label class="fenable" title="默认应用候选后下载海报到工具目录；取消则只绑定资料，不新增海报下载"><input type="checkbox" id="batch-download-poster" checked>应用后下载海报（默认）</label>
   </div>
   <div class="opsrow"><span id="batch-scrape-status" class="hint">尚未开始</span><button class="mini b-green" id="batch-scrape-apply">应用勾选候选</button></div>
   <div id="batch-scrape-results"></div>
+  <div id="batch-scrape-history" class="opslist" title="最近10批完整审核记录；只读，不影响当前预览"></div>
 </details>
 <details class="glass page-card" id="batch-nfo-panel">
   <summary>批量 NFO 导入 / 导出</summary>
@@ -267,14 +269,45 @@ function renderBatchScrape(data) {
   for (const item of items) {
     const row = document.createElement('div'); row.className = 'batch-scrape-row';
     const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'batch-apply-choice'; checkbox.value = item.video_id;
-    checkbox.checked = ['ready','review'].includes(item.state); checkbox.disabled = !['ready','review'].includes(item.state);
+    checkbox.checked = ['ready','review'].includes(item.state) && !item.applied_at; checkbox.disabled = !['ready','review'].includes(item.state) || !!item.applied_at;
     const title = document.createElement('span'); title.textContent = item.title; title.className = 'batch-scrape-title';
     const select = document.createElement('select'); select.dataset.videoId = item.video_id;
     item.candidates.forEach((candidate, index) => { const option = document.createElement('option'); option.value = index; option.textContent = `${candidate.original_title || candidate.id} ${candidate.title}`; option.selected = index === item.selected; select.appendChild(option); });
     select.hidden = item.candidates.length < 2;
     select.addEventListener('change', async () => { try { await batchScrapeRequest('/api/video_batch_scrape/select',{video_id:item.video_id,index:Number(select.value)}); await pollBatchScrape(); } catch (e) { tglToast('✗ '+e.message,false); } });
-    const hint = document.createElement('span'); hint.className = 'hint'; hint.textContent = item.error || `${item.reason}（${item.confidence}）`;
+    const hint = document.createElement('span'); hint.className = 'hint'; hint.textContent = item.applied_at ? `已应用：${item.applied_at}` : (item.apply_error || item.error || `${item.reason}（${item.confidence}）`);
     row.append(checkbox,title,select,hint); batchResult.appendChild(row);
+  }
+  const resume = document.getElementById('batch-scrape-resume');
+  resume.hidden = data.running || !items.some(item => !item.applied_at && ['pending','running','cancelled','error'].includes(item.state));
+  renderBatchHistory(data.history || []);
+}
+const openBatchHistory = new Set();
+function renderBatchHistory(items) {
+  const root = document.getElementById('batch-scrape-history'); root.replaceChildren();
+  if (!items.length) return;
+  const heading = document.createElement('h3'); heading.textContent = '最近批次审核记录'; root.appendChild(heading);
+  for (const batch of items) {
+    const details = document.createElement('details'); details.dataset.batchId = batch.id; details.open = openBatchHistory.has(batch.id);
+    const summary = document.createElement('summary'); summary.textContent = `${batch.created_at} · ${batch.provider} · ${batch.status} · ${batch.applied}/${batch.total} 已应用 · 失败 ${batch.counts.error || 0}`;
+    const body = document.createElement('div'); body.className = 'batch-history-body';
+    details.append(summary, body); root.appendChild(details);
+    details.addEventListener('toggle', async () => {
+      if (details.open) openBatchHistory.add(batch.id); else { openBatchHistory.delete(batch.id); return; }
+      if (body.dataset.loaded) return;
+      body.textContent = '读取审核记录…';
+      try {
+        const response = await fetch(`/api/video_batch_scrape/history/${batch.id}`); const result = await response.json();
+        if (!result.ok) throw new Error(result.message || '读取失败');
+        body.replaceChildren(); body.dataset.loaded = '1';
+        for (const item of result.batch.items) {
+          const row = document.createElement('div'); row.className = 'batch-scrape-row';
+          const selected = item.candidates[item.selected];
+          row.textContent = `#${item.video_id} ${item.title} · ${item.state} · ${selected ? (selected.original_title || selected.id) : '无候选'}${item.applied_at ? ' · 已应用 '+item.applied_at : ''}${item.error || item.apply_error ? ' · '+(item.apply_error || item.error) : ''}`;
+          body.appendChild(row);
+        }
+      } catch (e) { body.textContent = e.message; delete body.dataset.loaded; }
+    });
   }
 }
 async function pollBatchScrape() {
@@ -314,6 +347,10 @@ document.getElementById('batch-scrape-start').onclick = event => {
 };
 document.getElementById('batch-scrape-filtered').onclick = event => startBatchScrape(event.currentTarget.dataset.videoIds ? JSON.parse(event.currentTarget.dataset.videoIds) : []);
 document.getElementById('batch-scrape-stop').onclick = async () => { try { const j = await batchScrapeRequest('/api/video_batch_scrape/stop',{}); tglToast(j.message); await pollBatchScrape(); } catch (e) { tglToast('✗ '+e.message,false); } };
+document.getElementById('batch-scrape-resume').onclick = async () => {
+  try { const j = await batchScrapeRequest('/api/video_batch_scrape/resume',{retry_errors:true}); tglToast(j.message); await pollBatchScrape(); if (!batchScrapeTimer) batchScrapeTimer = setInterval(pollBatchScrape,1500); }
+  catch (e) { tglToast('✗ '+e.message,false); }
+};
 document.getElementById('batch-scrape-apply').onclick = async () => {
   const ids = [...batchResult.querySelectorAll('.batch-apply-choice:checked')].map(input => Number(input.value));
   if (!ids.length) { tglToast('请先勾选要应用的候选',false); return; }
