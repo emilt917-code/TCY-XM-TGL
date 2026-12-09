@@ -21,6 +21,7 @@ SHORTCUT_ACTIONS = {
     "video_next": "下一视频 / 图片",
     "frame_back": "后退一帧",
     "frame_forward": "前进一帧",
+    "ab_loop": "A-B 循环（设 A/设 B/清除）",
 }
 DEFAULT_SHORTCUTS = {
     "play_pause": "Space", "seek_back": "ArrowLeft", "seek_forward": "ArrowRight",
@@ -31,6 +32,7 @@ DEFAULT_SHORTCUTS = {
     "bookmark_prev": "Shift+PageUp", "bookmark_next": "Shift+PageDown",
     "video_prev": "Ctrl+PageUp", "video_next": "Ctrl+PageDown",
     "frame_back": "BracketLeft", "frame_forward": "BracketRight",
+    "ab_loop": "Shift+Backslash",
 }
 DEFAULT_SECONDARY = {"fullscreen": "MouseMiddle", "bookmark_add": "KeyB",
                      "video_prev": "Alt+PageUp", "video_next": "Alt+PageDown"}

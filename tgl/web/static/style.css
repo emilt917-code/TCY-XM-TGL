@@ -977,6 +977,9 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
 #video-seek { position:absolute;inset:0;width:100%;height:20px;margin:0;opacity:0;cursor:pointer;z-index:3; }
 .timeline-track:focus-within { outline:1px solid #b39ddb;outline-offset:3px; }
 .timeline-marker { position:absolute;top:3px;width:7px;height:14px;margin-left:-3px;padding:0;border:0;border-radius:2px;background:#ffd166;box-shadow:0 0 0 1px #0008;z-index:4;cursor:pointer; }
+.timeline-ab { position:absolute;left:var(--ab-left,0%);width:var(--ab-width,0%);top:2px;height:16px;border-radius:3px;background:linear-gradient(90deg,rgba(179,157,219,.55),rgba(126,214,201,.55));border:1px solid rgba(255,255,255,.55);pointer-events:none;z-index:5; }
+.timeline-ab::before,.timeline-ab::after { content:'';position:absolute;top:-1px;width:2px;height:18px;background:#fff;box-shadow:0 0 4px #000; }
+.timeline-ab::before { left:0; } .timeline-ab::after { right:0; }
 .timeline-marker:hover,.timeline-marker:focus-visible { background:#fff0a6;transform:scale(1.3); }
 .timeline-meta { display:flex;align-items:center;gap:8px;color:#eee;font-size:11px; }
 .timeline-meta #timeline-play { padding:2px 8px; }

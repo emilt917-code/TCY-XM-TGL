@@ -17,7 +17,7 @@
     <div class="player-timeline" id="player-timeline">
       <div class="timeline-hover" id="timeline-hover" hidden><video id="timeline-preview-video" muted playsinline preload="none" src="/media/video/{{ v.id }}"></video><span id="timeline-hover-text" class="mono"></span></div>
       <div class="timeline-track" id="timeline-track">
-        <div class="timeline-fill" id="timeline-fill"></div><div id="timeline-markers"></div>
+        <div class="timeline-fill" id="timeline-fill"></div><div id="timeline-markers"></div><div class="timeline-ab" id="timeline-ab" hidden></div>
         <input type="range" id="video-seek" min="0" max="1000" step="1" value="0" aria-label="播放进度；悬停查看预览，拖动跳转">
       </div>
       <div class="timeline-meta"><button class="mini" id="timeline-play" title="播放/暂停" aria-label="播放/暂停"><span class="ic" data-icon="ph:play"></span></button><span id="timeline-current" class="mono">00:00:00.000</span><span class="timeline-spacer"></span><span id="timeline-duration" class="mono">{{ '%.3f' | format(v.duration_seconds or 0) }} 秒</span></div>
@@ -30,8 +30,10 @@
       <button class="mini" id="video-fullscreen" title="全屏"><span class="ic" data-icon="ph:arrows-out"></span> 全屏</button>
       <button class="mini b-blue" id="video-mpv" title="启动或接管外部 mpv；通过 JSON IPC 控制，Windows 实际效果需实机验证"><span class="ic" data-icon="ph:play-circle"></span> 使用 mpv 播放</button>
       <button class="mini" id="bookmark-add" title="在当前播放时间添加内部书签，快捷键 P / B"><span class="ic" data-icon="ph:bookmark-simple"></span> 添加书签</button>
+      <button class="mini" id="ab-loop" title="A-B 区间循环：首次按设 A 点，第二次设 B 点并开始循环，第三次清除。快捷键 Shift+\\。仅当前次播放有效，不写库、不备份"><span class="ic" data-icon="ph:repeat"></span> <span id="ab-loop-label">A-B 循环</span></button>
     </div>
-    <p class="hint">空格=播放/暂停；←/→=±{{ seek_seconds.short }} 秒；Ctrl+←/→=±{{ seek_seconds.medium }} 秒；Shift+←/→=±{{ seek_seconds.long }} 秒；Esc=返回视频墙（全屏/灯箱/目录抽屉先退出局部状态）；回车/鼠标中键=全屏；M=静音；P/B=添加书签。</p>
+    <div class="opsrow" id="ab-loop-status" hidden><span class="mono" id="ab-loop-range"></span><span class="hint" id="ab-loop-hint"></span></div>
+    <p class="hint">空格=播放/暂停；←/→=±{{ seek_seconds.short }} 秒；Ctrl+←/→=±{{ seek_seconds.medium }} 秒；Shift+←/→=±{{ seek_seconds.long }} 秒；Esc=返回视频墙（全屏/灯箱/目录抽屉先退出局部状态）；回车/鼠标中键=全屏；M=静音；P/B=添加书签；Shift+\\=A-B 循环（设 A→设 B→清除）。</p>
     <p id="video-status" class="mono" aria-live="polite">准备播放</p>
     <table class="info dtable"><tbody>
       <tr><th>时长</th><td>{{ v.duration_seconds | durationfmt }}</td></tr>
@@ -185,6 +187,7 @@ function renderTimeline() {
   const fraction = duration > 0 ? Math.max(0, Math.min(1, playbackSeconds() / duration)) : 0;
   if (!timelineDragging) timelineSeek.value = Math.round(fraction * 1000);
   timelineTrack.style.setProperty('--progress', `${fraction * 100}%`);
+  renderAbOverlay(duration);
   document.getElementById('timeline-current').textContent = bookmarkTime(playbackSeconds());
   document.getElementById('timeline-duration').textContent = bookmarkTime(duration);
   const icon = timelinePlay.querySelector('.ic');
@@ -192,6 +195,69 @@ function renderTimeline() {
   const nextIcon = playing ? 'ph:pause' : 'ph:play';
   if (icon.dataset.icon !== nextIcon) { icon.dataset.icon = nextIcon; icon.classList.remove('ic-loaded'); loadIcon(icon); }
 }
+// ── A-B 区间循环：会话内临时状态，切视频/刷新即清空，不写库、不进全量备份 ──
+const abLoop = { a: null, b: null };
+function abActive() { return abLoop.a !== null && abLoop.b !== null; }
+function renderAbOverlay(duration) {
+  const overlay = document.getElementById('timeline-ab');
+  const bar = document.getElementById('ab-loop-status');
+  const label = document.getElementById('ab-loop-label');
+  const show = duration > 0 && abLoop.a !== null;
+  overlay.hidden = !show;
+  bar.hidden = abLoop.a === null;
+  if (show) {
+    const left = Math.max(0, Math.min(1, abLoop.a / duration));
+    const right = Math.max(left, Math.min(1, (abLoop.b === null ? abLoop.a : abLoop.b) / duration));
+    overlay.style.setProperty('--ab-left', `${left * 100}%`);
+    overlay.style.setProperty('--ab-width', `${Math.max(0.6, (right - left) * 100)}%`);
+  }
+  if (abLoop.a === null) {
+    label.textContent = 'A-B 循环';
+    document.getElementById('ab-loop-range').textContent = '';
+    document.getElementById('ab-loop-hint').textContent = '';
+  } else if (abLoop.b === null) {
+    label.textContent = '设 B 点';
+    document.getElementById('ab-loop-range').textContent = `A ${bookmarkTime(abLoop.a)}`;
+    document.getElementById('ab-loop-hint').textContent = '再次按设 B 点并开始循环；右键或再按一次清除';
+  } else {
+    label.textContent = '清除 A-B';
+    document.getElementById('ab-loop-range').textContent = `A ${bookmarkTime(abLoop.a)} → B ${bookmarkTime(abLoop.b)} · 循环中`;
+    document.getElementById('ab-loop-hint').textContent = '到达 B 点自动跳回 A；右键或再按一次清除';
+  }
+}
+function clearAbLoop(silent) {
+  abLoop.a = null; abLoop.b = null;
+  renderAbOverlay(playbackDuration());
+  if (!silent) tglToast('已清除 A-B 循环');
+}
+function toggleAbLoop() {
+  const now = playbackSeconds();
+  const duration = playbackDuration();
+  if (abLoop.a !== null && abLoop.b !== null) { clearAbLoop(false); return; }
+  if (abLoop.a === null) {
+    if (duration > 0 && now >= duration - 0.05) { tglToast('A 点不能设在结尾', false); return; }
+    abLoop.a = now;
+    tglToast(`已设 A 点 ${bookmarkTime(now)}，播放到结束点后再按设 B`);
+  } else {
+    if (now <= abLoop.a + 0.05) { tglToast('B 点必须晚于 A 点', false); return; }
+    abLoop.b = now;
+    tglToast(`已设 B 点 ${bookmarkTime(now)}，开始 A-B 循环`);
+    enforceAbLoop();
+  }
+  renderAbOverlay(duration);
+}
+// 到达 B 点静音跳回 A：不额外改暂停状态，避免打断用户手动操作
+function enforceAbLoop() {
+  if (!abActive()) return;
+  const now = playbackSeconds();
+  if (now >= abLoop.b - 0.03) {
+    if (mpvActive) mpvCommand('seek_absolute', abLoop.a);
+    else player.currentTime = abLoop.a;
+    renderTimeline();
+  }
+}
+document.getElementById('ab-loop').onclick = toggleAbLoop;
+document.getElementById('ab-loop').addEventListener('contextmenu', event => { event.preventDefault(); if (abLoop.a !== null) clearAbLoop(false); });
 function seekToTimeline(seconds) {
   bookmarkJumpSeconds = null;
   bookmarkJumpAt = 0;
@@ -242,7 +308,7 @@ timelineSeek.addEventListener('input', () => { const fraction = Number(timelineS
 timelineSeek.addEventListener('change', () => { timelineDragging = false; if (!timelineHoverActive) timelineHover.hidden = true; renderTimeline(); });
 timelinePlay.addEventListener('click', () => { if (mpvActive) mpvCommand('pause'); else if (player.paused) player.play(); else player.pause(); });
 player.addEventListener('click', () => { player.focus(); if (player.paused) player.play(); else player.pause(); });
-player.addEventListener('timeupdate', renderTimeline);
+player.addEventListener('timeupdate', () => { renderTimeline(); enforceAbLoop(); });
 player.addEventListener('loadedmetadata', renderTimeline);
 player.addEventListener('play', renderTimeline);
 player.addEventListener('pause', renderTimeline);
@@ -620,6 +686,7 @@ function handleMediaKey(event) {
   else if (action === 'back_to_library') window.location.assign({{ url_for('videos_page') | tojson }} + (queueQuery ? '?' + queueQuery.slice(1) : ''));
   else if (action === 'frame_back' && mpvActive) mpvCommand('frame_back');
   else if (action === 'frame_forward' && mpvActive) mpvCommand('frame_step');
+  else if (action === 'ab_loop') toggleAbLoop();
   else if (action === 'bookmark_add') { cancelBookmarkEdit(); saveBookmark(mpvActive ? mpvSeconds : player.currentTime, ''); }
   else if (action === 'bookmark_prev') videoNeighbor(-1, true);
   else if (action === 'bookmark_next') videoNeighbor(1, true);

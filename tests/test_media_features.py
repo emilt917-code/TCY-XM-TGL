@@ -168,6 +168,11 @@ def test_preview_position_dual_shortcuts_and_legacy_migration(tmp_path, monkeypa
     assert validated_bindings({})['video_next']==['Ctrl+PageDown','Alt+PageDown']
     assert validated_bindings({})['video_prev']==['Ctrl+PageUp','Alt+PageUp']
     assert validated_bindings({'bookmark_add':'KeyB'})['bookmark_add']==['KeyB']
+    # A-B 循环动作注册：主键 Shift+\\，与既有 P/B、[ ] 不冲突
+    from tgl.core.shortcuts import SHORTCUT_ACTIONS
+    assert 'ab_loop' in SHORTCUT_ACTIONS and 'ab_loop' in DEFAULT_SHORTCUTS
+    assert validated_bindings({})['ab_loop']==['Shift+Backslash']
+    assert DEFAULT_SHORTCUTS['ab_loop']=='Shift+Backslash'
     import pytest
     with pytest.raises(ValueError,match='冲突'):
         validated_bindings({'play_pause':['Space','Enter']})

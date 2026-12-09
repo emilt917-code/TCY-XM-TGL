@@ -293,6 +293,7 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/steam_screenshots.py", "auto_screenshot_dir", "Steam 官方截图目录唯一绑定"),
     ("tgl/core/shortcuts.py", "DEFAULT_SHORTCUTS", "播放器快捷键单一注册表"),
     ("tgl/core/shortcuts.py", "DEFAULT_SEEK_SECONDS", "三档跳转秒数单一默认值"),
+    ("tgl/core/shortcuts.py", "ab_loop", "A-B 区间循环动作注册"),
     ("tgl/web/templates/video_player.html", "playlist-select", "播放列表与前后切换"),
     ("tgl/web/app.py", "upload_pbf", "PBF 文件选择上传与暂存清理"),
     ("tgl/core/media_tools.py", "CREATE_NO_WINDOW", "Windows 媒体子进程隐藏窗口"),
