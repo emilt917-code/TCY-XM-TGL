@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 from tgl.core.fetchers import FetchResult
-from tgl.core.video_scrapers import JavBusScraper, VideoScraperRegistry
+from tgl.core.video_scrapers import JavBusScraper, VideoScraperRegistry, extract_unique_jav_code
 from tgl.web.app import create_app
 
 
@@ -12,6 +12,17 @@ DETAIL = '''<div class="container"><h3>ADN-476 示例标题</h3>
 <span class="genre">剧情</span><div class="star-name">示例演员</div></div>'''
 SEARCH = '''<a class="movie-box" href="https://www.javbus.com/ADN-476"><div class="photo-frame">
 <img src="/pics/thumb/example.jpg" title="ADN-476 示例标题"></div><date>ADN-476</date><date>2023-06-30</date></a>'''
+
+
+def test_javbus_title_extracts_only_unique_code():
+    assert extract_unique_jav_code("[字幕组] HUNTB-202 原始标题.mp4") == "HUNTB-202"
+    assert extract_unique_jav_code("ADN-476 / ABC-123") == ""
+    assert extract_unique_jav_code("只有日文原标题") == ""
+    scraper = JavBusScraper()
+    urls = []
+    with patch.object(scraper, "_request", side_effect=lambda url: urls.append(url) or SEARCH):
+        assert scraper.search("HUNTB-202 附加文本").ok
+    assert urls == ["https://www.javbus.com/search/HUNTB-202&type=1"]
 
 
 def test_javbus_current_structure_and_age_gate():

@@ -19,6 +19,20 @@ PROVIDERS = {
 }
 
 
+def extract_unique_jav_code(text: str) -> str:
+    """从文件名/标题提取唯一明确番号；多个候选不擅自二选一。"""
+    # 先去掉末尾扩展名，避免 .mp4 被当成 MP-4 与真实番号并列。
+    text = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", str(text or "").strip())
+    codes = {
+        f"{letters.upper()}-{digits}"
+        for letters, digits in re.findall(
+            r"(?<![A-Za-z0-9])([A-Za-z]{2,12})[-_ ]?([0-9]{1,7})(?![A-Za-z0-9])",
+            text,
+        )
+    }
+    return next(iter(codes)) if len(codes) == 1 else ""
+
+
 def _meta(provider, ident, title, **kwargs):
     base = {"provider": provider, "id": str(ident), "title": str(title or "").strip(),
             "original_title": "", "year": "", "release_date": "", "overview": "",
@@ -307,6 +321,7 @@ class JavBusScraper(JavDbScraper):
 
     def search(self, query):
         query = str(query or "").strip()
+        query = extract_unique_jav_code(query) or query
         raw = self._request(self.base_url + "/search/" + quote(query) + "&type=1")
         result = self.parse_search_html(query, raw)
         if result.meta["candidates"]:
