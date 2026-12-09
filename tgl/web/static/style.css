@@ -882,13 +882,19 @@ button.b-danger { border-left-color: #b71c1c; }
 /* M08/M09/M12 文件选择与快捷键 */
 .shortcut-grid { display:grid;grid-template-columns:repeat(2,minmax(240px,1fr));gap:8px 18px;margin:12px 0 16px; }
 .shortcut-row { display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:13px; }
-.shortcut-input { width:160px;text-align:center;font-family:Consolas,monospace;cursor:pointer; }
+.shortcut-input { width:160px;min-width:0;text-align:center;font-family:Consolas,monospace;cursor:pointer; }
 .file-drop { display:block;padding:14px;border:1px dashed #697797;border-radius:8px;text-align:center;cursor:pointer;margin-top:8px;color:#b9cdf5; }
 .file-drop.dragging { background:#263b57;border-color:#82d5ff; }
 .video-playlist { margin-top:12px; }
 .video-playlist h2 { margin-top:0; }
 .video-playlist select { flex:1;min-width:0; }
-@media(max-width:700px) { .shortcut-grid { grid-template-columns:1fr; } }
+@media(max-width:700px) {
+  .shortcut-grid { grid-template-columns:minmax(0,1fr); }
+  .shortcut-row { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px; }
+  .shortcut-row > span { grid-column:1 / -1;min-width:0;overflow-wrap:anywhere; }
+  .shortcut-row label { display:grid;grid-template-columns:24px minmax(0,1fr);align-items:center;gap:2px;min-width:0;font-size:12px; }
+  .shortcut-input { width:100%;max-width:none;padding-left:2px;padding-right:2px;font-size:11px; }
+}
 
 
 /* R05/R07：三库与工具同级固定头栏；板块色只作克制的状态提示。 */

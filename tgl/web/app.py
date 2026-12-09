@@ -23,7 +23,7 @@ from tgl.core.thumb_runner import ThumbnailRunner
 from tgl.core.bookmark_thumbnails import BookmarkThumbRunner
 from tgl.core.video_posters import download_video_poster
 from tgl.core.video_batch_scrape import VideoBatchScrapeRunner
-from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings
+from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings, validated_seek_seconds
 from tgl.core.subtitles import discover_subtitles, resolve_subtitle, srt_to_vtt
 from tgl.core.video_scanner import VideoScanRunner
 from tgl.core.platforms import (PLATFORM_LABELS, available_platforms, platform_meta,
@@ -923,6 +923,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                playlist=_video_query(request.args)[0] if any(request.args.get(k) for k in ("playlist","folder","smart")) else vdb.list(),
                                queue_query=_video_query(request.args)[1]["queue_query"],
                                playlists=vdb.playlists(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
+                               seek_seconds=validated_seek_seconds(settings.get("video_seek_seconds")),
                                smart_folders=vdb.smart_folders(), video_nav_data=_video_query(request.args)[1],
                                capabilities=capabilities(),
                                scrape_providers=VIDEO_SCRAPE_PROVIDERS,
@@ -1837,11 +1838,19 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 preview_volume = max(0, min(100, int(request.form.get("video_preview_volume", 0) or 0)))
             except ValueError:
                 preview_volume = 0
+            current_seek = validated_seek_seconds(settings.get("video_seek_seconds"))
+            try:
+                seek_seconds = validated_seek_seconds({
+                    tier: request.form.get(f"video_seek_{tier}", current)
+                    for tier, current in current_seek.items()})
+            except ValueError as e:
+                return jsonify({"ok": False, "message": str(e)}), 400
             settings.update(
                 scan_roots=scan_roots,
                 video_scan_roots=video_roots,
                 steam_client_roots=steam_roots,
                 video_preview_volume=preview_volume,
+                video_seek_seconds=seek_seconds,
                 mpv_path=request.form.get("mpv_path", "").strip() or "mpv",
                 tmdb_api_key=request.form.get("tmdb_api_key", "").strip(),
                 javdb_base_url=request.form.get("javdb_base_url", "").strip() or "https://javdb.com",
@@ -1866,6 +1875,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                saved=request.args.get("saved"),
                                shortcut_actions=SHORTCUT_ACTIONS,
                                shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
+                               seek_seconds=validated_seek_seconds(settings.get("video_seek_seconds")),
                                missing_n=db.count_missing(),
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running,
@@ -3025,7 +3035,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts", "active_library", "video_scan_roots",
                                  "video_preview_volume", "mpv_path", "library_platforms",
-                                 "steam_client_roots", "media_shortcuts", "batch_platforms") + cred_keys
+                                 "steam_client_roots", "media_shortcuts", "video_seek_seconds", "batch_platforms") + cred_keys
                                 if settings.get(k) is not None}}
         cover_bundles: dict[str, str] = {}   # basename -> 绝对路径（zip 收录）
         for g in db.list_games():
@@ -3087,7 +3097,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                         "port", "dlsite_cookie", "proxy", "cover_exts",
                                         "active_library", "video_scan_roots", "video_preview_volume",
                                         "mpv_path", "library_platforms", "steam_client_roots",
-                                        "media_shortcuts", "batch_platforms")})
+                                        "media_shortcuts", "video_seek_seconds", "batch_platforms")})
         by_path = {g["path"]: g for g in db.list_games()}
         # A3（外部审查）：换盘/路径变后 path 匹配失效——加番号兑底匹配
         by_code = {}

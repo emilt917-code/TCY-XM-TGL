@@ -86,6 +86,41 @@ def test_shortcut_validation_conflicts_persist_and_export(tmp_path, monkeypatch)
     assert c.get("/settings").get_data(as_text=True).count("shortcut-input") >= 12
 
 
+def test_seek_seconds_validation_persist_export_and_player(tmp_path, monkeypatch):
+    from tgl.core.shortcuts import DEFAULT_SHORTCUTS, validated_seek_seconds
+    assert DEFAULT_SHORTCUTS["seek_back"] == "ArrowLeft"
+    assert DEFAULT_SHORTCUTS["seek_back_medium"] == "Ctrl+ArrowLeft"
+    assert DEFAULT_SHORTCUTS["seek_back_long"] == "Shift+ArrowLeft"
+    assert DEFAULT_SHORTCUTS["back_to_library"] == "Escape"
+    assert validated_seek_seconds(None) == {"short": 2, "medium": 5, "long": 10}
+    assert validated_seek_seconds({"short": 3}) == {"short": 3, "medium": 5, "long": 10}
+    for invalid in (0, -1, 3601, 1.5, True, "2.5"):
+        with pytest.raises(ValueError):
+            validated_seek_seconds({"short": invalid})
+    app = _app(tmp_path, monkeypatch)
+    c = app.test_client()
+    video = tmp_path / "seek.mp4"
+    video.write_bytes(b"fake")
+    vid = app.config["VIDEO_DB"].upsert(VideoEntry(path=str(video), folder_name=video.name,
+                                                  title="跳转", size_bytes=4, file_mtime=1))
+    result = c.post("/settings", data={"video_seek_short": "3", "video_seek_medium": "7", "video_seek_long": "12"})
+    assert result.status_code == 302
+    settings = app.config["SETTINGS"]
+    assert settings.get("video_seek_seconds") == {"short": 3, "medium": 7, "long": 12}
+    assert c.post("/settings", data={"video_seek_short": "0"}).status_code == 400
+    assert settings.get("video_seek_seconds")["short"] == 3
+    page = c.get(f"/video/{vid}").get_data(as_text=True)
+    assert '"short": 3' in page and '"medium": 7' in page and '"long": 12' in page
+    assert '"back_to_library": ["Escape"]' in page
+    assert c.post("/api/export_full").get_json()["ok"]
+    with zipfile.ZipFile(data_file("TGL全量导出.zip")) as z:
+        payload = json.loads(z.read("TGL全量导出.json"))
+    assert payload["settings"]["video_seek_seconds"] == {"short": 3, "medium": 7, "long": 12}
+    settings.update(video_seek_seconds={})
+    assert c.post("/api/import_full").get_json()["ok"]
+    assert settings.get("video_seek_seconds") == {"short": 3, "medium": 7, "long": 12}
+
+
 def test_playlist_prev_next_and_boundary(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
     for name in ("A", "B", "C"):

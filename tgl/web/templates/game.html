@@ -377,6 +377,17 @@
 <script>
 const gid = {{ g.id }};
 
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.repeat || event.defaultPrevented) return;
+  if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+  if (document.querySelector('#tgl-lightbox.show')) return;
+  const modal = document.getElementById('delete-modal');
+  if (modal && !modal.hidden && document.getElementById('delete-cancel').disabled) return;
+  event.preventDefault();
+  if (modal && !modal.hidden) { modal.hidden = true; return; }
+  location.assign({{ url_for('index') | tojson }});
+}, true);
+
 /* ── 平台字段手写覆盖：仅提交实际改动，清空字段=恢复原始值 ── */
 document.querySelectorAll('.platform-meta-form').forEach(form => {
   form.addEventListener('submit', async event => {

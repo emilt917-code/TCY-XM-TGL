@@ -20,6 +20,7 @@ DEFAULTS = {
     "steam_client_roots": [],       # Steam 客户端路径（截图 userdata；非库 common）
     "media_shortcuts": {},          # 播放器动作→键位；空值用默认动作注册表
     "video_preview_volume": 0,      # 墙内预览默认静音，用户可开启 0-100
+    "video_seek_seconds": {"short": 2, "medium": 5, "long": 10},  # 普通/Ctrl/Shift 方向键
     "mpv_path": "mpv",              # 完整播放器路径（未安装不阻塞扫描/预览）
     "cover_exts": [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"],
 }

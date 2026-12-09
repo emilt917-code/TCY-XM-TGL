@@ -5,8 +5,13 @@ import re
 
 SHORTCUT_ACTIONS = {
     "play_pause": "播放 / 暂停",
-    "seek_back": "后退 5 秒",
-    "seek_forward": "前进 5 秒",
+    "seek_back": "后退（短档）",
+    "seek_forward": "前进（短档）",
+    "seek_back_medium": "后退（中档）",
+    "seek_forward_medium": "前进（中档）",
+    "seek_back_long": "后退（长档）",
+    "seek_forward_long": "前进（长档）",
+    "back_to_library": "返回当前媒体墙",
     "fullscreen": "全屏切换",
     "mute": "静音 / 取消静音",
     "bookmark_add": "添加书签",
@@ -19,6 +24,9 @@ SHORTCUT_ACTIONS = {
 }
 DEFAULT_SHORTCUTS = {
     "play_pause": "Space", "seek_back": "ArrowLeft", "seek_forward": "ArrowRight",
+    "seek_back_medium": "Ctrl+ArrowLeft", "seek_forward_medium": "Ctrl+ArrowRight",
+    "seek_back_long": "Shift+ArrowLeft", "seek_forward_long": "Shift+ArrowRight",
+    "back_to_library": "Escape",
     "fullscreen": "Enter", "mute": "KeyM", "bookmark_add": "KeyP",
     "bookmark_prev": "Shift+PageUp", "bookmark_next": "Shift+PageDown",
     "video_prev": "Ctrl+PageUp", "video_next": "Ctrl+PageDown",
@@ -26,6 +34,7 @@ DEFAULT_SHORTCUTS = {
 }
 DEFAULT_SECONDARY = {"fullscreen": "MouseMiddle", "bookmark_add": "KeyB",
                      "video_prev": "Alt+PageUp", "video_next": "Alt+PageDown"}
+DEFAULT_SEEK_SECONDS = {"short": 2, "medium": 5, "long": 10}
 _CODE = re.compile(r"(?:Key[A-Z]|Digit[0-9]|F(?:[1-9]|1[0-2])|Space|Enter|Escape|Tab|Backspace|Delete|Home|End|PageUp|PageDown|Arrow(?:Left|Right|Up|Down)|BracketLeft|BracketRight|Comma|Period|Slash|Backslash|Semicolon|Quote|Minus|Equal|Backquote|Numpad[0-9]|MouseMiddle)")
 
 
@@ -74,3 +83,24 @@ def validated_bindings(custom: dict | None) -> dict[str, list[str]]:
 def validated_shortcuts(custom: dict | None) -> dict:
     """旧调用方的主键视图；网页和 API 使用 validated_bindings 保留双键。"""
     return {action: keys[0] for action, keys in validated_bindings(custom).items()}
+
+
+def validated_seek_seconds(value: dict | None) -> dict[str, int]:
+    """三档相对跳转秒数：正整数、上限一小时，旧设置缺项补默认值。"""
+    if value is None:
+        value = {}
+    if not isinstance(value, dict):
+        raise ValueError("跳转秒数设置格式无效")
+    result = {}
+    for tier, default in DEFAULT_SEEK_SECONDS.items():
+        raw = value.get(tier, default)
+        if isinstance(raw, bool):
+            raise ValueError("跳转秒数必须是 1–3600 的整数")
+        try:
+            seconds = int(raw)
+        except (TypeError, ValueError) as e:
+            raise ValueError("跳转秒数必须是 1–3600 的整数") from e
+        if str(raw).strip() != str(seconds) or not 1 <= seconds <= 3600:
+            raise ValueError("跳转秒数必须是 1–3600 的整数")
+        result[tier] = seconds
+    return result
