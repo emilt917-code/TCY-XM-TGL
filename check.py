@@ -279,6 +279,8 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/video_player.html", "api/video_progress", "播放进度持久化"),
     ("tgl/core/media_db.py", "CREATE TABLE IF NOT EXISTS video_bookmarks", "视频书签独立表与迁移"),
     ("tgl/core/pbf.py", "def parse_pbf", "PotPlayer PBF 只读解析"),
+    ("tgl/core/pbf.py", "def preview_pbf", "PBF 导入前逐条预览与重复标注"),
+    ("tgl/web/app.py", "preview_pbf", "PBF 预览接口不写库不读任意路径"),
     ("tgl/web/templates/video_player.html", "textContent = b.title", "书签标题不注入 HTML"),
     ("tgl/web/app.py", "vdb.restore_bookmarks", "全量备份恢复视频书签"),
     ("tgl/core/mpv_ipc.py", "class MpvController", "mpv JSON IPC 控制层"),

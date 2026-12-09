@@ -119,3 +119,45 @@ def test_full_backup_restores_bookmarks_without_touching_probe_fields(tmp_path, 
     # 幂等恢复，不在已有库上复制书签。
     assert c.post("/api/import_full").get_json()["ok"]
     assert len(vdb.bookmarks(vid)) == 2
+
+
+def test_pbf_preview_marks_duplicates_without_writing(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    c = app.test_client()
+    vid = _video(app, tmp_path / "movie.mp4")
+    pbf = tmp_path / "movie.pbf"
+    pbf.write_bytes("[Bookmark]\n0=101*开场\n1=61234*第二幕\n".encode("utf-16-le"))
+    before = pbf.read_bytes()
+    first = c.post(f"/api/video_bookmarks/{vid}/preview_pbf", json={"path": str(pbf)}).get_json()
+    assert first["ok"] and first["total"] == 2 and first["importable"] == 2 and first["duplicate"] == 0
+    assert all(not item["duplicate"] for item in first["items"])
+    # 预览不写库
+    assert app.config["VIDEO_DB"].bookmarks(vid) == []
+    assert pbf.read_bytes() == before
+    assert c.post(f"/api/video_bookmarks/{vid}/import_pbf", json={"path": str(pbf)}).get_json()["imported"] == 2
+    second = c.post(f"/api/video_bookmarks/{vid}/preview_pbf", json={"path": str(pbf)}).get_json()
+    assert second["duplicate"] == 2 and second["importable"] == 0
+    assert all(item["duplicate"] for item in second["items"])
+
+
+def test_pbf_selective_import_only_chosen_keys(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    c = app.test_client()
+    vid = _video(app, tmp_path / "movie.mp4")
+    pbf = tmp_path / "movie.pbf"
+    pbf.write_bytes("[Bookmark]\n0=101*开场\n1=61234*第二幕\n".encode("utf-16-le"))
+    before = pbf.read_bytes()
+    result = c.post(f"/api/video_bookmarks/{vid}/import_pbf",
+                    json={"path": str(pbf), "source_keys": ["61234"]}).get_json()
+    assert result["ok"] and result["imported"] == 1 and result["duplicate"] == 0
+    rows = app.config["VIDEO_DB"].bookmarks(vid)
+    assert [(x["seconds"], x["title"]) for x in rows] == [(61.234, "第二幕")]
+    assert pbf.read_bytes() == before
+    # 未选择任何键 → 拒绝，且不改库
+    empty = c.post(f"/api/video_bookmarks/{vid}/import_pbf", json={"path": str(pbf), "source_keys": []})
+    assert empty.status_code == 400
+    assert len(app.config["VIDEO_DB"].bookmarks(vid)) == 1
+    # 白名单路径校验仍然生效
+    other = tmp_path / "other.pbf"
+    other.write_bytes(before)
+    assert c.post(f"/api/video_bookmarks/{vid}/preview_pbf", json={"path": str(other)}).status_code == 400

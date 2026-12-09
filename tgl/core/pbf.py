@@ -36,6 +36,29 @@ def sidecar_pbf_path(video_path: str) -> str:
 
 def parse_pbf(path: str) -> dict:
     """返回书签及警告；即使文件含 JPEG 也不解码、不复制、不修改原文件。"""
+    bookmarks, invalid = _parse_pbf_records(path)
+    return {"bookmarks": bookmarks, "invalid": invalid}
+
+
+def existing_source_keys(bookmarks: list[dict]) -> set[str]:
+    """给已有书签集合拿同源毫秒键，供预览判断重复。"""
+    return {str(b.get("source_key") or "") for b in bookmarks if b.get("source") == "pbf"} - {""}
+
+
+def preview_pbf(path: str, existing: set[str]) -> dict:
+    """只读预览：标注每条是否会导入还是重复；不写库。"""
+    parsed = parse_pbf(path)
+    items = []
+    for bookmark in parsed["bookmarks"]:
+        duplicate = str(bookmark["source_key"]) in existing
+        items.append({"seconds": bookmark["seconds"], "title": bookmark["title"],
+                      "source_key": bookmark["source_key"], "duplicate": duplicate})
+    return {"items": items, "invalid": parsed["invalid"],
+            "total": len(items), "duplicate": sum(item["duplicate"] for item in items),
+            "importable": sum(not item["duplicate"] for item in items)}
+
+
+def _parse_pbf_records(path: str) -> tuple[list[dict], list[str]]:
     if os.path.getsize(path) > MAX_PBF_BYTES:
         raise ValueError("PBF 超过 64MB 上限")
     with open(path, "rb") as f:
@@ -64,4 +87,4 @@ def parse_pbf(path: str) -> dict:
                           "source_key": str(milliseconds)})
     if not bookmarks:
         raise ValueError("没有识别到 PotPlayer 书签记录（需要 序号=毫秒*标题 格式）")
-    return {"bookmarks": bookmarks, "invalid": invalid}
+    return bookmarks, invalid

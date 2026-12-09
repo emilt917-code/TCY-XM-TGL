@@ -132,8 +132,10 @@
     </div>
     <details class="pbf-import">
       <summary>导入 PotPlayer .pbf</summary>
-      <p class="hint">填写视频同目录下的「视频名.pbf」或「视频名.扩展名.pbf」完整路径。追加导入，同一毫秒只导入一次；内嵌图片不复制。</p>
-      <form id="pbf-form" class="opsrow"><input type="text" id="pbf-path" placeholder="例如：与视频同目录的 sample.pbf" required><button class="mini" type="submit">按路径只读导入</button></form>
+      <p class="hint">填写视频同目录下的「视频名.pbf」或「视频名.扩展名.pbf」完整路径。先预览逐条勾选再导入；同一毫秒只导入一次，已在库内标为重复不可选。内嵌图片不复制，原文件不覆盖。</p>
+      <form id="pbf-form" class="opsrow"><input type="text" id="pbf-path" placeholder="例如：与视频同目录的 sample.pbf" required><button class="mini" type="submit">预览</button></form>
+      <div id="pbf-preview" class="opslist"></div>
+      <div class="opsrow" id="pbf-preview-ops" hidden><button class="mini b-green" type="button" id="pbf-apply">导入勾选书签</button><span id="pbf-preview-hint" class="hint"></span></div>
       <label class="file-drop" id="pbf-drop" for="pbf-file" title="选择或拖入 PBF，只在内存中解析，不覆盖视频同目录原文件">选择 .pbf 文件，或拖拽到这里<input type="file" id="pbf-file" accept=".pbf" hidden></label>
       <span id="pbf-file-name" class="hint"></span>
     </details>
@@ -494,10 +496,39 @@ bookmarkList.addEventListener('click', async event => {
 });
 document.getElementById('pbf-form').addEventListener('submit', async event => {
   event.preventDefault();
-  const j = await (await fetch(`/api/video_bookmarks/${vid}/import_pbf`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path:document.getElementById('pbf-path').value})})).json();
-  if (j.ok) renderBookmarks(j.bookmarks);
-  tglToast((j.ok ? '✓ ' : '✗ ') + j.message, j.ok);
+  const path = document.getElementById('pbf-path').value.trim();
+  await previewPbfPath(path);
 });
+let pbfPreviewKeys = [];
+function renderPbfPreview(preview) {
+  const root = document.getElementById('pbf-preview'); root.replaceChildren();
+  pbfPreviewKeys = preview.items.map(item => String(item.source_key));
+  for (const item of preview.items) {
+    const row = document.createElement('label'); row.className = 'bookmark-row'; row.dataset.sourceKey = item.source_key;
+    const box = document.createElement('input'); box.type = 'checkbox'; box.className = 'pbf-preview-choice'; box.value = item.source_key;
+    box.checked = !item.duplicate; box.disabled = item.duplicate;
+    const when = document.createElement('span'); when.className = 'mono'; when.textContent = bookmarkTime(item.seconds);
+    const title = document.createElement('span'); title.className = 'bookmark-title'; title.title = item.title; title.textContent = item.title || '未命名书签';
+    const state = document.createElement('span'); state.className = 'hint'; state.textContent = item.duplicate ? '已在库内（跳过）' : '将导入';
+    row.append(box, when, title, state); root.appendChild(row);
+  }
+  const ops = document.getElementById('pbf-preview-ops');
+  ops.hidden = !preview.items.some(item => !item.duplicate);
+  document.getElementById('pbf-preview-hint').textContent = `共 ${preview.total} 条，可导入 ${preview.importable} 条，重复 ${preview.duplicate} 条`;
+}
+async function previewPbfPath(path) {
+  const j = await (await fetch(`/api/video_bookmarks/${vid}/preview_pbf`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path})})).json();
+  if (!j.ok) { document.getElementById('pbf-preview').replaceChildren(); document.getElementById('pbf-preview-ops').hidden = true; tglToast('✗ ' + j.message, false); return; }
+  renderPbfPreview(j); tglToast('✓ ' + j.message);
+}
+document.getElementById('pbf-apply').onclick = async () => {
+  const path = document.getElementById('pbf-path').value.trim();
+  const keys = [...document.querySelectorAll('.pbf-preview-choice:checked')].map(box => box.value);
+  if (!keys.length) { tglToast('请先勾选要导入的书签', false); return; }
+  const j = await (await fetch(`/api/video_bookmarks/${vid}/import_pbf`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({path, source_keys: keys})})).json();
+  if (j.ok) { renderBookmarks(j.bookmarks); document.getElementById('pbf-preview').replaceChildren(); document.getElementById('pbf-preview-ops').hidden = true; }
+  tglToast((j.ok ? '✓ ' : '✗ ') + j.message, j.ok);
+};
 cancelBookmarkEdit();
 function setVolume(value) {
   const n = Math.max(0, Math.min(100, Number(value)));

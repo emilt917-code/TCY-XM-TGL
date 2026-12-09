@@ -1513,9 +1513,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return Response(placeholder_svg("缓存不可用"), mimetype="image/svg+xml", status=404)
         return send_file(path, mimetype="image/jpeg")
 
-    @app.route("/api/video_bookmarks/<int:video_id>/import_pbf", methods=["POST"])
-    def api_video_import_pbf(video_id: int):
-        from tgl.core.pbf import allowed_pbf_path, parse_pbf
+    @app.route("/api/video_bookmarks/<int:video_id>/preview_pbf", methods=["POST"])
+    def api_video_bookmarks_preview_pbf(video_id: int):
+        """只读预览 PBF：逐条标注是否已存在，不写库、不改原文件。"""
+        from tgl.core.pbf import allowed_pbf_path, existing_source_keys, preview_pbf
         video = vdb.get(video_id)
         if not video:
             return jsonify({"ok": False, "message": "视频不存在"}), 404
@@ -1525,7 +1526,34 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not os.path.isfile(path):
             return jsonify({"ok": False, "message": "PBF 文件不存在或磁盘未挂载"}), 404
         try:
+            existing = existing_source_keys(vdb.bookmarks(video_id))
+            preview = preview_pbf(path, existing)
+        except (OSError, ValueError, UnicodeError) as e:
+            return jsonify({"ok": False, "message": f"PBF 读取失败：{e}"}), 400
+        return jsonify({"ok": True, "name": os.path.basename(path), **preview,
+                        "message": f"共 {preview['total']} 条，可导入 {preview['importable']} 条，重复 {preview['duplicate']} 条；未写库，原文件未修改"})
+
+    @app.route("/api/video_bookmarks/<int:video_id>/import_pbf", methods=["POST"])
+    def api_video_import_pbf(video_id: int):
+        from tgl.core.pbf import allowed_pbf_path, parse_pbf
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        data = request.get_json(silent=True) or {}
+        path = str(data.get("path") or "").strip()
+        if not allowed_pbf_path(video["path"], path):
+            return jsonify({"ok": False, "message": "只接受视频同目录、同名 .pbf 或 .mp4.pbf 文件"}), 400
+        if not os.path.isfile(path):
+            return jsonify({"ok": False, "message": "PBF 文件不存在或磁盘未挂载"}), 404
+        try:
             parsed = parse_pbf(path)
+            # 选择性导入：选中的毫秒键为白名单，仅导入这部分；未选中不变。
+            keys = data.get("source_keys")
+            if keys is not None:
+                allowed_keys = {str(k) for k in keys} if isinstance(keys, list) else set()
+                parsed["bookmarks"] = [b for b in parsed["bookmarks"] if str(b["source_key"]) in allowed_keys]
+                if not parsed["bookmarks"]:
+                    raise ValueError("未选择要导入的书签")
             result = vdb.import_pbf_bookmarks(video_id, parsed["bookmarks"])
         except (OSError, ValueError, UnicodeError) as e:
             return jsonify({"ok": False, "message": f"PBF 读取失败：{e}"}), 400
