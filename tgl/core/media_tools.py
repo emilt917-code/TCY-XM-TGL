@@ -54,7 +54,9 @@ def generate_thumbnail(video: dict, data_file_fn, ffmpeg_bin: str = "ffmpeg",
         os.makedirs(out_dir, exist_ok=True)
         final = os.path.join(out_dir, f"video_{video['id']}.jpg")
         temp = os.path.join(out_dir, f"video_{video['id']}.tmp.jpg")
-        seconds = max(0.0, min(10.0, (video.get("duration_seconds") or 0) * 0.1))
+        duration = float(video.get("duration_seconds") or 0)
+        # 跳过 OP/片头广告；固定中点避免每次随机换封面，未知时长回退到 30 秒。
+        seconds = max(0.0, duration * 0.5 - 0.1) if duration > 0 else 30.0
         with _THUMBNAIL_SLOTS:
             result = subprocess.run([
                 resolve_media_binary("ffmpeg", ffmpeg_bin), "-hide_banner", "-loglevel", "error", "-ss", f"{seconds:.3f}",

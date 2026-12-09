@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html
 import re
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin, quote
 
 import requests
 
@@ -15,6 +15,7 @@ PROVIDERS = {
     "tv_maze": "TVmaze 剧集（免 key）",
     "anilist": "AniList 动画（免 key）",
     "javdb": "JavDB 番号（免 key）",
+    "javbus": "JavBus 番号（自动绑定首选）",
 }
 
 
@@ -250,6 +251,98 @@ class JavDbScraper(VideoScraper):
         return meta
 
 
+class JavBusScraper(JavDbScraper):
+    min_interval = 2.0
+
+    def __init__(self, base_url="https://www.javbus.com"):
+        super().__init__(base_url)
+
+    def _request(self, url):
+        response = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
+        if response.status_code in (401, 403, 503):
+            raise ValueError(f"JavBus 返回 HTTP {response.status_code}，不自动绕过验证")
+        response.raise_for_status()
+        response.encoding = "utf-8"
+        raw = response.text
+        if "Age Verification JavBus" in raw or "/doc/driver-verify" in raw:
+            raise ValueError("JavBus 需要正常浏览器完成年龄确认；可粘贴详情页 HTML 离线绑定")
+        return raw
+
+    def _candidate(self, ident, title, poster="", source="", code="", date="", director="", studio="", genres=None, actors=None):
+        return _meta("javbus", ident, title, original_title=code, year=date[:4], release_date=date,
+                     poster_url=poster, source_url=source, studio=studio, director=director,
+                     genres=genres or [], credits=actors or [], kind="adult_video")
+
+    @staticmethod
+    def _text(block):
+        return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", block)).split())
+
+    def parse_search_html(self, query, raw):
+        if "Age Verification JavBus" in raw or "/doc/driver-verify" in raw:
+            raise ValueError("粘贴的是 JavBus 年龄确认页，请先在正常浏览器进入详情")
+        found = []
+        seen = set()
+        for match in re.finditer(r'<a[^>]+class="[^"]*movie-box[^"]*"[^>]+href="([^"]+)"[^>]*>(.*?)</a>', raw, re.S | re.I):
+            source, block = html.unescape(match.group(1)), match.group(2)
+            if source in seen:
+                continue
+            seen.add(source)
+            title_tag = re.search(r"<img[^>]+title=\"([^\"]+)\"", block, re.I)
+            dates = re.findall(r"<date[^>]*>(.*?)</date>", block, re.S | re.I)
+            code = self._text(dates[0]).upper() if dates else ""
+            title = html.unescape(title_tag.group(1)).strip() if title_tag else code
+            if not code:
+                code = (re.match(r"([A-Za-z0-9]+[-_ ][0-9]+)", title) or ["", ""])[1].upper()
+            if not title or not code:
+                continue
+            image = re.search(r"<img[^>]+src=\"([^\"]+)\"", block, re.I)
+            source = urljoin(self.base_url + "/", source)
+            found.append(self._candidate(code, title, urljoin(source, html.unescape(image.group(1))) if image else "", source, code, self._text(dates[1]) if len(dates) > 1 else ""))
+            if len(found) >= 10:
+                break
+        # 番号精确匹配优先，其余保留网页原顺序，不把编辑距离当作确定匹配。
+        normalized = re.sub(r"[-_ ]", "", query).casefold()
+        found.sort(key=lambda item: re.sub(r"[-_ ]", "", item["original_title"]).casefold() != normalized)
+        return FetchResult(ok=True, platform="javbus", code=query, meta={"candidates": found})
+
+    def search(self, query):
+        query = str(query or "").strip()
+        raw = self._request(self.base_url + "/search/" + quote(query) + "&type=1")
+        result = self.parse_search_html(query, raw)
+        if result.meta["candidates"]:
+            return result
+        raw = self._request(self.base_url + "/uncensored/search/" + quote(query) + "&type=1")
+        return self.parse_search_html(query, raw)
+
+    def import_detail_html(self, ident, raw):
+        if "Age Verification JavBus" in raw or "/doc/driver-verify" in raw:
+            raise ValueError("粘贴的是 JavBus 年龄确认页，请先在正常浏览器进入详情")
+        source = urljoin(self.base_url + "/", str(ident))
+        title_tag = re.search(r"<h3[^>]*>(.*?)</h3>", raw, re.S | re.I)
+        title = self._text(title_tag.group(1)) if title_tag else ""
+        code = re.search(r"識別碼[^A-Za-z0-9]+([A-Za-z]+[-_ ]?[0-9]+)", self._text(raw), re.I)
+        code = code.group(1).upper() if code else ""
+        if code and title.upper().startswith(code):
+            title = title[len(code):].strip()
+        date = re.search(r"發行日期[^0-9]*([0-9]{4}-[0-9]{2}-[0-9]{2})", self._text(raw))
+        cover = re.search(r'<a[^>]+class="[^"]*bigImage[^"]*"[^>]+href="([^"]+)"', raw, re.I)
+        if not title:
+            raise ValueError("粘贴页面未解析到 JavBus 详情标题")
+        def field(name):
+            match = re.search(r'<span[^>]+class="[^"]*header[^"]*"[^>]*>\s*' + re.escape(name) + r'\s*[:：]?\s*</span>(.*?)(?=<span|<br|</p|</div)', raw, re.S | re.I)
+            return self._text(match.group(1))[:150] if match else ""
+        genres = [self._text(x) for x in re.findall(r'<span[^>]+class="[^"]*genre[^"]*"[^>]*>(.*?)</span>', raw, re.S | re.I)]
+        actors = [self._text(x) for x in re.findall(r'<div[^>]+class="[^"]*star-name[^"]*"[^>]*>(.*?)</div>', raw, re.S | re.I)]
+        return self._candidate(source, title, urljoin(source, html.unescape(cover.group(1))) if cover else "", source,
+                               code, date.group(1) if date else "", field("導演"), field("製作商"), genres, actors)
+
+    def details(self, ident):
+        if not re.fullmatch(r"[A-Za-z0-9]+[-_ ]?[0-9]+", str(ident)):
+            return FetchResult(ok=False, platform="javbus", code=str(ident), error="JavBus 番号格式无效")
+        return FetchResult(ok=True, platform="javbus", code=str(ident),
+                           meta=self.import_detail_html(ident, self._request(self.base_url + "/" + quote(str(ident)))))
+
+
 class VideoScraperRegistry:
     @staticmethod
     def get(provider, settings=None):
@@ -263,6 +356,8 @@ class VideoScraperRegistry:
             return AniListScraper()
         if provider == "javdb":
             return JavDbScraper(settings.get("javdb_base_url") if settings else "https://javdb.com")
+        if provider == "javbus":
+            return JavBusScraper()
         raise ValueError("未知视频数据源")
 
     @classmethod

@@ -70,7 +70,7 @@
     <div class="opsrow"><button class="mini" id="scrape-import-toggle" type="button" title="直连遇到反爬挑战时，用你正常浏览器已打开的 JavDB 页面导入；不自动绕过验证">浏览器打开 / HTML 导入</button></div>
     <div id="scrape-html-panel" hidden class="scrape-html-panel">
       <p class="hint">仅 JavDB：打开搜索页后，在开发者工具 Console 执行 <code>copy(document.documentElement.outerHTML)</code>，粘贴搜索结果页 HTML；选中候选后打开详情页，再复制详情页 HTML 绑定。不要复制 Cookie，工具不接收登录凭据。</p>
-      <div class="opsrow"><a id="scrape-browser-url" href="{{ javdb_base_url }}" target="_blank" rel="noopener noreferrer">浏览器打开 JavDB</a><select id="scrape-html-kind"><option value="search">搜索结果页 HTML</option><option value="detail">当前选中候选的详情页 HTML</option></select></div>
+      <div class="opsrow"><a id="scrape-browser-url" href="{{ javdb_base_url }}" data-javbus-base="{{ javbus_base_url }}" target="_blank" rel="noopener noreferrer">浏览器打开所选番号来源</a><select id="scrape-html-kind"><option value="search">搜索结果页 HTML</option><option value="detail">当前选中候选的详情页 HTML</option></select></div>
       <textarea id="scrape-html" rows="5" maxlength="2097152" placeholder="粘贴 document.documentElement.outerHTML，≤2MB；不是 Cookie"></textarea>
       <button class="mini" id="scrape-html-import" type="button">解析 / 绑定</button>
     </div>
@@ -644,6 +644,11 @@ document.getElementById('scrape-search').addEventListener('click', async () => {
       }
       return;
     }
+    if (result.auto_applied) {
+      scrapeStatus.textContent = result.message;
+      setTimeout(() => location.reload(), 1200);
+      return;
+    }
     scrapeStatus.textContent = result.candidates.length ? `找到 ${result.candidates.length} 个候选，请核对后点击绑定` : '没有匹配候选，可调整标题/年份或数据源';
     renderScrapeCandidates(result.candidates);
   } catch (error) { scrapeStatus.textContent = `请求失败：${error.message}`; }
@@ -681,21 +686,23 @@ function renderScrapeCandidates(candidates, fromHtml = false) {
 }
 const scrapeHtmlPanel = document.getElementById('scrape-html-panel');
 document.getElementById('scrape-import-toggle').addEventListener('click', () => {
-  if (document.getElementById('scrape-provider').value !== 'javdb') { tglToast('HTML 导入目前仅支持 JavDB', false); return; }
+  if (!['javdb','javbus'].includes(document.getElementById('scrape-provider').value)) { tglToast('HTML 导入目前仅支持 JavDB/JavBus', false); return; }
   scrapeHtmlPanel.hidden = !scrapeHtmlPanel.hidden;
   if (!scrapeHtmlPanel.hidden) updateJavDbBrowserUrl();
 });
 function updateJavDbBrowserUrl() {
-  const current = document.getElementById('scrape-browser-url').href;
-  const base = current.split('/search?')[0].replace(/\/$/, '') || 'https://javdb.com';
-  document.getElementById('scrape-browser-url').href = `${base}/search?${new URLSearchParams({q:document.getElementById('scrape-query').value.trim(),f:'all'})}`;
+  const provider = document.getElementById('scrape-provider').value;
+  const query = document.getElementById('scrape-query').value.trim();
+  document.getElementById('scrape-browser-url').href = provider === 'javbus'
+    ? `${document.getElementById('scrape-browser-url').dataset.javbusBase}/search/${encodeURIComponent(query)}&type=1`
+    : `{{ javdb_base_url }}/search?${new URLSearchParams({q:query,f:'all'})}`;
 }
 document.getElementById('scrape-html-import').addEventListener('click', async event => {
   const button = event.currentTarget; button.disabled = true;
   const kind = document.getElementById('scrape-html-kind').value;
   if (kind === 'detail' && !selectedScrape) { scrapeStatus.textContent = '请先从搜索结果选择候选'; button.disabled = false; return; }
   try {
-    const result = await (await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'import_html',provider:'javdb',kind,html:document.getElementById('scrape-html').value,query:document.getElementById('scrape-query').value.trim(),id:selectedScrape?.id,apply_title:document.getElementById('scrape-apply-title').checked})})).json();
+    const result = await (await fetch(`/api/video_scrape/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'import_html',provider:document.getElementById('scrape-provider').value,kind,html:document.getElementById('scrape-html').value,query:document.getElementById('scrape-query').value.trim(),id:selectedScrape?.id,apply_title:document.getElementById('scrape-apply-title').checked})})).json();
     scrapeStatus.textContent = result.message || (kind === 'search' ? `解析到 ${result.candidates?.length || 0} 个候选` : '');
     if (result.ok && kind === 'search') { scrapeImportMode = true; renderScrapeCandidates(result.candidates, true); }
     if (result.ok && kind === 'detail') setTimeout(() => location.reload(), 600);

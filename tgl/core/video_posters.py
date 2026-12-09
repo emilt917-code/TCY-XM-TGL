@@ -11,6 +11,7 @@ from PIL import Image
 
 POSTER_HOSTS = {
     "javdb": {"javdb.com", "jdbstatic.com"},
+    "javbus": {"javbus.com"},
     "tmdb_movie": {"tmdb.org"},
     "tmdb_tv": {"tmdb.org"},
     "tv_maze": {"tvmaze.com"},

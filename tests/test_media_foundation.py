@@ -134,7 +134,9 @@ def test_thumbnail_only_writes_tool_directory(tmp_path, monkeypatch):
     source_dir.mkdir()
     source = source_dir / "a.mp4"
     source.write_bytes(b"fake")
+    seen_args = []
     def fake_run(args, **kwargs):
+        seen_args.append(args)
         with open(args[-1], "wb") as f:
             f.write(b"jpg")
         return subprocess.CompletedProcess(args, 0, stdout=b"", stderr=b"")
@@ -142,6 +144,7 @@ def test_thumbnail_only_writes_tool_directory(tmp_path, monkeypatch):
     status, out = generate_thumbnail({"id": 1, "path": str(source), "duration_seconds": 100}, data_file)
     assert status == "ok" and out.startswith(str(tmp_path / "tool"))
     assert not out.startswith(str(source_dir))
+    assert seen_args[0][seen_args[0].index("-ss") + 1] == "49.900"
 
 
 def test_video_routes_range_and_personal_actions(tmp_path, monkeypatch):

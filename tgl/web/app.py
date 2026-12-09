@@ -870,6 +870,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                capabilities=capabilities(),
                                scrape_providers=VIDEO_SCRAPE_PROVIDERS,
                                javdb_base_url=settings.get("javdb_base_url") or "https://javdb.com",
+                               javbus_base_url="https://www.javbus.com",
                                subtitles=discover_subtitles(video["path"]),
                                nfo_info=discover_nfo(video["path"]),
                                playback_profiles=vdb.playback_profiles(),
@@ -886,8 +887,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         provider = str(data.get("provider") or "")
         try:
             if action == "import_html":
-                if provider != "javdb":
-                    return jsonify({"ok": False, "message": "HTML 导入目前仅用于 JavDB"}), 400
+                if provider not in {"javdb", "javbus"}:
+                    return jsonify({"ok": False, "message": "HTML 导入目前仅用于 JavDB/JavBus"}), 400
                 raw = str(data.get("html") or "")
                 if not raw or len(raw.encode("utf-8")) > 2 * 1024 * 1024:
                     return jsonify({"ok": False, "message": "HTML 为空或超过 2MB 上限"}), 400
@@ -905,12 +906,23 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 if not result.ok:
                     error = result.error or "刮削搜索失败"
                     response = {"ok": False, "message": error}
-                    if provider == "javdb":
+                    if provider in {"javdb", "javbus"}:
                         response.update(can_import_html=True,
-                                        browser_url=(settings.get("javdb_base_url") or "https://javdb.com").rstrip("/") + "/search?" + urlencode({"q": query, "f": "all"}))
+                                        browser_url=((settings.get("javdb_base_url") or "https://javdb.com").rstrip("/") + "/search?" + urlencode({"q": query, "f": "all"})) if provider == "javdb" else "https://www.javbus.com/search/" + query + "&type=1")
                     return jsonify(response), 502
+                candidates = result.meta.get("candidates", [])
+                if provider == "javbus" and candidates:
+                    detail = VideoScraperRegistry.details(provider, candidates[0]["id"], settings)
+                    if not detail.ok:
+                        return jsonify({"ok": False, "message": detail.error or "首选详情获取失败", "can_import_html": True,
+                                        "browser_url": candidates[0]["source_url"], "candidates": candidates}), 502
+                    poster = _bind_scrape(video_id, provider, detail.meta, bool(data.get("apply_title")))
+                    oplog.log("VIDEO-SCRAPE", f"#{video_id} JavBus 自动绑定首选 {detail.meta['id']}")
+                    return jsonify({"ok": True, "provider": provider, "query": query, "candidates": candidates,
+                                    "auto_applied": True, "scrape": detail.meta,
+                                    "message": "已自动绑定首选：" + detail.meta["title"] + "；" + poster["poster_message"], **poster})
                 return jsonify({"ok": True, "provider": provider, "query": query,
-                                "candidates": result.meta.get("candidates", []), "cached": result.cached})
+                                "candidates": candidates, "cached": result.cached})
             if action == "apply":
                 result = VideoScraperRegistry.details(provider, str(data.get("id") or ""), settings)
                 if not result.ok:
