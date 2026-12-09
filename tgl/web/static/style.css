@@ -29,6 +29,11 @@
 .video-grid { display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:14px; }
 .video-card { position:relative;background:var(--card-bg);border:1px solid var(--border);border-radius:9px;overflow:hidden; }
 .video-thumb-link { display:block;position:relative;aspect-ratio:16/9;background:#1d1d27; }
+.video-batch-check { position:absolute;z-index:3;top:6px;left:6px;background:rgba(15,17,27,.85);border-radius:5px;padding:4px 7px;font-size:12px; }
+.batch-scrape-row { display:grid;grid-template-columns:auto minmax(100px,1.4fr) minmax(140px,1fr) minmax(100px,auto);align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line); }
+.batch-scrape-row select { min-width:0; }
+.batch-scrape-title { overflow-wrap:anywhere; }
+@media(max-width:700px) { .batch-scrape-row { grid-template-columns:auto minmax(0,1fr);gap:6px 10px; } .batch-scrape-row select,.batch-scrape-row .hint { grid-column:2; } }
 .video-thumb { width:100%;height:100%;object-fit:cover;display:block; }
 .video-duration { position:absolute;right:7px;bottom:7px;background:rgba(0,0,0,.75);padding:2px 6px;border-radius:4px;font-size:12px; }
 .video-progress { position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.2); }

@@ -22,6 +22,7 @@ from tgl.core.nfo import discover_nfo, parse_nfo, build_nfo
 from tgl.core.thumb_runner import ThumbnailRunner
 from tgl.core.bookmark_thumbnails import BookmarkThumbRunner
 from tgl.core.video_posters import download_video_poster
+from tgl.core.video_batch_scrape import VideoBatchScrapeRunner
 from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings
 from tgl.core.subtitles import discover_subtitles, resolve_subtitle, srt_to_vtt
 from tgl.core.video_scanner import VideoScanRunner
@@ -270,6 +271,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     mpv_controller = MpvController(data_file("mpv"), settings.get("mpv_path") or "mpv")
     thumb_runner = ThumbnailRunner(vdb, data_file)
     bookmark_thumb_runner = BookmarkThumbRunner(vdb, data_file)
+    video_batch_scraper = VideoBatchScrapeRunner(vdb, settings, data_file)
+    app.config["VIDEO_BATCH_SCRAPER"] = video_batch_scraper
     _video_scan_runner = VideoScanRunner(vdb, settings)
     @app.context_processor
     def _bg_ctx():
@@ -758,7 +761,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                watched=context["filters"].get("watched", ""), sort=context["filters"].get("sort", "title"),
                                scanning=_video_scan_runner.running, capabilities=capabilities(),
                                playlists=vdb.playlists(), smart_folders=vdb.smart_folders(),
-                               preview_volume=int(settings.get("video_preview_volume") or 0), version=tgl.VERSION, author=tgl.AUTHOR)
+                               preview_volume=int(settings.get("video_preview_volume") or 0), version=tgl.VERSION, author=tgl.AUTHOR,
+                               scrape_providers=__import__("tgl.core.video_scrapers", fromlist=["PROVIDERS"]).PROVIDERS)
 
     @app.route("/api/video_playlists", methods=["POST"])
     def api_video_playlist_create():
@@ -847,6 +851,54 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         vdb.set_poster(video_id, status, value, source_url)
         oplog.log("VIDEO-POSTER", f"#{video_id} {provider}/{meta['id']} 海报 {status}：{value if status != 'ok' else source_url}")
         return {"poster_status": status, "poster_message": "海报已下载到工具目录，视频墙将优先使用" if status == "ok" else value}
+
+    @app.route("/api/video_batch_scrape/start", methods=["POST"])
+    def api_video_batch_scrape_start():
+        data = request.get_json(silent=True) or {}
+        try:
+            ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))[:200]
+            started = video_batch_scraper.start(str(data.get("provider") or ""), ids, bool(data.get("apply_title")))
+            if not started:
+                return jsonify({"ok": False, "message": "预览队列正在运行"}), 400
+            oplog.log("VIDEO-BATCH-SCRAPE", f"开始 {len(ids)} 部预览，不改写资料")
+            return jsonify({"ok": True, "status": video_batch_scraper.status()})
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_batch_scrape/status")
+    def api_video_batch_scrape_status():
+        return jsonify({"ok": True, **video_batch_scraper.status()})
+
+    @app.route("/api/video_batch_scrape/stop", methods=["POST"])
+    def api_video_batch_scrape_stop():
+        video_batch_scraper.stop()
+        return jsonify({"ok": True, "message": "已停止后续预览；未应用的数据未改变"})
+
+    @app.route("/api/video_batch_scrape/select", methods=["POST"])
+    def api_video_batch_scrape_select():
+        data = request.get_json(silent=True) or {}
+        try:
+            video_batch_scraper.select(int(data.get("video_id")), int(data.get("index")))
+            return jsonify({"ok": True})
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_batch_scrape/apply", methods=["POST"])
+    def api_video_batch_scrape_apply():
+        data = request.get_json(silent=True) or {}
+        try:
+            ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))[:200]
+            from tgl.core.video_scrapers import VideoScraperRegistry
+            def apply_selected(video_id, provider, candidate, apply_title):
+                detail = VideoScraperRegistry.details(provider, candidate["id"], settings)
+                if not detail.ok:
+                    raise ValueError(f"#{video_id} 详情获取失败：{detail.error}")
+                _bind_scrape(video_id, provider, detail.meta, apply_title)
+            count = video_batch_scraper.apply(ids, apply_selected)
+            oplog.log("VIDEO-BATCH-SCRAPE", f"明确应用 {count} 部候选")
+            return jsonify({"ok": True, "count": count, "message": f"已应用 {count} 部；未勾选视频未改变"})
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
 
     @app.route("/video/<int:video_id>")
     def video_page(video_id: int):

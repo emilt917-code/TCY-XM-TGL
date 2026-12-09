@@ -454,18 +454,27 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
             "SELECT DISTINCT video_codec FROM videos WHERE status='active' AND video_codec!='' ORDER BY video_codec")]
 
     def metadata_facets(self) -> dict:
-        facets = {}
-        for key, expression in (("genres", "$.genres"),):
-            rows = self.conn.execute(f"SELECT DISTINCT value FROM videos,json_each(videos.scrape_json,'{expression}') WHERE videos.status='active'").fetchall()
-            facets[key] = sorted({str(row[0]).strip() for row in rows if str(row[0] or "").strip()}, key=str.casefold)
-        for key, field in (("years", "year"), ("studios", "studio"), ("directors", "director")):
-            rows = self.conn.execute("SELECT DISTINCT COALESCE(json_extract(scrape_json,?), '') FROM videos WHERE status='active'", (f"$.{field}",)).fetchall()
-            facets[key] = sorted({str(row[0]).strip() for row in rows if str(row[0] or "").strip()}, key=str.casefold)
-        rows = self.conn.execute("SELECT DISTINCT COALESCE(json_extract(value,'$.name'), '') FROM videos,json_each(videos.scrape_json,'$.credits') WHERE videos.status='active'").fetchall()
-        facets["actors"] = sorted({str(row[0]).strip() for row in rows if str(row[0] or "").strip()}, key=str.casefold)
-        director_rows = self.conn.execute("SELECT DISTINCT COALESCE(json_extract(value,'$.name'), '') FROM videos,json_each(videos.scrape_json,'$.credits') WHERE videos.status='active' AND json_extract(value,'$.job')='Director'").fetchall()
-        facets["directors"] = sorted(set(facets["directors"]) | {str(row[0]).strip() for row in director_rows if str(row[0] or "").strip()}, key=str.casefold)
-        return facets
+        # 不把外部文本直接交给 SQLite JSON 扩展：坏数据只跳过，不拖垮整墙。
+        facets = {"genres": set(), "years": set(), "studios": set(), "directors": set(), "actors": set()}
+        rows = self.conn.execute("SELECT scrape_json FROM videos WHERE status='active'").fetchall()
+        for row in rows:
+            try:
+                meta = json.loads(row["scrape_json"] or "{}")
+                if not isinstance(meta, dict):
+                    continue
+            except (ValueError, TypeError):
+                continue
+            facets["genres"].update(str(x).strip() for x in meta.get("genres", []) if str(x or "").strip())
+            for key, field in (("years", "year"), ("studios", "studio"), ("directors", "director")):
+                if str(meta.get(field) or "").strip():
+                    facets[key].add(str(meta[field]).strip())
+            for credit in meta.get("credits", []):
+                name = str(credit.get("name") if isinstance(credit, dict) else credit or "").strip()
+                if name:
+                    facets["actors"].add(name)
+                    if isinstance(credit, dict) and credit.get("job") == "Director":
+                        facets["directors"].add(name)
+        return {key: sorted(values, key=str.casefold) for key, values in facets.items()}
 
     def save_scrape(self, video_id: int, provider: str, meta: dict, apply_title: bool = False):
         video = self.get(video_id)
