@@ -1018,6 +1018,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             meta = {}
         if not meta.get("title"):
             raise ValueError("请先绑定资料，再导出 NFO")
+        meta["series_title"] = video.get("series_title_effective") or ""
+        meta["season"] = video.get("season_effective") or ""
+        meta["episode"] = video.get("episode_effective") or ""
         folder = data_file("nfo_exports")
         os.makedirs(folder, exist_ok=True)
         import tempfile
@@ -1055,6 +1058,21 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": str(e)}), 404
         except (OSError, ValueError) as e:
             return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_series/<int:video_id>", methods=["POST"])
+    def api_video_series(video_id: int):
+        if not vdb.get(video_id):
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        data = request.get_json(silent=True) or {}
+        try:
+            vdb.set_series(video_id, str(data.get("series_title") or ""),
+                           str(data.get("season") or ""), str(data.get("episode") or ""))
+        except ValueError as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+        video = vdb.get(video_id)
+        oplog.log("VIDEO-SERIES", f"#{video_id} 手写系列/季/集：{video['series_title_effective'] or '未设'} {video['episode_label']}")
+        return jsonify({"ok": True, "message": "系列/分集手写覆盖已保存", "series_title": video["series_title_effective"],
+                        "season": video["season_effective"], "episode": video["episode_effective"]})
 
     @app.route("/api/video_nfo_batch", methods=["POST"])
     def api_video_nfo_batch():
@@ -2988,7 +3006,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         path = data_file(_FULL_EXPORT)
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                    "has_credentials": bool(cred_keys), "games": [],
-                   "videos": [{k: val for k, val in dict(v).items() if k not in {"poster_path", "poster_status", "poster_error", "poster_source_url", "subtitle_count"}} for v in vdb.all()],
+                   "videos": [{k: val for k, val in dict(v).items() if k not in {"poster_path", "poster_status", "poster_error", "poster_source_url", "subtitle_count", "series_title", "season", "episode", "series_title_effective", "season_effective", "episode_effective", "episode_label"}} for v in vdb.all()],
                    "video_bookmarks": vdb.all_bookmarks(),
                    "video_playlists": [dict(p, items=[{"video_path": v["path"], "position": i}
                                                        for i, v in enumerate(vdb.playlist_items(p["id"]))])
@@ -3129,7 +3147,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 video_missing += 1
                 continue
             fields = {}
-            for key in ("title_manual", "watch_status", "preview_seconds", "scrape_provider", "scrape_id", "scrape_json", "subtitle_path_manual", "subtitle_track_manual", "audio_track_manual"):
+            for key in ("title_manual", "watch_status", "preview_seconds", "scrape_provider", "scrape_id", "scrape_json", "series_title_manual", "season_manual", "episode_manual", "subtitle_path_manual", "subtitle_track_manual", "audio_track_manual"):
                 if key in rec:
                     fields[key] = str(rec.get(key) or "")
             if "playback_profile_name" in rec:

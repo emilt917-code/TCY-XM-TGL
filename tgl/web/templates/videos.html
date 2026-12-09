@@ -19,7 +19,7 @@
     <input type="text" name="q" value="{{ q }}" placeholder="搜索标题/文件名/路径…">
     <select name="codec" title="视频编码"><option value="">全部编码</option>{% for c in codecs %}<option value="{{ c }}" {% if codec == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
     <select name="watched" title="观看状态"><option value="">全部观看状态</option><option value="unwatched" {% if watched == 'unwatched' %}selected{% endif %}>未看</option><option value="watching" {% if watched == 'watching' %}selected{% endif %}>在看</option><option value="watched" {% if watched == 'watched' %}selected{% endif %}>已看</option></select>
-    <select name="sort" title="排序"><option value="title" {% if sort == 'title' %}selected{% endif %}>标题</option><option value="duration" {% if sort == 'duration' %}selected{% endif %}>时长</option><option value="size" {% if sort == 'size' %}selected{% endif %}>体积</option><option value="recent" {% if sort == 'recent' %}selected{% endif %}>最近播放</option><option value="year" {% if sort == 'year' %}selected{% endif %}>年份（无年份沉底）</option><option value="rating" {% if sort == 'rating' %}selected{% endif %}>个人评分</option><option value="studio" {% if sort == 'studio' %}selected{% endif %}>工作室（空白沉底）</option><option value="scraped_at" {% if sort == 'scraped_at' %}selected{% endif %}>最近刮削</option></select>
+    <select name="sort" title="排序"><option value="title" {% if sort == 'title' %}selected{% endif %}>标题</option><option value="episode" {% if sort == 'episode' %}selected{% endif %}>系列 / 季 / 集</option><option value="duration" {% if sort == 'duration' %}selected{% endif %}>时长</option><option value="size" {% if sort == 'size' %}selected{% endif %}>体积</option><option value="recent" {% if sort == 'recent' %}selected{% endif %}>最近播放</option><option value="year" {% if sort == 'year' %}selected{% endif %}>年份（无年份沉底）</option><option value="rating" {% if sort == 'rating' %}selected{% endif %}>个人评分</option><option value="studio" {% if sort == 'studio' %}selected{% endif %}>工作室（空白沉底）</option><option value="scraped_at" {% if sort == 'scraped_at' %}selected{% endif %}>最近刮削</option></select>
     <label class="fenable"><input type="checkbox" name="favorite" value="1" {% if favorite %}checked{% endif %}>仅收藏</label>
     <button type="submit">应用</button><a class="mini" href="{{ url_for('videos_page') }}">清除</a>
     <details class="video-advanced-filters">
@@ -33,6 +33,9 @@
         <input name="actor" list="video-actor-options" value="{{ filters.get('actor','') }}" placeholder="演员">
         <input name="director" list="video-director-options" value="{{ filters.get('director','') }}" placeholder="导演">
         <input name="provider" value="{{ filters.get('provider','') }}" placeholder="资料来源，如 nfo" title="精确匹配已绑定数据源；nfo=本地文件">
+        <input name="series" list="video-series-options" value="{{ filters.get('series','') }}" placeholder="系列，如示例剧集" title="匹配明确 SxxEyy 文件名、NFO showtitle 或手写系列">
+        <input name="season" type="number" min="0" max="999" value="{{ filters.get('season','') }}" placeholder="季" title="按有效季号精确筛选，0 可用于特别篇">
+        <input name="episode" type="number" min="0" max="99999" value="{{ filters.get('episode','') }}" placeholder="集" title="按有效集号精确筛选">
         <select name="resolution" title="按宽高归类，未知单独列出"><option value="">全部分辨率</option>{% for value,label in [('4k','4K'),('1440p','1440p'),('1080p','1080p'),('720p','720p'),('sd','标清'),('unknown','未知')] %}<option value="{{ value }}" {% if filters.get('resolution') == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
         <select name="duration" title="按已探测时长分类"><option value="">全部时长</option><option value="lt10" {% if filters.get('duration') == 'lt10' %}selected{% endif %}>10 分钟内</option><option value="10to60" {% if filters.get('duration') == '10to60' %}selected{% endif %}>10–60 分钟</option><option value="gt60" {% if filters.get('duration') == 'gt60' %}selected{% endif %}>60 分钟以上</option><option value="unknown" {% if filters.get('duration') == 'unknown' %}selected{% endif %}>未知</option></select>
         <select name="rating_min" title="个人评分下限，0=不限"><option value="0">个人评分不限</option>{% for n in range(1,6) %}<option value="{{ n }}" {% if filters.get('rating_min') == n|string %}selected{% endif %}>{{ n }} 分及以上</option>{% endfor %}</select>
@@ -40,6 +43,7 @@
         <label class="fenable"><input type="checkbox" name="bookmarked" value="1" {% if filters.get('bookmarked') == '1' %}checked{% endif %}>含书签</label>
         <button type="submit">应用高级筛选</button>
       </div>
+      <datalist id="video-series-options">{% for item in facets.series %}<option value="{{ item }}"></option>{% endfor %}</datalist>
       <datalist id="video-genre-options">{% for item in facets.genres %}<option value="{{ item }}"></option>{% endfor %}</datalist>
       <datalist id="video-studio-options">{% for item in facets.studios %}<option value="{{ item }}"></option>{% endfor %}</datalist>
       <datalist id="video-actor-options">{% for item in facets.actors %}<option value="{{ item }}"></option>{% endfor %}</datalist>
@@ -98,6 +102,7 @@
       <a href="/video/{{ v.id }}{{ '?' + queue_query[1:] if queue_query else '' }}" class="video-card-title" data-video-id="{{ v.id }}">{{ v.title }}</a>
       {% if playlist %}<span class="playlist-order"><button class="mini" data-move="-1" data-id="{{ v.id }}" title="在播放列表中前移">↑</button><button class="mini" data-move="1" data-id="{{ v.id }}" title="在播放列表中后移">↓</button></span>{% endif %}
       <button class="video-fav {% if v.favorite %}active{% endif %}" data-vid="{{ v.id }}" title="收藏/取消收藏"><span class="ic" data-icon="ph:heart{{ '-fill' if v.favorite else '' }}"></span></button>
+      {% if v.series_title_effective or v.episode_label %}<div class="hint" title="来自明确 SxxEyy 文件名、NFO 或手写覆盖">{{ v.series_title_effective or '未命名系列' }}{% if v.episode_label %} · {{ v.episode_label }}{% endif %}</div>{% endif %}
       <div class="hint">{{ '%dx%d' % (v.width, v.height) if v.width else '分辨率未知' }} · {{ v.video_codec or '编码未知' }} · {{ v.size_bytes | sizefmt }}</div>
       {% if v.probe_status != 'ok' %}<div class="hint" title="{{ v.probe_error }}">探测待补：{{ v.probe_status }}</div>{% endif %}
     </div>

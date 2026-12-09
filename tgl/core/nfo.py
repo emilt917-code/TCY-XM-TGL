@@ -62,6 +62,9 @@ def parse_nfo(path: str) -> dict:
     return {
         "provider": "nfo", "id": file.name, "title": title,
         "original_title": _text(root, "originaltitle"),
+        "series_title": _text(root, "showtitle"),
+        "season": _text(root, "season") if _text(root, "season").isdigit() else "",
+        "episode": _text(root, "episode") if _text(root, "episode").isdigit() else "",
         "year": year, "release_date": date,
         "overview": _text(root, "plot") or _text(root, "outline"),
         "studio": _text(root, "studio"),
@@ -75,6 +78,7 @@ def parse_nfo(path: str) -> dict:
 def build_nfo(meta: dict) -> bytes:
     root = ET.Element(str(meta.get("kind") or "movie") if meta.get("kind") in {"movie", "tvshow", "episodedetails", "musicvideo"} else "movie")
     for tag, key in (("title", "title"), ("originaltitle", "original_title"),
+                     ("showtitle", "series_title"), ("season", "season"), ("episode", "episode"),
                      ("year", "year"), ("premiered", "release_date"),
                      ("plot", "overview"), ("studio", "studio"), ("director", "director")):
         value = str(meta.get(key) or "").strip()

@@ -7,7 +7,7 @@ import time
 
 VIDEO_FILTER_KEYS = ("playlist", "folder", "smart", "recursive", "q", "codec", "favorite", "watched", "sort",
                      "year_from", "year_to", "genre", "studio", "actor", "director", "resolution", "duration",
-                     "bookmarked", "rating_min", "provider", "subtitles")
+                     "bookmarked", "rating_min", "provider", "subtitles", "series", "season", "episode")
 
 
 class VideoDB:
@@ -84,6 +84,12 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
             ("scrape_id", "ALTER TABLE videos ADD COLUMN scrape_id TEXT NOT NULL DEFAULT ''"),
             ("scrape_json", "ALTER TABLE videos ADD COLUMN scrape_json TEXT NOT NULL DEFAULT '{}'"),
             ("scraped_at", "ALTER TABLE videos ADD COLUMN scraped_at REAL NOT NULL DEFAULT 0"),
+            ("series_title", "ALTER TABLE videos ADD COLUMN series_title TEXT NOT NULL DEFAULT ''"),
+            ("season", "ALTER TABLE videos ADD COLUMN season TEXT NOT NULL DEFAULT ''"),
+            ("episode", "ALTER TABLE videos ADD COLUMN episode TEXT NOT NULL DEFAULT ''"),
+            ("series_title_manual", "ALTER TABLE videos ADD COLUMN series_title_manual TEXT NOT NULL DEFAULT ''"),
+            ("season_manual", "ALTER TABLE videos ADD COLUMN season_manual TEXT NOT NULL DEFAULT ''"),
+            ("episode_manual", "ALTER TABLE videos ADD COLUMN episode_manual TEXT NOT NULL DEFAULT ''"),
             ("subtitle_path_manual", "ALTER TABLE videos ADD COLUMN subtitle_path_manual TEXT NOT NULL DEFAULT ''"),
             ("subtitle_count", "ALTER TABLE videos ADD COLUMN subtitle_count INTEGER NOT NULL DEFAULT 0"),
             ("subtitle_track_manual", "ALTER TABLE videos ADD COLUMN subtitle_track_manual TEXT NOT NULL DEFAULT ''"),
@@ -160,6 +166,11 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
     def _dict(row) -> dict:
         d = dict(row)
         d["title_scan"] = d.get("title") or ""
+        d["series_title_effective"] = d.get("series_title_manual") or d.get("series_title") or ""
+        d["season_effective"] = d.get("season_manual") or d.get("season") or ""
+        d["episode_effective"] = d.get("episode_manual") or d.get("episode") or ""
+        d["episode_label"] = (f"S{int(d['season_effective']):02d}E{int(d['episode_effective']):02d}"
+                               if d["season_effective"].isdigit() and d["episode_effective"].isdigit() else "")
         if d.get("title_manual"):
             d["title"] = d["title_manual"]
         try:
@@ -251,6 +262,15 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         if str(filters.get("provider") or ""):
             where.append("scrape_provider=?")
             params.append(str(filters["provider"]))
+        series = str(filters.get("series") or "").strip()
+        if series:
+            where.append("COALESCE(NULLIF(series_title_manual,''),series_title) LIKE ?")
+            params.append(f"%{series}%")
+        for key in ("season", "episode"):
+            value = number(key, 0, 99999)
+            if value is not None:
+                where.append(f"CAST(COALESCE(NULLIF({key}_manual,''),{key}) AS INTEGER)=?")
+                params.append(int(value))
         return where, params
 
     def list(self, q: str = "", codec: str = "", favorite: bool = False,
@@ -282,6 +302,7 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
                  "rating": "rating DESC,COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE",
                  "year": "CASE WHEN COALESCE(json_extract(scrape_json,'$.year'),'')='' THEN 1 ELSE 0 END,json_extract(scrape_json,'$.year') DESC",
                  "studio": "CASE WHEN COALESCE(json_extract(scrape_json,'$.studio'),'')='' THEN 1 ELSE 0 END,json_extract(scrape_json,'$.studio') COLLATE NOCASE",
+                 "episode": "CASE WHEN COALESCE(NULLIF(series_title_manual,''),series_title)='' THEN 1 ELSE 0 END,COALESCE(NULLIF(series_title_manual,''),series_title) COLLATE NOCASE,CASE WHEN COALESCE(NULLIF(season_manual,''),season)='' THEN 1 ELSE 0 END,CAST(COALESCE(NULLIF(season_manual,''),season) AS INTEGER),CASE WHEN COALESCE(NULLIF(episode_manual,''),episode)='' THEN 1 ELSE 0 END,CAST(COALESCE(NULLIF(episode_manual,''),episode) AS INTEGER)",
                  "scraped_at": "COALESCE(scraped_at,0) DESC"}.get(sort, "title")
         rows = self.conn.execute(
             f"SELECT * FROM videos WHERE {' AND '.join(where)} ORDER BY {order},COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE", params).fetchall()
@@ -471,9 +492,12 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
 
     def metadata_facets(self) -> dict:
         # 不把外部文本直接交给 SQLite JSON 扩展：坏数据只跳过，不拖垮整墙。
-        facets = {"genres": set(), "years": set(), "studios": set(), "directors": set(), "actors": set()}
-        rows = self.conn.execute("SELECT scrape_json FROM videos WHERE status='active'").fetchall()
+        facets = {"genres": set(), "years": set(), "studios": set(), "directors": set(), "actors": set(), "series": set()}
+        rows = self.conn.execute("SELECT scrape_json,series_title,series_title_manual FROM videos WHERE status='active'").fetchall()
         for row in rows:
+            series = row["series_title_manual"] or row["series_title"]
+            if series:
+                facets["series"].add(series)
             try:
                 meta = json.loads(row["scrape_json"] or "{}")
                 if not isinstance(meta, dict):
@@ -511,6 +535,35 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
             self.conn.execute("UPDATE videos SET scrape_provider=?,scrape_id=?,scrape_json=?,scraped_at=?,updated_at=? WHERE id=?",
                               (provider, str(meta["id"]), raw, time.time(), time.time(), video_id))
         self.conn.commit()
+        if provider == "nfo" or any(key in meta for key in ("series_title", "season", "episode")):
+            self.refresh_series(video_id, meta)
+
+    def refresh_series(self, video_id: int, meta: dict | None = None):
+        from tgl.core.series import normalize_episode_number, parse_episode_title
+        video = self.get(video_id)
+        if not video:
+            raise ValueError("视频不存在")
+        meta = meta or {}
+        fallback = parse_episode_title(video["title_scan"])
+        series_title = str(meta.get("series_title") or "").strip()[:200]
+        if not series_title and meta.get("kind") == "tvshow":
+            series_title = str(meta.get("title") or "").strip()[:200]
+        try:
+            season = normalize_episode_number(meta.get("season"), season=True)
+            episode = normalize_episode_number(meta.get("episode"))
+        except ValueError:
+            season = episode = ""
+        self.set(video_id, series_title=series_title or fallback["series_title"],
+                 season=season or fallback["season"], episode=episode or fallback["episode"])
+
+    def set_series(self, video_id: int, series_title: str, season: str, episode: str):
+        from tgl.core.series import normalize_episode_number
+        if not self.get(video_id):
+            raise ValueError("视频不存在")
+        title = " ".join(str(series_title or "").split())[:200]
+        self.set(video_id, series_title_manual=title,
+                 season_manual=normalize_episode_number(season, season=True),
+                 episode_manual=normalize_episode_number(episode))
 
     def set_poster(self, video_id: int, status: str, value: str, source_url: str = ""):
         if status == "ok":

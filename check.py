@@ -93,6 +93,7 @@ def c3_schema() -> str:
              "favorite", "play_seconds", "play_count", "thumb_path", "status",
              "scrape_provider", "scrape_id", "scrape_json", "scraped_at",
              "poster_path", "poster_status", "poster_error", "poster_source_url",
+             "series_title", "season", "episode", "series_title_manual", "season_manual", "episode_manual",
              "subtitle_path_manual", "subtitle_count", "subtitle_track_manual", "audio_track_manual", "playback_profile_id"}
     vcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(videos)")}
     db.close()
@@ -310,6 +311,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/videos.html", "const button = event.currentTarget", "异步预览后按钮恢复引用"),
     ("tgl/core/media_db.py", "def _metadata_where", "本地/NFO/刮削元数据深度筛选"),
     ("tgl/core/media_db.py", "def metadata_facets", "多来源类型演员导演工作室选项"),
+    ("tgl/core/series.py", "def parse_episode_title", "仅明确 SxxEyy 的系列分集识别"),
+    ("tgl/core/media_db.py", "def set_series", "系列分集手写覆盖层"),
+    ("tgl/web/templates/video_player.html", "series-editor", "系列分集编辑与自动值恢复"),
     ("tgl/core/media_db.py", "def refresh_subtitles", "字幕存在性扫描缓存与播放页同步刷新"),
     ("tgl/core/video_scanner.py", "self._subtitles", "未变化视频也刷新字幕计数"),
     ("tgl/web/templates/videos.html", "video-advanced-filters", "高级筛选表单与查询队列"),

@@ -169,6 +169,8 @@ class VideoScanRunner:
                             else:
                                 self._failed += 1
                                 self._log(f"探测失败：{path}（{entry.probe_error}）")
+                        # 显式 SxxEyy 扫描字段独立刷新，手写系列覆盖层优先。
+                        self.db.refresh_series(video_id)
                         # 未变化的视频也刷新字幕存在性缓存，支持后放/移除字幕。
                         self._subtitles += len(self.db.refresh_subtitles(video_id, path))
                         # 视频未变化也检查同名 PBF，支持后放的书签文件；重复毫秒幂等跳过。
