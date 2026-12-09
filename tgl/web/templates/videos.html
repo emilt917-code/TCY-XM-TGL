@@ -24,7 +24,7 @@
     <button type="submit">应用</button><a class="mini" href="{{ url_for('videos_page') }}">清除</a>
     <details class="video-advanced-filters">
       <summary>高级筛选与排序</summary>
-      <p class="hint">只使用已探测的本地字段和已绑定刮削/NFO 资料，不自动联网。播放列表也应用筛选但保留人工顺序；分页不改变完整播放队列。</p>
+      <p class="hint">只使用已探测的本地字段和已绑定刮削/NFO 资料，不自动联网。字幕按最近扫描/播放页刷新的同名外挂字幕计数筛选，新增或删除字幕后请重新扫描；播放列表也应用筛选但保留人工顺序，分页不改变完整播放队列。</p>
       <div class="toolbar">
         <input name="year_from" inputmode="numeric" value="{{ filters.get('year_from','') }}" placeholder="起始年份" title="刮削/NFO 年份下限，空年不参与范围结果">
         <input name="year_to" inputmode="numeric" value="{{ filters.get('year_to','') }}" placeholder="结束年份" title="刮削/NFO 年份上限，空年不参与范围结果">
@@ -36,6 +36,7 @@
         <select name="resolution" title="按宽高归类，未知单独列出"><option value="">全部分辨率</option>{% for value,label in [('4k','4K'),('1440p','1440p'),('1080p','1080p'),('720p','720p'),('sd','标清'),('unknown','未知')] %}<option value="{{ value }}" {% if filters.get('resolution') == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
         <select name="duration" title="按已探测时长分类"><option value="">全部时长</option><option value="lt10" {% if filters.get('duration') == 'lt10' %}selected{% endif %}>10 分钟内</option><option value="10to60" {% if filters.get('duration') == '10to60' %}selected{% endif %}>10–60 分钟</option><option value="gt60" {% if filters.get('duration') == 'gt60' %}selected{% endif %}>60 分钟以上</option><option value="unknown" {% if filters.get('duration') == 'unknown' %}selected{% endif %}>未知</option></select>
         <select name="rating_min" title="个人评分下限，0=不限"><option value="0">个人评分不限</option>{% for n in range(1,6) %}<option value="{{ n }}" {% if filters.get('rating_min') == n|string %}selected{% endif %}>{{ n }} 分及以上</option>{% endfor %}</select>
+        <select name="subtitles" title="按最近扫描的同名 SRT/ASS/SSA/VTT 计数筛选；新增或删除字幕后重新扫描，播放页刷新列表也可更新当前视频"><option value="">全部字幕状态</option><option value="1" {% if filters.get('subtitles') == '1' %}selected{% endif %}>有外挂字幕</option><option value="0" {% if filters.get('subtitles') == '0' %}selected{% endif %}>无外挂字幕</option></select>
         <label class="fenable"><input type="checkbox" name="bookmarked" value="1" {% if filters.get('bookmarked') == '1' %}checked{% endif %}>含书签</label>
         <button type="submit">应用高级筛选</button>
       </div>
@@ -191,7 +192,7 @@ let scanWasRunning = {{ scanning | tojson }};
 async function pollVideoScan(force = false) {
   if (!scanWasRunning && !force) return;
   const j = await (await fetch('/video_scan/status')).json();
-  const counters = `成功 ${j.ok} / 失败 ${j.failed} / 跳过 ${j.skipped} · PBF ${j.pbf_files || 0} / 新书签 ${j.bookmarks || 0}`;
+  const counters = `成功 ${j.ok} / 失败 ${j.failed} / 跳过 ${j.skipped} · 字幕 ${j.subtitles || 0} · PBF ${j.pbf_files || 0} / 新书签 ${j.bookmarks || 0}`;
   document.getElementById('video-scan-status').textContent = j.running ? `扫描中 ${j.done}/${j.total}（${counters}）` : (j.done ? `已完成 ${j.done}/${j.total}（${counters}）` : '空闲');
   if (j.logs && j.logs.length) document.getElementById('video-scan-logs').textContent = j.logs.join('\n');
   document.getElementById('video-scan-start').disabled = j.running;

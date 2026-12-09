@@ -43,6 +43,9 @@ def test_subtitle_discovery_vtt_srt_and_ass_boundary(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
     vid = _video(app, video)
     c = app.test_client()
+    refreshed = c.get(f"/api/video_subtitles/{vid}").get_json()
+    assert len(refreshed["subtitles"]) == 4
+    assert app.config["VIDEO_DB"].get(vid)["subtitle_count"] == 4
     html = c.get(f"/video/{vid}").get_data(as_text=True)
     assert f'/video_subtitle/{vid}/1' in html and f'/video_subtitle/{vid}/3' in html
     assert f'/video_subtitle/{vid}/0' not in html and f'/video_subtitle/{vid}/2' not in html
@@ -165,6 +168,7 @@ def test_subtitle_choices_full_export_import_preserves_scan_fields(tmp_path, mon
     vdb = app.config["VIDEO_DB"]
     vdb.set(vid, subtitle_path_manual=str(subtitle), subtitle_track_manual="2", audio_track_manual="3",
             title_manual="手写标题", width=1920, duration_seconds=100)
+    vdb.refresh_subtitles(vid)
     c = app.test_client()
     assert c.post("/api/export_full").get_json()["ok"]
     with zipfile.ZipFile(data_file("TGL全量导出.zip")) as archive:
@@ -172,9 +176,11 @@ def test_subtitle_choices_full_export_import_preserves_scan_fields(tmp_path, mon
     record = next(item for item in payload["videos"] if item["id"] == vid)
     assert record["subtitle_path_manual"] == str(subtitle)
     assert record["subtitle_track_manual"] == "2" and record["audio_track_manual"] == "3"
+    assert "subtitle_count" not in record
     vdb.set(vid, subtitle_path_manual="none", subtitle_track_manual="", audio_track_manual="")
     assert c.post("/api/import_full").get_json()["ok"]
     restored = vdb.get(vid)
     assert restored["subtitle_path_manual"] == str(subtitle)
     assert restored["subtitle_track_manual"] == "2" and restored["audio_track_manual"] == "3"
     assert restored["title"] == "手写标题" and restored["width"] == 1920 and restored["duration_seconds"] == 100
+    assert restored["subtitle_count"] == 1

@@ -93,7 +93,7 @@ def c3_schema() -> str:
              "favorite", "play_seconds", "play_count", "thumb_path", "status",
              "scrape_provider", "scrape_id", "scrape_json", "scraped_at",
              "poster_path", "poster_status", "poster_error", "poster_source_url",
-             "subtitle_path_manual", "subtitle_track_manual", "audio_track_manual", "playback_profile_id"}
+             "subtitle_path_manual", "subtitle_count", "subtitle_track_manual", "audio_track_manual", "playback_profile_id"}
     vcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(videos)")}
     db.close()
     if missing or vneed - vcols:
@@ -307,6 +307,8 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/video_player.html", "nfo-import", "NFO 导入与标题确认操作链"),
     ("tgl/core/media_db.py", "def _metadata_where", "本地/NFO/刮削元数据深度筛选"),
     ("tgl/core/media_db.py", "def metadata_facets", "多来源类型演员导演工作室选项"),
+    ("tgl/core/media_db.py", "def refresh_subtitles", "字幕存在性扫描缓存与播放页同步刷新"),
+    ("tgl/core/video_scanner.py", "self._subtitles", "未变化视频也刷新字幕计数"),
     ("tgl/web/templates/videos.html", "video-advanced-filters", "高级筛选表单与查询队列"),
 ]
 

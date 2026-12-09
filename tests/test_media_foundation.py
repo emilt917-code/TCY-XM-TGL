@@ -34,7 +34,11 @@ def _app(tmp_path, monkeypatch=None):
 
 def test_video_schema_upsert_and_personal_fields(tmp_path):
     db = GameDB(str(tmp_path / "db.sqlite"))
+    db.conn.execute("ALTER TABLE videos DROP COLUMN subtitle_count")
     vdb = VideoDB(db.conn)
+    vdb.migrate()
+    columns = {row["name"] for row in db.conn.execute("PRAGMA table_info(videos)")}
+    assert "subtitle_count" in columns
     path = tmp_path / "a.mp4"
     path.write_bytes(b"1234")
     vid = vdb.upsert(_entry(path))
@@ -77,9 +81,21 @@ def test_video_scan_incremental_and_missing_reconcile(tmp_path, monkeypatch):
     assert runner.start()
     runner.thread.join(3)
     assert runner.status()["ok"] == 1
+    assert vdb.get_by_path(str(video))["subtitle_count"] == 0
+    subtitle = root / "a.chs.srt"
+    subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\n字幕\n")
+    before = subtitle.read_bytes()
     assert runner.start()
     runner.thread.join(3)
     assert runner.status()["skipped"] == 1
+    assert runner.status()["subtitles"] == 1
+    assert vdb.get_by_path(str(video))["subtitle_count"] == 1
+    assert subtitle.read_bytes() == before
+    subtitle.unlink()
+    assert runner.start()
+    runner.thread.join(3)
+    assert runner.status()["skipped"] == 1
+    assert vdb.get_by_path(str(video))["subtitle_count"] == 0
     video.unlink()
     assert runner.start()
     runner.thread.join(3)

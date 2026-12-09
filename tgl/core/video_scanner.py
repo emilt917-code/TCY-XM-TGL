@@ -86,6 +86,7 @@ class VideoScanRunner:
         self.events = queue.Queue()
         self._done = self._total = self._ok = self._failed = self._skipped = 0
         self._pbf_files = self._bookmarks = self._pbf_duplicates = 0
+        self._subtitles = 0
         self._logs = []
 
     def _log(self, text):
@@ -98,6 +99,7 @@ class VideoScanRunner:
         self.cancel = False
         self._done = self._total = self._ok = self._failed = self._skipped = 0
         self._pbf_files = self._bookmarks = self._pbf_duplicates = 0
+        self._subtitles = 0
         self._logs = []
         self.running = True
         self.thread = threading.Thread(target=self._run, args=(force,), daemon=True)
@@ -167,6 +169,8 @@ class VideoScanRunner:
                             else:
                                 self._failed += 1
                                 self._log(f"探测失败：{path}（{entry.probe_error}）")
+                        # 未变化的视频也刷新字幕存在性缓存，支持后放/移除字幕。
+                        self._subtitles += len(self.db.refresh_subtitles(video_id, path))
                         # 视频未变化也检查同名 PBF，支持后放的书签文件；重复毫秒幂等跳过。
                         self._import_sidecar(path, video_id)
                     except OSError as e:
@@ -188,9 +192,9 @@ class VideoScanRunner:
             self.events.put({"type": status, "done": self._done, "total": self._total,
                              "ok": self._ok, "failed": self._failed, "skipped": self._skipped,
                              "pbf_files": self._pbf_files, "bookmarks": self._bookmarks,
-                             "pbf_duplicates": self._pbf_duplicates})
+                             "pbf_duplicates": self._pbf_duplicates, "subtitles": self._subtitles})
             log("VIDEO-SCAN", f"{status}：{self._done} 项，成功 {self._ok}，"
-                              f"失败 {self._failed}，跳过 {self._skipped}；"
+                              f"失败 {self._failed}，跳过 {self._skipped}；字幕 {self._subtitles} 个；"
                               f"PBF {self._pbf_files} 个，新增书签 {self._bookmarks}，重复 {self._pbf_duplicates}")
         except Exception as e:
             self.events.put({"type": "error", "message": str(e)[:300]})
@@ -202,5 +206,5 @@ class VideoScanRunner:
                 "done": self._done, "total": self._total, "ok": self._ok,
                 "failed": self._failed, "skipped": self._skipped,
                 "pbf_files": self._pbf_files, "bookmarks": self._bookmarks,
-                "pbf_duplicates": self._pbf_duplicates,
+                "pbf_duplicates": self._pbf_duplicates, "subtitles": self._subtitles,
                 "logs": self._logs[-30:]}

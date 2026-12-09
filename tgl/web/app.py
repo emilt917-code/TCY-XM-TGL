@@ -1293,7 +1293,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not video:
             return jsonify({"ok": False, "message": "视频不存在"}), 404
         if request.method == "GET":
-            return jsonify({"ok": True, "subtitles": discover_subtitles(video["path"]),
+            return jsonify({"ok": True, "subtitles": vdb.refresh_subtitles(video_id, video["path"]),
                             "selected": video.get("subtitle_path_manual") or ""})
         data = request.get_json(silent=True) or {}
         selected = str(data.get("path") or "")
@@ -2917,7 +2917,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         path = data_file(_FULL_EXPORT)
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                    "has_credentials": bool(cred_keys), "games": [],
-                   "videos": [{k: val for k, val in dict(v).items() if k not in {"poster_path", "poster_status", "poster_error", "poster_source_url"}} for v in vdb.all()],
+                   "videos": [{k: val for k, val in dict(v).items() if k not in {"poster_path", "poster_status", "poster_error", "poster_source_url", "subtitle_count"}} for v in vdb.all()],
                    "video_bookmarks": vdb.all_bookmarks(),
                    "video_playlists": [dict(p, items=[{"video_path": v["path"], "position": i}
                                                        for i, v in enumerate(vdb.playlist_items(p["id"]))])

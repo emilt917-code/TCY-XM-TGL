@@ -7,7 +7,7 @@ import time
 
 VIDEO_FILTER_KEYS = ("playlist", "folder", "smart", "recursive", "q", "codec", "favorite", "watched", "sort",
                      "year_from", "year_to", "genre", "studio", "actor", "director", "resolution", "duration",
-                     "bookmarked", "rating_min", "provider")
+                     "bookmarked", "rating_min", "provider", "subtitles")
 
 
 class VideoDB:
@@ -85,6 +85,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
             ("scrape_json", "ALTER TABLE videos ADD COLUMN scrape_json TEXT NOT NULL DEFAULT '{}'"),
             ("scraped_at", "ALTER TABLE videos ADD COLUMN scraped_at REAL NOT NULL DEFAULT 0"),
             ("subtitle_path_manual", "ALTER TABLE videos ADD COLUMN subtitle_path_manual TEXT NOT NULL DEFAULT ''"),
+            ("subtitle_count", "ALTER TABLE videos ADD COLUMN subtitle_count INTEGER NOT NULL DEFAULT 0"),
             ("subtitle_track_manual", "ALTER TABLE videos ADD COLUMN subtitle_track_manual TEXT NOT NULL DEFAULT ''"),
             ("audio_track_manual", "ALTER TABLE videos ADD COLUMN audio_track_manual TEXT NOT NULL DEFAULT ''"),
             ("playback_profile_id", "ALTER TABLE videos ADD COLUMN playback_profile_id INTEGER NOT NULL DEFAULT 0"),
@@ -242,6 +243,11 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
             where.append(duration_cases[duration])
         if str(filters.get("bookmarked") or "") == "1":
             where.append("EXISTS (SELECT 1 FROM video_bookmarks b WHERE b.video_id=videos.id)")
+        subtitles = str(filters.get("subtitles") or "")
+        if subtitles:
+            if subtitles not in ("0", "1"):
+                raise ValueError("字幕筛选无效")
+            where.append("subtitle_count>0" if subtitles == "1" else "subtitle_count=0")
         if str(filters.get("provider") or ""):
             where.append("scrape_provider=?")
             params.append(str(filters["provider"]))
@@ -335,6 +341,16 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
             raise ValueError("播放 profile 不存在")
         self.set(video_id, playback_profile_id=int(profile_id))
         return int(profile_id)
+
+    def refresh_subtitles(self, video_id: int, video_path: str = "") -> list[dict]:
+        """刷新只读扫描缓存；不写媒体目录，也不改用户的字幕/音轨选择。"""
+        from tgl.core.subtitles import discover_subtitles
+        video = self.get(video_id)
+        if not video:
+            raise ValueError("视频不存在")
+        found = discover_subtitles(video_path or video["path"])
+        self.set(video_id, subtitle_count=len(found))
+        return found
 
     def set(self, video_id: int, **fields):
         fields["updated_at"] = time.time()

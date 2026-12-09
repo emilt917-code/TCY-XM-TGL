@@ -90,6 +90,31 @@ def test_smart_folder_and_playlist_keep_filters_and_order(tmp_path, monkeypatch)
         vdb.list(filters={"rating_min": "9"})
 
 
+def test_subtitle_presence_filter_smart_playlist_and_queue(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    ids = _library(app, tmp_path)
+    vdb = app.config["VIDEO_DB"]
+    subtitle = tmp_path / "A.chs.srt"
+    subtitle.write_text("1\n00:00:01,000 --> 00:00:02,000\n字幕\n")
+    before = subtitle.read_bytes()
+    for vid in ids.values():
+        vdb.refresh_subtitles(vid)
+    assert [row["title"] for row in vdb.list(filters={"subtitles": "1"})] == ["A"]
+    assert [row["title"] for row in vdb.list(filters={"subtitles": "0"})] == ["B", "C", "D"]
+    with pytest.raises(ValueError, match="字幕筛选无效"):
+        vdb.list(filters={"subtitles": "unknown"})
+    smart_id = vdb.create_smart_folder("有字幕", {"subtitles": "1"})
+    playlist_id = vdb.create_playlist("字幕顺序", [ids["B"], ids["A"], ids["C"]])
+    assert [row["title"] for row in vdb.playlist_items(playlist_id, {"subtitles": "0"})] == ["B", "C"]
+    c = app.test_client()
+    page = c.get(f"/videos?smart={smart_id}").get_data(as_text=True)
+    assert ">A</a>" in page and ">B</a>" not in page
+    assert 'name="subtitles" title=' in page
+    assert '<option value="1" selected>有外挂字幕</option>' in page
+    assert "播放当前结果（1）" in page and "subtitles=1" in page
+    assert subtitle.read_bytes() == before
+
+
 def test_advanced_filter_full_queue_survives_pagination(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
     _library(app, tmp_path)
