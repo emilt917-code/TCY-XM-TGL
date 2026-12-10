@@ -32,10 +32,13 @@ def metadata_people(meta: dict) -> list[dict]:
             name, role, job = _text(credit.get("name")), _text(credit.get("role") or credit.get("character")), _text(credit.get("job"))
         else:
             continue
+        thumb = _text(credit.get("thumb_url")) if isinstance(credit, dict) else ""
+        if urlsplit(thumb).scheme != "https" or not urlsplit(thumb).hostname:
+            thumb = ""
         key = (name.casefold(), role.casefold(), job.casefold())
         if name and key not in seen:
             seen.add(key)
-            people.append({"name": name, "role": role, "job": job})
+            people.append({"name": name, "role": role, "job": job, "thumb_url": thumb})
     return people
 
 

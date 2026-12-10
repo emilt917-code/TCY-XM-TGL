@@ -3,18 +3,31 @@
 {% block content %}
 <h1>设置</h1>
 
-<div class="glass page-card">
-  <h2 class="sec"><span class="ic" data-icon="ph:gear-six"></span> 基础设置</h2>
-  <form method="post" class="settings" enctype="multipart/form-data">
+<form method="post" id="settings-form" enctype="multipart/form-data">
+<div class="glass page-card settings-library-section" id="settings-global">
+  <h2 class="sec"><span class="ic" data-icon="ph:gear-six"></span> 全局设置</h2>
+  <div class="settings">
+    <div class="field">
+      <span class="field-title">每页显示数量</span>
+      <input type="number" name="page_size" value="{{ s.page_size or 0 }}" min="0" step="10" placeholder="0">
+      <span class="hint">游戏库、视频库共用；图片库落地后也复用。0 = 全部展示。上下分页器都可跳页，分页不截断当前筛选结果的播放队列。</span>
+    </div>
+    <div class="field">
+      <span class="field-title">背景图</span>
+      {% if s.bg_custom %}<span class="hint">当前使用自定义背景：{{ s.bg_custom }}</span>{% endif %}
+      <input type="file" name="bg_file" accept=".jpg,.jpeg,.png,.webp">
+      <span class="hint">替换看板背景（jpg/png/webp，≤15MB）；不选直接保存 = 保持现状；勾选下方「恢复默认背景」则清空自定义图。当前默认：TGL 内置暗色图</span>
+      <label class="fenable"><input type="checkbox" name="bg_clear" value="1">恢复默认背景</label>
+    </div>
+  </div>
+</div>
+<div class="glass page-card settings-library-section" id="settings-game">
+  <h2 class="sec"><span class="ic" data-icon="ph:game-controller"></span> 游戏库设置</h2>
+  <div class="settings">
     <div class="field">
       <span class="field-title">扫描根目录（每行一个，支持多个）</span>
       <textarea name="scan_roots" rows="3" placeholder="D:\Games\Library&#10;G:\Games Program Files\yigou（正版库等特殊目录单独一行）">{{ roots_show | join('\n') }}</textarea>
       <span class="hint">指向「每个子文件夹是一款游戏」的目录，可填多个。系统目录（Windows/Program Files 等）、隐藏目录自动跳过；某个盘没挂载时只跳过该根并提示，不影响其他根的游戏；设成整个盘根会非常慢且产生垃圾记录。</span>
-    </div>
-    <div class="field">
-      <span class="field-title">视频扫描根目录（每行一个，独立于游戏目录）</span>
-      <textarea name="video_scan_roots" rows="3" placeholder="G:\\Videos\\Library&#10;G:\\SteamLibrary\\Videos">{{ s.video_scan_roots | join('\n') }}</textarea>
-      <span class="hint">递归扫描常见视频文件，不改写原视频或目录；不可读根单独跳过，不误标其他根的视频缺失。</span>
     </div>
     <div class="field">
       <span class="field-title">Steam 客户端目录（用于官方截图，不是游戏库 common）</span>
@@ -27,11 +40,28 @@
       <span class="hint">mtool 启动模式生效；填 MTool.exe 完整路径</span>
     </div>
     <div class="field">
+      <span class="field-title">DLsite cookie（通常无需填写）</span>
+      <textarea name="dlsite_cookie" rows="2" placeholder="留空即可；仅会员限定内容才需要登录态">{{ s.dlsite_cookie }}</textarea>
+      <span class="hint">抓取已自动处理 DLsite 年龄验证，不填也能抓元数据和官方封面。此字段仅供 DLsite 登录态使用（会员限定内容等场景）：浏览器登录后从 Cookie 复制粘贴；敏感勿外传</span>
+    </div>
+    <div class="field">
+      <span class="field-title">白名单补充</span>
+      <textarea name="whitelist_extra" rows="5">{{ s.whitelist_extra | join('\n') }}</textarea>
+      <span class="hint">每行一个目录名，扫描时跳过</span>
+    </div>
+  </div>
+</div>
+<div class="glass page-card settings-library-section" id="settings-video">
+  <h2 class="sec"><span class="ic" data-icon="ph:video-camera"></span> 视频库设置</h2>
+  <p class="hint">视频根目录在视频墙顶部「分区设置与库内移动」中配置：<strong>分区根目录是唯一编辑入口，只选一处即可</strong>。它同时决定扫描范围和新增/未分区记录的初始归属；手工移动分区只改数据库，不搬文件。旧版视频扫描根仍作为未分区读取来源兼容，无需重复填写，也不会覆盖分区归属。</p>
+  {% if s.video_scan_roots %}<details class="settings-legacy-roots"><summary>旧版兼容根目录（{{ s.video_scan_roots | length }}，只读）</summary><pre class="diag">{{ s.video_scan_roots | join('\n') }}</pre><p class="hint">这些旧根仍会被扫描为未分区来源。若将同一根配置到具体分区，全量扫描时以更明确的分区归属为准，不会生成两份视频。</p></details>{% endif %}
+  <div class="settings">
+    <div class="field">
       <span class="field-title">视频播放</span>
       <input type="text" name="mpv_path" value="{{ s.mpv_path }}" placeholder="mpv 或 mpv.exe 完整路径">
       <span class="hint">自定义 mpv 完整路径优先；留默认 mpv 时依次查找随包 vendor/mpv.exe 与系统 PATH。网页预览无需 mpv，IPC/逐帧需实际播放器。</span>
-      <label class="fenable" title="拖动滑块或输入数字，两边同步；墙内预览默认静音">预览音量（0–100）</label>
-      <div class="opsrow"><input type="range" id="settings-preview-volume" min="0" max="100" value="{{ s.video_preview_volume }}"><input type="number" id="preview-volume-number" style="width:130px" name="video_preview_volume" min="0" max="100" value="{{ s.video_preview_volume }}"></div>
+      <label class="fenable" for="settings-preview-volume" title="拖动滑块选择音量；墙内预览默认静音">预览音量（0–100）</label>
+      <div class="opsrow settings-volume-row"><input type="range" id="settings-preview-volume" name="video_preview_volume" min="0" max="100" step="1" value="{{ s.video_preview_volume }}" aria-label="预览音量"><output id="settings-preview-volume-value" for="settings-preview-volume">{{ s.video_preview_volume }}%</output></div>
     </div>
     <div class="field">
       <span class="field-title">TMDB API key（可选）</span>
@@ -43,46 +73,17 @@
       <input name="javdb_base_url" value="{{ s.javdb_base_url or 'https://javdb.com' }}" placeholder="https://javdb.com">
       <span class="hint">仅配置你信任的站点，不自动切换未经验证的镜像。反爬挑战无法直连时，可在播放器使用浏览器 HTML 导入</span>
     </div>
-    <div class="field">
-      <span class="field-title">每页显示数量</span>
-      <input type="number" name="page_size" value="{{ s.page_size or 0 }}" min="0" step="10" placeholder="0">
-      <span class="hint">游戏库与视频库共用（如 60）；0 = 全部展示（默认）。分页不截断当前筛选结果的播放队列</span>
-    </div>
-    <div class="field">
-      <span class="field-title">背景图</span>
-      {% if s.bg_custom %}<span class="hint">当前使用自定义背景：{{ s.bg_custom }}</span>{% endif %}
-      <input type="file" name="bg_file" accept=".jpg,.jpeg,.png,.webp">
-      <span class="hint">替换看板背景（jpg/png/webp，≤15MB）；不选直接保存 = 保持现状；勾选下方「恢复默认背景」则清空自定义图。当前默认：TGL 内置暗色图</span>
-      <label class="fenable"><input type="checkbox" name="bg_clear" value="1">恢复默认背景</label>
-    </div>
-    <div class="field">
-      <span class="field-title">DLsite cookie（通常无需填写）</span>
-      <textarea name="dlsite_cookie" rows="2" placeholder="留空即可；仅会员限定内容才需要登录态">{{ s.dlsite_cookie }}</textarea>
-      <span class="hint">抓取已自动处理 DLsite 年龄验证，不填也能抓元数据和官方封面。此字段仅供 DLsite 登录态使用（会员限定内容等场景）：浏览器登录后从 Cookie 复制粘贴；敏感勿外传</span>
-    </div>
-    <div class="field">
-      <span class="field-title">白名单补充</span>
-      <textarea name="whitelist_extra" rows="5">{{ s.whitelist_extra | join('\n') }}</textarea>
-      <span class="hint">每行一个目录名，扫描时跳过</span>
-    </div>
-    <div class="form-actions">
-      <fieldset style="box-sizing:border-box;width:100%;border:1px solid var(--line);border-radius:8px;padding:12px">
-        <legend>播放器三档跳转秒数</legend>
-        <p class="hint">默认普通 ←/→ 为 2 秒、Ctrl+←/→ 为 5 秒、Shift+←/→ 为 10 秒；HTML5 与 mpv 共用，1–3600 秒。方向键本身可在下方快捷键区另行修改。</p>
-        <div class="opsrow">
-          <label>短档（普通方向键）<input class="fnum" type="number" min="1" max="3600" step="1" name="video_seek_short" value="{{ seek_seconds.short }}"></label>
-          <label>中档（Ctrl+方向键）<input class="fnum" type="number" min="1" max="3600" step="1" name="video_seek_medium" value="{{ seek_seconds.medium }}"></label>
-          <label>长档（Shift+方向键）<input class="fnum" type="number" min="1" max="3600" step="1" name="video_seek_long" value="{{ seek_seconds.long }}"></label>
-        </div>
-      </fieldset>
-      <button type="submit">保存设置</button>
-      <span id="save-msg" class="mono save-msg">{% if saved %}✓ 设置已保存{% endif %}</span>
-    </div>
+    <fieldset class="field" style="box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:12px">
+      <legend>播放器三档跳转秒数</legend>
+      <p class="hint">默认普通 ←/→ 为 2 秒、Ctrl+←/→ 为 5 秒、Shift+←/→ 为 10 秒；HTML5 与 mpv 共用，1–3600 秒。方向键本身可在下方快捷键区另行修改。</p>
+      <div class="opsrow"><label>短档<input class="fnum" type="number" min="1" max="3600" step="1" name="video_seek_short" value="{{ seek_seconds.short }}"></label><label>中档<input class="fnum" type="number" min="1" max="3600" step="1" name="video_seek_medium" value="{{ seek_seconds.medium }}"></label><label>长档<input class="fnum" type="number" min="1" max="3600" step="1" name="video_seek_long" value="{{ seek_seconds.long }}"></label></div>
+    </fieldset>
+    <div class="form-actions"><button type="submit">保存全局 / 游戏库 / 视频库设置</button><span id="save-msg" class="mono save-msg">{% if saved %}✓ 设置已保存{% endif %}</span></div>
     <p class="hint foot-note">数据文件：数据库与设置存储于程序数据目录（便携，与 exe 同目录）</p>
-  </form>
+  </div>
 </div>
-
-<div class="glass page-card" id="shortcut-settings">
+</form>
+<div class="glass page-card settings-library-section" id="shortcut-settings">
   <h2 class="sec"><span class="ic" data-icon="ph:keyboard"></span> 播放器快捷键</h2>
   <p class="hint">每个动作可设主/副两个键；点击输入框后按组合键，或在副键框按鼠标中键。默认 ←/→、Ctrl+←/→、Shift+←/→ 为三档跳转，Esc 返回媒体墙，P/B=书签，Ctrl+PgUp/PgDn=上/下一媒体（备用 Alt+PgUp/PgDn），Enter/鼠标中键=全屏；Escape 在录入框只取消录入。播放器控件获得焦点时也由页面统一捕获；输入框编辑时不截获。保存时统一检查冲突，图片播放器复用同一注册表。</p>
   <div class="shortcut-grid">
@@ -90,6 +91,10 @@
   {% endfor %}
   </div>
   <div class="opsrow"><button class="mini" id="shortcut-save">保存快捷键</button><button class="mini" id="shortcut-reset">恢复默认</button><span id="shortcut-msg" class="hint"></span></div>
+</div>
+<div class="glass page-card settings-library-section" id="settings-image">
+  <h2 class="sec"><span class="ic" data-icon="ph:image"></span> 图片库设置</h2>
+  <p class="hint">图片库垂直切片尚未开放。分页、快捷键与个人评分采用共用设置/组件；图片记录落地后使用同一套 0–5 星交互，不在这里伪造图片库扫描或评分入口。</p>
 </div>
 
 <div class="glass page-card">
@@ -135,13 +140,14 @@
       <label class="fenable" title="仅对 DLsite 生效：抓取成功顺带下载官方封面到 covers/（默认关防风控；用户上传/已有官方封面不覆盖，仅替换目录自动识别的图）">
         <input type="checkbox" id="batch-cover">顺带下载封面
       </label>
-      <button class="b-danger" id="btn-clear-cache" title="清空 DLsite 缓存/元数据/游戏目录内 [DLFetch] 工具产物 + covers/ 里抓取来源的封面（手动上传的保留），配合批量全量重抓"><span class="ic" data-icon="ph:broom"></span> 清空抓取缓存</button>
+      <button class="b-blue" id="btn-cover-fill" title="使用 DLsite/Steam/VNDB 已保存的 cover_url 补齐缺失或失效封面；不重新抓元数据、不清缓存、不覆盖有效或手工封面"><span class="ic" data-icon="ph:image"></span> 补齐缺失封面</button>
+      <button class="b-danger" id="btn-clear-cache" title="仅清空 DLsite 缓存/元数据及工具封面；Steam/VNDB 无需清缓存，勾选对应平台＋强制重抓即可"><span class="ic" data-icon="ph:broom"></span> 清空 DLsite 缓存</button>
       <button class="b-green" id="btn-batch" title="按勾选平台抓取尚未获取的元数据，游戏×平台分别计进度；各平台独立限速，失败/跳过不阻塞其他项"><span class="ic" data-icon="ph:play-fill"></span> 开始批量抓取</button>
       <button class="b-danger" id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
       <span id="ops-status" class="mono">空闲</span>
     </div>
     <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
-    <p class="hint warn-hint"><span class="ic" data-icon="ph:warning"></span> 批量抓取为自动化访问：已做限速与随机抖动，但反爬风险自担，且未经大规模完整测试——建议先小批量试跑。VNDB 非精确匹配只跳过，不会自动绑定；「顺带下载封面」仅用于 DLsite。</p>
+    <p class="hint warn-hint"><span class="ic" data-icon="ph:warning"></span> 批量抓取为自动化访问，建议先小批量试跑。资料成功但无封面时，优先点「补齐缺失封面」，无需清空缓存；已有资料但需更新时，勾选对应平台＋「强制重抓」即绕过该平台缓存。清空 DLsite 缓存是更重的维护操作，不是 Steam/VNDB 封面修复前置条件。普通批量「顺带下载封面」仍仅 DLsite；VNDB 非精确匹配只跳过，不会自动绑定。</p>
     <pre id="ops-logs" class="diag" style="max-height:260px">（暂无日志）</pre>
   </div>
 
@@ -195,7 +201,7 @@
       {% for t in video_trash_items %}
       <div class="opsrow">
         <span style="flex:1;overflow-wrap:anywhere" title="原路径：{{ t.orig_path }}"><span class="ic" data-icon="ph:video-camera"></span> {{ t.folder_name }} <span class="hint">（{{ t.file_count }} 个文件 · {{ t.state }}）</span></span>
-        <button class="b-green" onclick="videoTrashRestore('{{ t.id }}')">恢复</button>
+        <button class="b-green" onclick="videoTrashRestore('{{ t.id }}', this)">恢复</button>
         <button class="b-danger" onclick="videoTrashPurge('{{ t.id }}')">彻底删除</button>
       </div>
       {% endfor %}
@@ -259,9 +265,19 @@ async function trashPurgeAll() {
   setAction((j.ok?'✓ ':'✗ ')+j.message);
   if (j.ok) setTimeout(()=>location.reload(),1200);
 }
-async function videoTrashRestore(tid) {
-  const r = await fetch('/api/video_trash_restore', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'id='+encodeURIComponent(tid)});
-  const j = await r.json(); setAction((j.ok?'✓ ':'✗ ')+j.message); if (j.ok) setTimeout(()=>location.reload(),1200);
+async function videoTrashRestore(tid, button) {
+  const row = button.closest('.opsrow'); const original = button.textContent;
+  button.disabled = true; button.textContent = '恢复中…'; row.classList.add('is-pending');
+  setAction('⏳ 正在恢复视频与库内记录，请稍候；大文件跨盘移动也需要时间。');
+  try {
+    const response = await fetch('/api/video_trash_restore', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'id='+encodeURIComponent(tid)});
+    const result = await response.json(); setAction((result.ok?'✓ ':'✗ ')+result.message);
+    if (result.ok) { button.textContent = '已恢复'; row.classList.add('is-complete'); setTimeout(() => location.reload(), 500); }
+    else { button.disabled = false; button.textContent = original; row.classList.remove('is-pending'); }
+  } catch (error) {
+    setAction('✗ 恢复请求中断：服务端可能仍在处理，请刷新核对后再操作，未自动重放。');
+    button.disabled = false; button.textContent = '核对后重试'; row.classList.remove('is-pending');
+  }
 }
 async function videoTrashPurge(tid) {
   if (!confirm('彻底删除该视频、回收站文件和关联记录，不可恢复！确定？')) return;
@@ -288,6 +304,7 @@ async function pollOps() {
                    : (j.done ? `已完成 ${j.done}/${j.total}（${counters}）` : '空闲'));
   renderLogs(j.logs);
   document.getElementById('btn-batch').disabled = j.running;
+  document.getElementById('btn-cover-fill').disabled = j.running;
   document.getElementById('btn-batch-stop').disabled = !j.running;
 }
 document.getElementById('btn-batch')?.addEventListener('click', async () => {
@@ -301,6 +318,19 @@ document.getElementById('btn-batch')?.addEventListener('click', async () => {
     headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: body})).json();
   setOps(j.ok ? '已启动…' : '✗ ' + (j.message || ''));
   pollOps();
+});
+document.getElementById('btn-cover-fill')?.addEventListener('click', async () => {
+  const platforms = Array.from(document.querySelectorAll('.batch-platform:checked')).map(x => x.value);
+  if (!platforms.length) { setOps('✗ 请至少勾选一个封面来源平台'); return; }
+  const button = document.getElementById('btn-cover-fill'); button.disabled = true;
+  setAction('⏳ 正在按已保存资料补齐缺失封面；不清元数据，不覆盖有效或手工封面。');
+  const body = ['cover_only=1','platforms_present=1',...platforms.map(platform => 'platforms='+encodeURIComponent(platform))].join('&');
+  try {
+    const response = await fetch('/api/batch_fetch/start',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+    const result = await response.json(); setOps(result.ok ? '封面补抓已启动…' : '✗ '+result.message);
+    if (!result.ok) button.disabled = false;
+    pollOps();
+  } catch (error) { setAction('✗ 封面补抓启动失败：'+error.message); button.disabled = false; }
 });
 document.getElementById('btn-clear-cache')?.addEventListener('click', async () => {
   if (!confirm('将清空 DLsite 缓存/元数据，并删除游戏目录内 [DLFetch] 工具产物（封面图文件），继续？')) return;
@@ -455,9 +485,8 @@ pollOps();
 <script>
 (() => {
   const slider = document.getElementById('settings-preview-volume');
-  const number = document.getElementById('preview-volume-number');
-  slider.addEventListener('input', () => { number.value = slider.value; });
-  number.addEventListener('input', () => { slider.value = Math.max(0, Math.min(100, Number(number.value) || 0)); });
+  const output = document.getElementById('settings-preview-volume-value');
+  slider.addEventListener('input', () => { output.value = `${slider.value}%`; output.textContent = `${slider.value}%`; });
 })();
 </script>
 <script>

@@ -49,9 +49,12 @@ def test_volume_controls_and_keyboard_capture_are_wired(tmp_path, monkeypatch):
     vid = _video(app, tmp_path / "v.mp4")
     c = app.test_client()
     settings = c.get("/settings").get_data(as_text=True)
-    assert 'id="settings-preview-volume"' in settings and 'id="preview-volume-number"' in settings
+    assert 'id="settings-preview-volume" name="video_preview_volume"' in settings
+    assert 'id="preview-volume-number"' not in settings  # 只保留滑块，不再维护数字输入双轨
     player = c.get(f"/video/{vid}").get_data(as_text=True)
     assert "window.addEventListener('keydown', handleMediaKey, true)" in player
+    assert "event.type === 'mousedown' && event.button !== 1" in player
+    assert "if (!key) return false" in player  # 左键/空键名不得命中 includes('') 破坏滑块
     assert "player.addEventListener('keydown'" not in player
     assert "event.stopImmediatePropagation()" in player
     assert "action === 'fullscreen'" in player and "action === 'mute'" in player

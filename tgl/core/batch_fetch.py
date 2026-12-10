@@ -34,6 +34,7 @@ class BatchFetchRunner:
         self._failed = 0
         self._skipped = 0
         self._platforms = ["dlsite"]
+        self._mode = "metadata"
         self._logs: list[str] = []
 
     def _log(self, msg: str):
@@ -58,7 +59,7 @@ class BatchFetchRunner:
 
     def start(self, include_fetched: bool = False,
               force: bool = False, with_cover: bool = False,
-              platforms: list[str] | None = None) -> bool:
+              platforms: list[str] | None = None, cover_only: bool = False) -> bool:
         """include_fetched=False 只抓没有元数据的游戏（断点续传语义）；
         force=True 忽略缓存并覆盖旧元数据；with_cover 仅用于 DLsite；
         platforms 默认 [dlsite]，兼容旧调用。多平台任务按游戏×平台计进度。"""
@@ -67,12 +68,64 @@ class BatchFetchRunner:
         self.cancel = False
         self._done = self._total = self._ok = self._failed = self._skipped = 0
         self._platforms = list(platforms or ["dlsite"])
+        self._mode = "covers" if cover_only else "metadata"
         self.running = True
-        self.thread = threading.Thread(target=self._run,
-                                       args=(include_fetched, force, with_cover,
-                                             self._platforms), daemon=True)
+        self.thread = threading.Thread(target=self._run_cover_fill if cover_only else self._run,
+                                       args=((self._platforms,) if cover_only else (include_fetched, force, with_cover,
+                                             self._platforms)), daemon=True)
         self.thread.start()
         return True
+
+    def _run_cover_fill(self, platforms: list[str]):
+        """复用已保存元数据补图；不重复抓资料、不清缓存、不覆盖有效或手工封面。"""
+        import json
+        from .platform_covers import download_missing_cover
+        try:
+            fetcher = self.fetcher_factory() if "dlsite" in platforms else None
+            tasks, no_metadata = [], 0
+            for game in self.db.list_games():
+                current = game.get("cover_path") or ""
+                if current and __import__("os").path.isfile(current):
+                    continue
+                for platform in platforms:
+                    try:
+                        meta = json.loads(game.get(f"{platform}_meta") or "{}")
+                    except ValueError:
+                        meta = {}
+                    if not isinstance(meta, dict) or not meta.get("cover_url"):
+                        no_metadata += 1
+                        continue
+                    codes = (game.get("codes") or {}).get(platform) or []
+                    code = (codes[0] if codes else str(meta.get("id") or meta.get("title") or game["id"]))
+                    tasks.append((game, platform, code, meta))
+                    break  # 一款游戏只有一张当前封面；多平台按勾选顺序取首个有效资料，不重复覆盖。
+            self._total = len(tasks)
+            self._log(f"开始补齐封面：{len(tasks)} 项；只读已有元数据，不重新抓资料；无可用封面资料 {no_metadata} 项")
+            for index, (game, platform, code, meta) in enumerate(tasks, 1):
+                if self.cancel:
+                    self._log(f"封面补抓已停止（{index - 1}/{len(tasks)}），已下载的保留")
+                    return
+                status, value = download_missing_cover(platform, code, meta, game.get("cover_path") or "",
+                                                       self.data_file_fn("covers"), dlsite_fetcher=fetcher)
+                if status == "ok":
+                    self.db.set_cover(game["id"], value)
+                    self._ok += 1
+                    self._log(f"✓ {platform} {code} 封面已补齐")
+                elif status == "empty":
+                    self._skipped += 1
+                    self._log(f"- {platform} {code} {value}")
+                else:
+                    self._failed += 1
+                    self._log(f"✗ {platform} {code} 封面失败：{value}")
+                self._done = index
+                import time as _time
+                _time.sleep(random.uniform(1.0, 2.0))
+            self._log(f"封面补抓完成：成功 {self._ok} / 跳过 {self._skipped} / 失败 {self._failed} / 共 {len(tasks)}")
+        except Exception as exc:
+            self._failed += 1
+            self._log(f"✗ 封面补抓线程失败：{exc}")
+        finally:
+            self.running = False
 
     def stop(self):
         self.cancel = True
@@ -298,7 +351,7 @@ class BatchFetchRunner:
                 "done": self._done, "total": self._total,
                 "ok": self._ok, "failed": self._failed,
                 "skipped": self._skipped, "platforms": self._platforms,
-                "logs": self._logs[-30:]}
+                "mode": self._mode, "logs": self._logs[-30:]}
 
 
 def batch_log_tail(data_file_fn, n: int = 300) -> list[str]:

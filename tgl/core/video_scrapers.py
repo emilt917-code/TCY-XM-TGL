@@ -40,7 +40,17 @@ def _meta(provider, ident, title, **kwargs):
             "studio": "", "credits": [], "kind": ""}
     base.update(kwargs)
     base["genres"] = [str(x) for x in base["genres"] if x][:30]
-    base["credits"] = [str(x) for x in base["credits"] if x][:50]
+    people = []
+    for item in base["credits"][:50]:
+        if isinstance(item, dict):
+            name = str(item.get("name") or "").strip()
+            if name:
+                people.append({"name": name, "role": str(item.get("role") or item.get("character") or "").strip(),
+                               "job": str(item.get("job") or "").strip(),
+                               "thumb_url": str(item.get("thumb_url") or "").strip()})
+        elif str(item or "").strip():
+            people.append({"name": str(item).strip(), "role": "", "job": "", "thumb_url": ""})
+    base["credits"] = people
     return base
 
 
@@ -113,8 +123,16 @@ class TmdbScraper(VideoScraper):
         raw = self._request(url)
         data = self._convert(raw)
         data["genres"] = [x.get("name") for x in raw.get("genres", []) if x.get("name")]
-        cast = (raw.get("credits") or {}).get("cast") or []
-        data["credits"] = [x.get("name") for x in cast[:15] if x.get("name")]
+        credits = raw.get("credits") or {}
+        cast = credits.get("cast") or []
+        crew = credits.get("crew") or []
+        def person(item, director=False):
+            profile = item.get("profile_path") or ""
+            return {"name": item.get("name"), "role": "" if director else (item.get("character") or ""),
+                    "job": "Director" if director else "",
+                    "thumb_url": "https://image.tmdb.org/t/p/w185" + profile if profile else ""}
+        data["credits"] = [person(x) for x in cast[:15] if x.get("name")]
+        data["credits"] += [person(x, True) for x in crew if x.get("name") and x.get("job") == "Director"]
         return FetchResult(ok=True, platform=self.provider_name, code=str(ident), meta=data)
 
 
@@ -363,7 +381,18 @@ class JavBusScraper(JavDbScraper):
             match = re.search(r'<span[^>]+class="[^"]*header[^"]*"[^>]*>\s*' + re.escape(name) + r'\s*[:：]?\s*</span>(.*?)(?=<span|<br|</p|</div)', raw, re.S | re.I)
             return self._text(match.group(1))[:150] if match else ""
         genres = [self._text(x) for x in re.findall(r'<span[^>]+class="[^"]*genre[^"]*"[^>]*>(.*?)</span>', raw, re.S | re.I)]
-        actors = [self._text(x) for x in re.findall(r'<div[^>]+class="[^"]*star-name[^"]*"[^>]*>(.*?)</div>', raw, re.S | re.I)]
+        actors = []
+        blocks = re.findall(r'<div[^>]+class="[^"]*avatar-box[^"]*"[^>]*>(.*?)(?=<div[^>]+class="[^"]*avatar-box|<div[^>]+class="[^"]*movie-info|$)', raw, re.S | re.I)
+        if blocks:
+            for block in blocks[:50]:
+                name_match = re.search(r'<div[^>]+class="[^"]*star-name[^"]*"[^>]*>(.*?)</div>', block, re.S | re.I)
+                if not name_match:
+                    continue
+                name = self._text(name_match.group(1))
+                image = re.search(r'<img[^>]+(?:src|data-src)="([^"]+)"', block, re.I)
+                actors.append({"name": name, "thumb_url": urljoin(source, html.unescape(image.group(1))) if image and name else ""})
+        else:
+            actors = [self._text(x) for x in re.findall(r'<div[^>]+class="[^"]*star-name[^"]*"[^>]*>(.*?)</div>', raw, re.S | re.I)]
         return self._candidate(source, title, urljoin(source, html.unescape(cover.group(1))) if cover else "", source,
                                code, date.group(1) if date else "", field("導演"), field("製作商"), genres, actors)
 

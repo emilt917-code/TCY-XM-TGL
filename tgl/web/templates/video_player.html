@@ -3,8 +3,7 @@
 {% block title %}{{ v.title }}{% endblock %}
 {% block content %}
 <div class="video-player-head">
-  <a class="mini" href="{{ url_for('video_info_page', video_id=v.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}"><span class="ic" data-icon="ph:info"></span> 视频信息</a>
-  <a class="back-btn" href="{{ url_for('videos_page') }}{{ '?' + queue_query[1:] if queue_query else '' }}"><span class="ic" data-icon="ph:arrow-left"></span> 返回视频库</a>
+  <a class="back-btn" id="player-back-info" href="{{ url_for('video_info_page', video_id=v.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}"><span class="ic" data-icon="ph:arrow-left"></span> 返回视频信息</a>
   <h1>{{ v.title }}</h1>
   <button class="mini" id="video-title-edit" title="手写标题，重扫不覆盖"><span class="ic" data-icon="ph:pencil-simple"></span></button>
   <form id="video-title-form" hidden><input type="text" id="video-title-input" value="{{ v.title_manual or v.title_scan }}" placeholder="清空恢复文件名"><button type="submit" class="mini">保存</button></form>
@@ -12,7 +11,7 @@
 {{ video_nav.navigation('player-organization', video_nav_data.folders, video_nav_data.folder, video_nav_data.recursive, video_nav_data.playlist, playlists, video_nav_data.smart, smart_folders, video_nav_data.queue_videos | length, video_nav_data.queue_videos | map(attribute='id') | list, video_nav_data.filters) }}
 <div class="video-player-layout">
   <div class="video-stage" id="video-stage">
-    <video id="main-video" src="/media/video/{{ v.id }}" type="{{ mime_type }}" playsinline preload="metadata" tabindex="0">
+    <video id="main-video" src="/media/video/{{ v.id }}" type="{{ mime_type }}" playsinline preload="metadata" tabindex="0" autoplay>
       {% set ns = namespace(found=false) %}{% for sub in subtitles %}{% if sub.web_supported %}{% set is_default = (v.subtitle_path_manual == sub.path) or (not v.subtitle_path_manual and not ns.found) %}{% if is_default %}{% set ns.found = true %}{% endif %}<track kind="subtitles" data-path="{{ sub.path }}" src="/video_subtitle/{{ v.id }}/{{ loop.index0 }}" label="{{ sub.name }}" {% if is_default %}default{% endif %}>{% endif %}{% endfor %}
     </video>
     <div class="player-timeline" id="player-timeline">
@@ -199,7 +198,7 @@ function renderTimeline() {
   const icon = timelinePlay.querySelector('.ic');
   const playing = mpvActive ? !document.getElementById('mpv-state').textContent.includes('已暂停') : !player.paused;
   const nextIcon = playing ? 'ph:pause' : 'ph:play';
-  if (icon.dataset.icon !== nextIcon) { icon.dataset.icon = nextIcon; icon.classList.remove('ic-loaded'); loadIcon(icon); }
+  if (icon.dataset.icon !== nextIcon) { icon.dataset.icon = nextIcon; icon.classList.remove('ic-loaded'); if (window.loadIcon) window.loadIcon(icon); }
 }
 // ── A-B 区间循环：会话内临时状态，切视频/刷新即清空，不写库、不进全量备份 ──
 const abLoop = { a: null, b: null };
@@ -602,19 +601,45 @@ document.getElementById('pbf-apply').onclick = async () => {
   tglToast((j.ok ? '✓ ' : '✗ ') + j.message, j.ok);
 };
 cancelBookmarkEdit();
+let lastAudibleVolume = Number(volume.value) > 0 ? Number(volume.value) : 50;
+function syncMuteIcon() {
+  const icon = document.querySelector('#video-mute .ic');
+  const muted = player.muted || player.volume === 0;
+  icon.dataset.icon = muted ? 'ph:speaker-x' : 'ph:speaker-high'; icon.classList.remove('ic-loaded'); if (window.loadIcon) window.loadIcon(icon);
+  document.getElementById('video-mute').title = muted ? '取消静音' : '静音';
+}
 function setVolume(value) {
-  const n = Math.max(0, Math.min(100, Number(value)));
+  const parsed = Number(value); const n = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 0;
+  if (n > 0) lastAudibleVolume = n;
   volume.value = n;
   document.getElementById('video-volume-value').textContent = n;
   player.volume = n / 100;
   player.muted = n === 0;
+  syncMuteIcon();
 }
 setVolume(volume.value);
+let autoPlayAttempted = false;
+function startAutomaticPlayback() {
+  if (autoPlayAttempted || mpvActive) return;
+  autoPlayAttempted = true;
+  player.play().then(() => { statusEl.textContent = '已自动播放'; }).catch(async () => {
+    // Chrome 等可能只阻止有声自动播放；静音后仍按“进入即播放”执行，并明确给出恢复声音入口。
+    player.muted = true; syncMuteIcon();
+    try {
+      await player.play();
+      statusEl.textContent = '浏览器限制有声自动播放，已静音自动播放；点左侧音量图标可恢复声音。';
+    } catch (_) {
+      statusEl.textContent = '浏览器阻止了自动播放；点击画面或播放按钮即可开始。';
+    }
+  });
+}
 player.addEventListener('loadedmetadata', () => {
   const saved = Number({{ v.play_seconds or 0 }});
   if (saved > 0 && (!player.duration || saved < player.duration * 0.95) && player.currentTime === 0) player.currentTime = saved;
-  statusEl.textContent = '已恢复播放进度';
+  statusEl.textContent = '已恢复播放进度，正在自动播放…';
+  startAutomaticPlayback();
 });
+player.addEventListener('canplay', startAutomaticPlayback, {once:true});
 player.addEventListener('play', async () => {
   statusEl.textContent = '播放中';
   if (!countedPlay) {
@@ -631,9 +656,18 @@ async function saveProgress() {
 }
 volume.addEventListener('input', () => setVolume(volume.value));
 volume.addEventListener('change', async () => {
-  await fetch('/api/video_preview_volume', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({volume:Number(volume.value)})});
+  const button = document.getElementById('video-volume'); button.dataset.saving = '1';
+  try {
+    const response = await fetch('/api/video_preview_volume', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({volume:Number(volume.value)})});
+    const result = await response.json(); if (!response.ok || !result.ok) throw new Error(result.message || '音量保存失败');
+    statusEl.textContent = `音量 ${volume.value}% 已保存`;
+  } catch (error) { statusEl.textContent = error.message + '；本次播放音量仍已生效，刷新前请重试保存。'; }
+  finally { delete button.dataset.saving; }
 });
-document.getElementById('video-mute').onclick = () => { player.muted = !player.muted; };
+document.getElementById('video-mute').onclick = () => {
+  if (player.muted || player.volume === 0) setVolume(lastAudibleVolume || 50);
+  else { player.muted = true; syncMuteIcon(); }
+};
 async function toggleVideoFullscreen() {
   if (mpvActive) { await mpvCommand('fullscreen'); return; }
   if (document.fullscreenElement) await document.exitFullscreen();
@@ -667,9 +701,12 @@ function keyText(event) {
   return (event.ctrlKey ? 'Ctrl+' : '') + (event.altKey ? 'Alt+' : '') + (event.shiftKey ? 'Shift+' : '') + (event.metaKey ? 'Meta+' : '') + code;
 }
 function handleMediaKey(event) {
+  if (event.type === 'mousedown' && event.button !== 1) return false;
   if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return false;
   if (event.repeat) return false;
-  const action = Object.keys(shortcutMap).find(name => shortcutMap[name].includes(keyText(event)));
+  const key = keyText(event);
+  if (!key) return false;
+  const action = Object.keys(shortcutMap).find(name => shortcutMap[name].includes(key));
   if (!action) return false;
   if (action === 'back_to_library' && document.fullscreenElement) {
     event.preventDefault(); event.stopImmediatePropagation();
@@ -728,12 +765,15 @@ function videoNeighbor(direction, bookmark) {
     const rows = [...new Set([...document.querySelectorAll('.bookmark-row')].map(row => Number(row.dataset.seconds)))].sort((a,b) => a-b);
     // 连续按键先以上一跳转目标为游标，不等待 video/mpv 状态轮询追上来。
     const current = bookmarkReferenceTime();
-    const target = direction > 0 ? rows.find(seconds => seconds > current + .001) : rows.reverse().find(seconds => seconds < current - .001);
-    if (target === undefined) { tglToast(direction > 0 ? '已经是最后一个书签' : '已经是第一个书签'); return; }
+    if (!rows.length) { tglToast('当前视频没有书签', false); return; }
+    const ascending = [...rows];
+    const target = direction > 0
+      ? (rows.find(seconds => seconds > current + .001) ?? ascending[0])
+      : (rows.reverse().find(seconds => seconds < current - .001) ?? ascending[ascending.length - 1]);
     bookmarkJumpSeconds = target;
     bookmarkJumpAt = performance.now();
     if (mpvActive) mpvCommand('seek_absolute', target); else player.currentTime = target;
-    tglToast(`已跳转书签：${target.toFixed(3)} 秒`);
+    tglToast(`已跳转书签：${target.toFixed(3)} 秒${direction > 0 && target === ascending[0] && current >= ascending[ascending.length - 1] - .001 ? '（已循环到第一个）' : direction < 0 && target === ascending[ascending.length - 1] && current <= ascending[0] + .001 ? '（已循环到最后一个）' : ''}`);
     return;
   }
   const index = playlistIds.indexOf(vid);

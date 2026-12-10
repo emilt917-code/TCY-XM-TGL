@@ -2,8 +2,9 @@
 {% block title %}视频库{% endblock %}
 {% block content %}
 {% import '_video_navigation.html' as video_nav %}
+{% import '_media_pager.html' as shared_pager %}
 {% include '_video_libraries.html' %}
-{% macro video_pager() %}{% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}<div class="pager"><a class="pager-btn" href="{{ url_for('videos_page', page=page_info.page - 1, **pager_qs) }}" style="{% if page_info.page <= 1 %}visibility:hidden;{% endif %}">上一页</a><span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} 部</span><a class="pager-btn" href="{{ url_for('videos_page', page=page_info.page + 1, **pager_qs) }}" style="{% if page_info.page >= page_info.total_pages %}visibility:hidden;{% endif %}">下一页</a></div>{% endif %}{% endmacro %}
+{% macro video_pager() %}{{ shared_pager.pager('videos_page', page_info, pager_qs, '部') }}{% endmacro %}
 <div class="video-head">
   <div>
     <h1><span class="ic" data-icon="ph:video-camera"></span> {{ selected_library.name if selected_library else '视频库 · 跨分区辅助视图' }}</h1>
@@ -65,7 +66,6 @@
   <p class="hint">只获取候选，不立即修改资料。精确番号/标题标为可应用，其余需人工核对；选中并明确应用后才获取详情与绑定。停止/进程中断后可续跑未完成项，已完成和已应用项不重复请求；最近10批保留逐项只读审核记录。海报默认下载，取消勾选则只绑定。JavBus 遇到验证页会尝试本机 Chrome/Edge，需已安装浏览器且站点可访问；仍失败会停止并保留 HTML 导入，不会无限重试。</p>
   <div class="opsrow">
     <select id="batch-scrape-provider" title="批量预览数据源">{% for key,label in scrape_providers.items() %}<option value="{{ key }}" {% if key == ((selected_library.default_provider or 'javbus') if selected_library else 'javbus') %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-    <label class="fenable" title="只勾选或取消当前页全部视频；半选时显示中间状态"><input type="checkbox" id="video-batch-select-all" {% if not videos %}disabled{% endif %}>全选当前页（<span id="video-batch-selected-count">0</span>/<span id="video-batch-total-count">{{ videos | length }}</span>）</label>
     <button class="mini" id="batch-scrape-start" data-video-ids="{{ videos | map(attribute='id') | list | tojson }}">预览当前页（{{ videos | length }}）</button>
     <button class="mini" id="batch-scrape-filtered" data-video-ids="{{ queue_videos | map(attribute='id') | list | tojson }}" title="使用当前目录/筛选的完整结果，最多取前200部">预览当前筛选（{{ queue_videos | length }}）</button>
     <button class="mini" id="batch-scrape-stop">停止预览</button>
@@ -91,25 +91,28 @@
 </details>
 <div class="video-scope glass"><span class="ic" data-icon="ph:folder-open"></span><span id="video-scope-path">{% if playlist %}播放列表 / {{ playlist.name }}{% elif smart %}智能文件夹 / {{ smart.name }}{% elif folder %}当前目录{% elif selected_library %}{{ selected_library.name }}{% else %}全部视频（跨分区辅助）{% endif %}</span><span class="hint">{{ videos | length }} 部</span></div>
 {% if queue_videos %}<a class="mini" id="play-current-videos" href="/video/{{ queue_videos[0].id }}?{{ queue_query[1:] if queue_query else '' }}" title="按当前目录/筛选/列表完整顺序生成播放队列，不自动新建播放列表；分页不改变队列"><span class="ic" data-icon="ph:play"></span> 播放当前结果（{{ queue_videos | length }}）</a>{% endif %}
+<div class="video-selection-toolbar glass"><label class="fenable" title="勾选或取消当前页全部视频；分区移动和批量刮削共用这些勾选，半选时显示中间状态"><input type="checkbox" id="video-batch-select-all" {% if not videos %}disabled{% endif %}>全选当前页（<span id="video-batch-selected-count">0</span>/<span id="video-batch-total-count">{{ videos | length }}</span>）</label><span class="hint">勾选结果供分区移动与批量刮削共用</span></div>
 {{ video_pager() }}
 <div class="video-grid">
 {% for v in videos %}
   <article class="video-card" data-vid="{{ v.id }}">
-    <label class="video-batch-check fenable" title="勾选后可批量预览此视频"><input type="checkbox" class="video-batch-select" value="{{ v.id }}">选</label>
+    <label class="video-batch-check fenable" title="勾选此视频，供分区移动或批量刮削使用"><input type="checkbox" class="video-batch-select" value="{{ v.id }}" aria-label="选择 {{ v.title }}"></label>
+    <div class="video-thumb-wrap">
     <a class="video-thumb-link {% if v.thumb_status != 'ok' %}loading{% endif %}" href="/video/{{ v.id }}/info{{ '?' + queue_query[1:] if queue_query else '' }}" data-thumb-id="{{ v.id }}" title="查看视频信息、继续播放与相似推荐">
       <img class="video-poster" src="/video_cover/{{ v.id }}" alt="{{ v.title }} 缩略图" loading="lazy">
       <video class="video-thumb" muted playsinline preload="none" data-src="/media/video/{{ v.id }}" data-preview-seconds="{{ v.preview_seconds or 0 }}" data-duration="{{ v.duration_seconds or 0 }}" aria-label="{{ v.title }} 悬停预览，从上次预览位置继续"></video>
       <span class="video-duration">{{ v.duration_seconds | durationfmt }}</span>
       {% if v.play_seconds and v.duration_seconds %}<span class="video-progress"><span style="width:{{ [100, (v.play_seconds / v.duration_seconds * 100) | round | int] | min }}%"></span></span>{% endif %}
     </a>
+    <button class="video-fav {% if v.favorite %}active{% endif %}" data-vid="{{ v.id }}" title="{{ '取消收藏' if v.favorite else '收藏' }}" aria-label="{{ '取消收藏' if v.favorite else '收藏' }}：{{ v.title }}"><span class="ic" data-icon="ph:heart{{ '-fill' if v.favorite else '' }}"></span></button>
+    </div>
     {% set preview_pct = [1000, (v.preview_seconds / v.duration_seconds * 1000) | round | int] | min if v.preview_seconds and v.duration_seconds else 0 %}
     <input type="range" class="video-preview-progress" min="0" max="1000" step="1" value="{{ preview_pct }}" data-position="{{ '%.3f' | format(v.preview_seconds or 0) }}" aria-label="{{ v.title }} 独立预览进度，可拖动" title="独立预览进度：{{ '%.1f 秒 / %.1f 秒' | format(v.preview_seconds or 0, v.duration_seconds or 0) }}；拖动选择预览位置，与正式观看进度分开">
     <div class="video-card-info">
       <a href="/video/{{ v.id }}/info{{ '?' + queue_query[1:] if queue_query else '' }}" class="video-card-title" data-video-id="{{ v.id }}">{{ v.title }}</a>
       {% if playlist %}<span class="playlist-order"><button class="mini" data-move="-1" data-id="{{ v.id }}" title="在播放列表中前移">↑</button><button class="mini" data-move="1" data-id="{{ v.id }}" title="在播放列表中后移">↓</button></span>{% endif %}
-      <button class="video-fav {% if v.favorite %}active{% endif %}" data-vid="{{ v.id }}" title="收藏/取消收藏"><span class="ic" data-icon="ph:heart{{ '-fill' if v.favorite else '' }}"></span></button>
-      {% if v.series_title_effective or v.episode_label %}<div class="hint" title="来自明确 SxxEyy 文件名、NFO 或手写覆盖">{{ v.series_title_effective or '未命名系列' }}{% if v.episode_label %} · {{ v.episode_label }}{% endif %}</div>{% endif %}
-      <div class="hint">{{ '%dx%d' % (v.width, v.height) if v.width else '分辨率未知' }} · {{ v.video_codec or '编码未知' }} · {{ v.size_bytes | sizefmt }}</div>
+      {% if v.series_title_effective or v.episode_label %}<div class="hint video-card-series" title="来自明确 SxxEyy 文件名、NFO 或手写覆盖">{{ v.series_title_effective or '未命名系列' }}{% if v.episode_label %} · {{ v.episode_label }}{% endif %}</div>{% endif %}
+      <div class="hint video-card-meta">{{ '%dx%d' % (v.width, v.height) if v.width else '分辨率未知' }} · {{ v.video_codec or '编码未知' }} · {{ v.size_bytes | sizefmt }}</div>
       {% if v.probe_status != 'ok' %}<div class="hint" title="{{ v.probe_error }}">探测待补：{{ v.probe_status }}</div>{% endif %}
     </div>
   </article>
@@ -118,6 +121,13 @@
 {{ video_pager() }}
 {% if not videos %}<div class="empty">当前没有视频。请先在设置页添加视频扫描根目录并扫描，或放宽筛选条件。</div>{% endif %}
 <script>
+document.querySelectorAll('.jump-input').forEach(input => {
+  input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); input.blur(); } });
+  input.addEventListener('change', () => {
+    const total = Number(input.dataset.total || 1); const page = Math.max(1, Math.min(total, Number.parseInt(input.value || '1', 10) || 1));
+    const params = new URLSearchParams(location.search); params.set('page', String(page)); location.assign(`${location.pathname}?${params}`);
+  });
+});
 const wallUiKey = 'tgl_video_wall_ui_v1';
 function readWallUi() {
   try { return JSON.parse(localStorage.getItem(wallUiKey) || '{}') || {}; } catch (_) { return {}; }
@@ -240,7 +250,7 @@ document.querySelectorAll('.video-fav').forEach(btn => btn.addEventListener('cli
   event.preventDefault(); event.stopPropagation();
   const r = await fetch(`/api/video_favorite/${btn.dataset.vid}`, {method:'POST'});
   const j = await r.json();
-  if (j.ok) { btn.classList.toggle('active', !!j.favorite); tglToast('✓ ' + j.message); }
+  if (j.ok) { btn.classList.toggle('active', !!j.favorite); btn.title = j.favorite ? '取消收藏' : '收藏'; btn.setAttribute('aria-label', `${btn.title}：${btn.closest('.video-card').querySelector('.video-card-title').textContent}`); const icon=btn.querySelector('.ic'); icon.dataset.icon=j.favorite?'ph:heart-fill':'ph:heart'; icon.classList.remove('ic-loaded'); loadIcon(icon); tglToast('✓ ' + j.message); }
   else tglToast('✗ ' + (j.message || '操作失败'), false);
 }));
 let scanWasRunning = {{ scanning | tojson }};

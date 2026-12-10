@@ -1377,6 +1377,42 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return jsonify({"ok": True, "favorite": favorite,
                         "message": "已收藏" if favorite else "已取消收藏"})
 
+    @app.route("/api/video_rating/<int:video_id>", methods=["POST"])
+    def api_video_rating(video_id: int):
+        if not vdb.get(video_id) or vdb.get(video_id).get("status") == "deleted":
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        data = request.get_json(silent=True) or {}
+        try:
+            rating = int(data.get("rating"))
+        except (TypeError, ValueError):
+            return jsonify({"ok": False, "message": "评分必须是 0–5 的整数"}), 400
+        if not 0 <= rating <= 5:
+            return jsonify({"ok": False, "message": "评分必须是 0–5 的整数"}), 400
+        vdb.set(video_id, rating=rating)
+        oplog.log("VIDEO-RATING", f"#{video_id} 个人评分={rating}")
+        return jsonify({"ok": True, "rating": rating, "message": "评分已保存" if rating else "评分已清除"})
+
+    @app.route("/api/video_open_folder/<int:video_id>", methods=["POST"])
+    def api_video_open_folder(video_id: int):
+        import subprocess
+        video = vdb.get(video_id)
+        if not video or video.get("status") == "deleted":
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        path = os.path.realpath(video.get("path") or "")
+        if not os.path.isfile(path):
+            return jsonify({"ok": False, "message": "视频文件当前不可访问，未打开目录"}), 400
+        folder = os.path.dirname(path)
+        try:
+            if sys.platform == "win32":
+                os.startfile(folder)  # noqa: S606 — 只打开当前视频的所在目录
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return jsonify({"ok": True, "message": "已调用系统文件管理器打开视频所在目录", "path": folder})
+        except OSError as exc:
+            return jsonify({"ok": False, "message": f"打开目录失败：{exc}"}), 500
+
     @app.route("/api/video_title/<int:video_id>", methods=["POST"])
     def api_video_title(video_id: int):
         if not vdb.get(video_id):
@@ -2086,7 +2122,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 return jsonify({"ok": False, "message": str(e)}), 400
             settings.update(
                 scan_roots=scan_roots,
-                video_scan_roots=video_roots,
+                **({"video_scan_roots": video_roots} if "video_scan_roots" in request.form else {}),
                 steam_client_roots=steam_roots,
                 video_preview_volume=preview_volume,
                 video_seek_seconds=seek_seconds,
@@ -3113,7 +3149,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         started = runner.start(include_fetched=bool(request.form.get("all")),
                                force=bool(request.form.get("force")),
                                with_cover=bool(request.form.get("with_cover")),
-                               platforms=platforms)
+                               platforms=platforms,
+                               cover_only=bool(request.form.get("cover_only")))
         if not started:
             return jsonify({"ok": False, "message": "批量抓取已在进行"}), 400
         settings.update(batch_platforms=platforms)

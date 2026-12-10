@@ -1,0 +1,10 @@
+{% macro pager(endpoint, page_info, pager_qs, unit) %}
+{% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}
+<div class="pager">
+  <a class="pager-btn" href="{{ url_for(endpoint, page=page_info.page - 1, **pager_qs) }}" style="{% if page_info.page <= 1 %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-left"></span> 上一页</a>
+  <span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} {{ unit }}</span>
+  <span class="pager-jump">跳至 <input type="number" class="jump-input" min="1" max="{{ page_info.total_pages }}" value="{{ page_info.page }}" data-total="{{ page_info.total_pages }}" aria-label="跳转到第 N 页"> 页</span>
+  <a class="pager-btn" href="{{ url_for(endpoint, page=page_info.page + 1, **pager_qs) }}" style="{% if page_info.page >= page_info.total_pages %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-right"></span> 下一页</a>
+</div>
+{% endif %}
+{% endmacro %}

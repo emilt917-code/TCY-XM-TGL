@@ -57,7 +57,8 @@ def parse_nfo(path: str) -> dict:
         if kind in {"tmdb", "imdb", "tvdb", "anilist"} and value:
             provider_ids[kind] = value
     actors = [{"name": (actor.findtext("name") or "").strip(),
-               "role": (actor.findtext("role") or "").strip()}
+               "role": (actor.findtext("role") or "").strip(),
+               "thumb_url": (actor.findtext("thumb") or "").strip()}
               for actor in root.findall("actor") if (actor.findtext("name") or "").strip()]
     return {
         "provider": "nfo", "id": file.name, "title": title,
@@ -94,6 +95,8 @@ def build_nfo(meta: dict) -> bytes:
         ET.SubElement(node, "name").text = str(actor["name"]).strip()
         if actor.get("role"):
             ET.SubElement(node, "role").text = str(actor["role"]).strip()
+        if actor.get("thumb_url"):
+            ET.SubElement(node, "thumb").text = str(actor["thumb_url"]).strip()
     for kind, value in (meta.get("provider_ids") or {}).items():
         if kind in {"tmdb", "imdb", "tvdb", "anilist"} and str(value).strip():
             ET.SubElement(root, "uniqueid", {"type": kind}).text = str(value).strip()

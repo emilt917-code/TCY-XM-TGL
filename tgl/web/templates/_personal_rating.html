@@ -1,0 +1,46 @@
+{% macro stars(media_id, rating, endpoint, label='个人评分') %}
+<div class="personal-rating" data-rating-root data-media-id="{{ media_id }}" data-endpoint="{{ endpoint }}" role="group" aria-label="{{ label }}，0 到 5 星">
+  <span class="personal-rating-label">{{ label }}</span>
+  {% for value in range(1, 6) %}<button type="button" class="personal-rating-star {% if value <= rating %}active{% endif %}" data-rating-value="{{ value }}" title="{{ value }} 星{% if value == rating %}；再次点击清除评分{% endif %}" aria-label="评为 {{ value }} 星" aria-pressed="{{ 'true' if value == rating else 'false' }}"><span class="ic" data-icon="ph:star{{ '-fill' if value <= rating else '' }}"></span></button>{% endfor %}
+  <output class="personal-rating-value" data-rating-output>{{ rating }}/5</output><span class="hint" data-rating-status aria-live="polite"></span>
+</div>
+{% endmacro %}
+{% macro script() %}
+<script>
+(() => {
+  document.querySelectorAll('[data-rating-root]').forEach(root => {
+    const output = root.querySelector('[data-rating-output]');
+    const status = root.querySelector('[data-rating-status]');
+    const buttons = [...root.querySelectorAll('[data-rating-value]')];
+    let current = Number(output.textContent.split('/')[0] || 0);
+    const render = value => {
+      current = value; output.textContent = `${value}/5`;
+      buttons.forEach(button => {
+        const score = Number(button.dataset.ratingValue);
+        button.classList.toggle('active', score <= value);
+        button.setAttribute('aria-pressed', String(score === value));
+        button.title = `${score} 星${score === value ? '；再次点击清除评分' : ''}`;
+        const icon = button.querySelector('.ic');
+        icon.dataset.icon = score <= value ? 'ph:star-fill' : 'ph:star';
+        icon.classList.remove('ic-loaded');
+      });
+      loadAllIcons();
+    };
+    buttons.forEach(button => button.addEventListener('click', async () => {
+      if (root.dataset.busy) return;
+      root.dataset.busy = '1'; buttons.forEach(item => { item.disabled = true; });
+      const requested = Number(button.dataset.ratingValue);
+      const next = requested === current ? 0 : requested;
+      status.textContent = '保存中…';
+      try {
+        const response = await fetch(root.dataset.endpoint, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({rating:next})});
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error(result.message || '评分保存失败');
+        render(Number(result.rating)); status.textContent = result.message;
+      } catch (error) { status.textContent = error.message; }
+      finally { delete root.dataset.busy; buttons.forEach(item => { item.disabled = false; }); }
+    }));
+  });
+})();
+</script>
+{% endmacro %}

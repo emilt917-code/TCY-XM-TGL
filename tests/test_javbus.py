@@ -33,7 +33,8 @@ def test_javbus_current_structure_and_age_gate():
     meta = scraper.import_detail_html("ADN-476", DETAIL)
     assert meta["title"] == "示例标题" and meta["year"] == "2023"
     assert meta["studio"] == "示例工作室" and meta["director"] == "示例导演"
-    assert meta["genres"] == ["剧情"] and meta["credits"] == ["示例演员"]
+    assert meta["genres"] == ["剧情"]
+    assert meta["credits"] == [{"name": "示例演员", "role": "", "job": "", "thumb_url": ""}]
     assert meta["poster_url"] == "https://www.javbus.com/pics/cover/example.jpg"
     for html in ('<title>Age Verification JavBus</title>', '<a href="/doc/driver-verify">verify</a>'):
         try:
