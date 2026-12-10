@@ -36,7 +36,10 @@ def probe_video(path: str, ffprobe_bin: str = "ffprobe") -> dict:
     try:
         result = subprocess.run([
             resolve_media_binary("ffprobe", ffprobe_bin), "-v", "error", "-show_entries",
-            "format=duration:stream=codec_type,codec_name,width,height",
+            "format=duration,size,bit_rate,format_name,format_long_name,tags:"
+            "stream=index,codec_type,codec_name,codec_long_name,width,height,display_aspect_ratio,"
+            "sample_aspect_ratio,avg_frame_rate,r_frame_rate,bit_rate,pix_fmt,color_range,color_space,"
+            "color_transfer,color_primaries,bits_per_raw_sample,channels,channel_layout,sample_rate,profile,level,tags",
             "-of", "json", path], capture_output=True, timeout=15, check=False,
             creationflags=NO_WINDOW)
     except FileNotFoundError:
@@ -58,7 +61,7 @@ def probe_video(path: str, ffprobe_bin: str = "ffprobe") -> dict:
                 "height": int(video.get("height") or 0),
                 "video_codec": video.get("codec_name") or "",
                 "audio_codec": audio.get("codec_name") or "", "probe_status": "ok",
-                "probe_error": ""}
+                "probe_error": "", "metadata_json": json.dumps(data, ensure_ascii=False)}
     except (ValueError, TypeError, json.JSONDecodeError) as e:
         return {"probe_status": "error", "probe_error": f"FFprobe 返回格式异常：{e}"}
 

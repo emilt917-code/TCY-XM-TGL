@@ -1010,6 +1010,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not video:
             return redirect(url_for("videos_page"))
         from tgl.core.video_scrapers import PROVIDERS as VIDEO_SCRAPE_PROVIDERS
+        from tgl.core.video_details import media_details, metadata_source_url
         meta = scrape_metadata(video)
         duration = max(0.0, float(video.get("duration_seconds") or 0))
         seconds = max(0.0, min(float(video.get("play_seconds") or 0), duration) if duration else float(video.get("play_seconds") or 0))
@@ -1027,6 +1028,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             watch_label="已看完" if watched else ("在看" if seconds > 0 else "未看"),
             play_time_label=f"已观看 {_durationfmt(seconds)} · {video.get('play_count') or 0} 次",
             provider_label=VIDEO_SCRAPE_PROVIDERS.get(video.get("scrape_provider"), "本地 NFO" if video.get("scrape_provider") == "nfo" else "本地扫描"),
+            media=media_details(video), source_url=metadata_source_url(meta),
             capabilities=capabilities(), version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/video/<int:video_id>")
@@ -1287,7 +1289,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not video:
             return Response(placeholder_svg("记录不存在"), mimetype="image/svg+xml", status=404)
         poster = os.path.realpath(video.get("poster_path") or "")
-        if video.get("poster_status") == "ok" and os.path.isfile(poster) \
+        if not request.args.get("thumb") and video.get("poster_status") == "ok" and os.path.isfile(poster) \
                 and os.path.dirname(poster) == os.path.realpath(data_file("video_posters")):
             return send_file(poster, mimetype="image/jpeg")
         if video.get("thumb_status") == "ok" and os.path.isfile(video.get("thumb_path") or ""):
@@ -1302,6 +1304,18 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         # 普通墙/首页绝不在请求线程执行 FFmpeg；骨架图由后台队列完成后替换。
         thumb_runner.ensure(video_id)
         return Response(placeholder_svg("封面生成中"), mimetype="image/svg+xml", status=202)
+
+    @app.route("/video_info_cover/<int:video_id>")
+    def video_info_cover(video_id: int):
+        video = vdb.get(video_id)
+        if not video:
+            return Response(placeholder_svg("记录不存在"), mimetype="image/svg+xml", status=404)
+        from tgl.core.video_info_poster import info_poster_path
+        poster = info_poster_path(video, data_file)
+        if poster:
+            return send_file(poster, mimetype="image/jpeg")
+        # 派生失败不反复解码，也不让坏海报阻塞信息页；回退视频中点缩略图。
+        return redirect(url_for("video_cover", video_id=video_id, thumb=1))
 
     @app.route("/api/video_thumb_status")
     def api_video_thumb_status():

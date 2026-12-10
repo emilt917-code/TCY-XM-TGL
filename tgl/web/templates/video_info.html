@@ -9,66 +9,113 @@
 <article class="video-info-hero" style="--info-backdrop:url('/video_cover/{{ v.id }}')" id="video-info" data-vid="{{ v.id }}">
   <div class="video-info-primary">
     <button class="video-info-poster" id="video-info-poster" type="button" title="放大海报/缩略图；点击空白或 Esc 关闭">
-      <img src="/video_cover/{{ v.id }}" alt="{{ v.title }} 海报或视频中点缩略图">
+      <img src="/video_info_cover/{{ v.id }}" alt="{{ v.title }} 竖版海报或视频中点缩略图">
     </button>
     <div class="video-info-summary">
       <p class="video-info-kind">视频 / {{ provider_label }}</p>
-      <h1 id="video-info-title">{{ v.title }}</h1>
-      <p class="video-info-subtitle">{% if scrape.title and scrape.title != v.title %}{{ scrape.title }} · {% endif %}{% if scrape.year %}{{ scrape.year }} · {% endif %}{{ v.duration_seconds | durationfmt }}{% if v.episode_label %} · {{ v.episode_label }}{% endif %}</p>
+      <div class="video-info-title-row"><h1 id="video-info-title">{{ v.title }}</h1><a class="icon-btn" href="{{ url_for('video_page', video_id=v.id) }}#video-scraper" title="编辑标题与资料" aria-label="编辑标题与资料"><span class="ic" data-icon="ph:pencil-simple"></span></a></div>
+      {% if scrape.title and scrape.title != v.title %}<p class="video-info-original-title">{{ scrape.title }}</p>{% endif %}
+      <div class="video-info-meta" aria-label="视频元数据">
+        {% if scrape.rating %}<span><span class="ic" data-icon="ph:star"></span> {{ scrape.rating }}</span>{% endif %}
+        {% if v.rating %}<span><span class="ic" data-icon="ph:star-fill"></span> 个人 {{ v.rating }}/5</span>{% endif %}
+        {% if scrape.year %}<span>{{ scrape.year }}</span>{% endif %}<span>{{ v.duration_seconds | durationfmt }}</span>
+        {% if v.episode_label %}<span>{{ v.episode_label }}</span>{% endif %}<span>{{ watch_label }}</span>
+      </div>
+      <div class="video-info-badges" aria-label="视频与音频规格">
+        {% for label,value in media.video_badges %}<span title="{{ label }}">{{ value }}</span>{% endfor %}
+        {% for label,value in media.audio_badges %}<span title="{{ label }}">{{ value }}</span>{% endfor %}
+        {% if media.container %}<span title="封装格式">{{ media.container }}</span>{% endif %}
+      </div>
       <div class="video-info-actions">
         <a class="video-info-play" id="video-info-play" href="{{ url_for('video_page', video_id=v.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}"><span class="ic" data-icon="ph:play-fill"></span> {{ play_label }}</a>
+        {% if v.play_seconds %}<button class="mini" id="video-info-restart" type="button" data-player-url="{{ url_for('video_page', video_id=v.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}" title="观看进度归零后进入播放器；播放次数仍由实际播放记录"><span class="ic" data-icon="ph:arrow-counter-clockwise"></span> 从头开始</button>{% endif %}
         <button class="mini video-info-favorite {% if v.favorite %}active{% endif %}" id="video-info-favorite" type="button" aria-pressed="{{ 'true' if v.favorite else 'false' }}"><span class="ic" data-icon="ph:heart{{ '-fill' if v.favorite else '' }}"></span><span id="video-info-favorite-label">{{ '已收藏' if v.favorite else '收藏' }}</span></button>
         <button class="mini" id="video-info-mpv" type="button" {% if not capabilities.mpv.available %}disabled{% endif %} title="直接启动或接管本机 mpv；网页只显示连接结果，实际播放效果须实机验收"><span class="ic" data-icon="ph:monitor-play"></span> 用 mpv 播放</button>
+        <details class="video-info-more" id="video-info-more"><summary class="mini" title="更多操作"><span class="ic" data-icon="ph:dots-three"></span> 更多</summary>
+          <div class="video-info-menu">
+            <div class="video-info-menu-head"><img src="/video_info_cover/{{ v.id }}" alt=""><div><strong>{{ v.title }}</strong>{% if scrape.year %}<span>{{ scrape.year }}</span>{% endif %}</div></div>
+            <a href="{{ url_for('video_page', video_id=v.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}#video-scraper"><span class="ic" data-icon="ph:sliders-horizontal"></span> 播放与资料设置</a>
+            {% if source_url %}<a href="{{ source_url }}" target="_blank" rel="noopener"><span class="ic" data-icon="ph:arrow-square-out"></span> 打开资料来源</a>{% endif %}
+            <a href="{{ url_for('videos_page') }}{{ '?' + queue_query[1:] if queue_query else '' }}"><span class="ic" data-icon="ph:arrow-left"></span> 返回视频库</a>
+          </div>
+        </details>
       </div>
       <p class="hint" id="video-info-action-status" aria-live="polite">{% if not capabilities.mpv.available %}未检测到 mpv；仍可进入网页播放器，或在设置中配置 mpv。{% else %}播放与资料修改分离；网页播放器内仍可管理书签、字幕、刮削和播放 profile。{% endif %}</p>
       <div class="video-info-watch">
         <div class="video-info-progress" role="progressbar" aria-label="观看进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress_percent }}"><span style="width:{{ progress_percent }}%"></span></div>
         <div class="video-info-progress-text"><span>{{ watch_label }} · {{ play_time_label }}</span><span>{{ remaining_label }}</span></div>
       </div>
-      {% if v.series_title_effective %}<p class="video-info-series"><span class="ic" data-icon="ph:list-numbers"></span> <a href="{{ url_for('videos_page', series=v.series_title_effective) }}">{{ v.series_title_effective }}</a>{% if v.episode_label %} · {{ v.episode_label }}{% endif %}</p>{% endif %}
+      {% if v.series_title_effective %}<p class="video-info-series"><a class="mini" href="{{ url_for('videos_page', series=v.series_title_effective) }}"><span class="ic" data-icon="ph:list-numbers"></span> {{ v.series_title_effective }}</a>{% if v.episode_label %} · {{ v.episode_label }}{% endif %}</p>{% endif %}
     </div>
   </div>
 </article>
 <section class="video-info-section" id="video-info-overview">
   <h2>简介</h2>
+  {% if scrape.tagline %}<p class="video-info-tagline">{{ scrape.tagline }}</p>{% endif %}
   {% if scrape.overview %}<p class="video-info-overview">{{ scrape.overview }}</p>{% else %}<p class="hint">尚无简介。可进入「播放与资料设置」导入本地 NFO 或主动搜索刮削；未确认前不自动改写标题。</p>{% endif %}
   <div class="video-info-tags">
-    {% for genre in genres %}<a href="{{ url_for('videos_page', genre=genre) }}">{{ genre }}</a>{% endfor %}
-    {% if scrape.studio %}<a href="{{ url_for('videos_page', studio=scrape.studio) }}">工作室：{{ scrape.studio }}</a>{% endif %}
-    {% if scrape.director %}<a href="{{ url_for('videos_page', director=scrape.director) }}">导演：{{ scrape.director }}</a>{% endif %}
+    {% for genre in genres %}<a href="{{ url_for('videos_page', genre=genre) }}"><span class="ic" data-icon="ph:tag"></span> {{ genre }}</a>{% endfor %}
+    {% if scrape.studio %}<a href="{{ url_for('videos_page', studio=scrape.studio) }}"><span class="ic" data-icon="ph:building"></span> 工作室：{{ scrape.studio }}</a>{% endif %}
+    {% if scrape.director %}<a href="{{ url_for('videos_page', director=scrape.director) }}"><span class="ic" data-icon="ph:clapperboard"></span> 导演：{{ scrape.director }}</a>{% endif %}
   </div>
 </section>
 {% if people %}<section class="video-info-section" id="video-info-people">
   <h2>演员与创作者</h2>
-  <div class="video-info-people">{% for person in people %}<a class="video-info-person" href="{{ url_for('videos_page', director=person.name) if person.job == 'Director' else url_for('videos_page', actor=person.name) }}"><strong>{{ person.name }}</strong>{% if person.role or person.job %}<span>{{ person.role or person.job }}</span>{% endif %}</a>{% endfor %}</div>
+  <div class="video-info-people">{% for person in people %}<a class="video-info-person" href="{{ url_for('videos_page', director=person.name) if person.job == 'Director' else url_for('videos_page', actor=person.name) }}"><span class="video-info-person-icon"><span class="ic" data-icon="ph:user"></span></span><strong>{{ person.name }}</strong>{% if person.role or person.job %}<span>{{ person.role or person.job }}</span>{% endif %}</a>{% endfor %}</div>
 </section>{% endif %}
 <section class="video-info-section" id="video-info-file">
   <h2>媒体信息</h2>
   <dl class="video-info-facts">
     <div><dt>分辨率 / 编码</dt><dd>{{ '%dx%d' % (v.width, v.height) if v.width else '未知' }} / {{ v.video_codec or '未知' }}</dd></div>
     <div><dt>文件大小</dt><dd>{{ v.size_bytes | sizefmt }}</dd></div>
-    <div><dt>资料来源</dt><dd>{{ provider_label }}{% if v.scrape_id %} / {{ v.scrape_id }}{% endif %}</dd></div>
+    <div><dt>添加入库</dt><dd>{{ v.created_at | timestampdate }}</dd></div>
+    <div><dt>上次播放</dt><dd>{{ v.last_played | timestampdate }}</dd></div>
+    <div><dt>资料来源</dt><dd>{{ provider_label }}{% if v.scrape_id %} / {{ v.scrape_id }}{% endif %}{% if source_url %} <a class="icon-btn inline" href="{{ source_url }}" target="_blank" rel="noopener" title="打开资料来源"><span class="ic" data-icon="ph:arrow-square-out"></span></a>{% endif %}</dd></div>
+    {% if scrape.studio %}<div><dt>工作室</dt><dd>{{ scrape.studio }}</dd></div>{% endif %}
+    {% if media.container %}<div><dt>封装格式</dt><dd>{{ media.container }}</dd></div>{% endif %}
+    {% if media.container_bitrate %}<div><dt>总比特率</dt><dd>{{ media.container_bitrate }}</dd></div>{% endif %}
     <div><dt>同名外挂字幕</dt><dd>{{ v.subtitle_count or 0 }} 个（以最近扫描/刷新为准）</dd></div>
     <div><dt>播放 profile</dt><dd>{{ v.playback_profile_name or '默认（中性参数）' }}</dd></div>
     <div><dt>文件路径</dt><dd class="mono">{{ v.path }}</dd></div>
   </dl>
 </section>
+<section class="video-info-section" id="video-info-streams">
+  <h2>视频 / 音频参数</h2>
+  {% if not media.has_extended %}<p class="hint">此记录来自旧版基础扫描，仅显示已采集字段。帧率、比特率、色彩与音频参数未采集；可在视频墙勾选「全量重探」后扫描补齐，不猜测填空。</p>{% endif %}
+  <div class="video-info-stream-grid">
+    <div><h3><span class="ic" data-icon="ph:monitor"></span> 视频</h3><dl class="video-info-facts">{% for label,value in media.video %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% endfor %}</dl></div>
+    <div><h3><span class="ic" data-icon="ph:speaker-high"></span> 音频</h3><dl class="video-info-facts">{% for label,value in media.audio %}<div><dt>{{ label }}</dt><dd>{{ value }}</dd></div>{% else %}<p class="hint">未采集音频参数</p>{% endfor %}</dl></div>
+  </div>
+</section>
 {% if similar %}<section class="video-info-section" id="video-info-similar">
   <h2>相似视频</h2>
   <p class="hint">只按本地明确系列、工作室、导演/演员和类型计算，不调用外部 AI，不做标题模糊匹配。</p>
-  <div class="video-info-similar-grid">{% for item in similar %}<a class="video-info-similar-card" href="{{ url_for('video_info_page', video_id=item.id) }}"><img src="/video_cover/{{ item.id }}" alt="{{ item.title }} 缩略图" loading="lazy"><strong>{{ item.title }}</strong><span>{{ item.similar_reason }}</span></a>{% endfor %}</div>
+  <div class="video-info-similar-grid">{% for item in similar %}<a class="video-info-similar-card" href="{{ url_for('video_info_page', video_id=item.id) }}"><img src="/video_info_cover/{{ item.id }}" alt="{{ item.title }} 竖版海报或缩略图" loading="lazy"><strong>{{ item.title }}</strong><span>{{ item.similar_reason }}</span></a>{% endfor %}</div>
 </section>{% endif %}
 <script>
 (() => {
   const root = document.getElementById('video-info');
   const vid = Number(root.dataset.vid);
+  const more = document.getElementById('video-info-more');
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.repeat || document.querySelector('#tgl-lightbox.show')) return;
+    if (more.open) { more.open = false; event.preventDefault(); return; }
     if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
     event.preventDefault();
     location.assign({{ (url_for('videos_page') + ('?' + queue_query[1:] if queue_query else '')) | tojson }});
   });
-  document.getElementById('video-info-poster').addEventListener('click', () => tglLightbox(`/video_cover/${vid}`));
+  document.addEventListener('click', event => { if (more.open && !more.contains(event.target)) more.open = false; });
+  document.getElementById('video-info-poster').addEventListener('click', () => tglLightbox(`/video_info_cover/${vid}`));
+  const restart = document.getElementById('video-info-restart');
+  if (restart) restart.addEventListener('click', async () => {
+    restart.disabled = true;
+    try {
+      const response = await fetch(`/api/video_progress/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({seconds:0})});
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.message || '进度重置失败');
+      location.assign(restart.dataset.playerUrl);
+    } catch (error) { document.getElementById('video-info-action-status').textContent = error.message; restart.disabled = false; }
+  });
   const favorite = document.getElementById('video-info-favorite');
   favorite.addEventListener('click', async () => {
     favorite.disabled = true;

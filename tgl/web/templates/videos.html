@@ -118,6 +118,38 @@
 {{ video_pager() }}
 {% if not videos %}<div class="empty">当前没有视频。请先在设置页添加视频扫描根目录并扫描，或放宽筛选条件。</div>{% endif %}
 <script>
+const wallUiKey = 'tgl_video_wall_ui_v1';
+function readWallUi() {
+  try { return JSON.parse(localStorage.getItem(wallUiKey) || '{}') || {}; } catch (_) { return {}; }
+}
+const wallUi = readWallUi();
+function saveWallUi() { try { localStorage.setItem(wallUiKey, JSON.stringify(wallUi)); } catch (_) {} }
+wallUi.openDetails = wallUi.openDetails || {};
+wallUi.options = wallUi.options || {};
+wallUi.batchChoices = wallUi.batchChoices || {};
+wallUi.videoSelections = wallUi.videoSelections || {};
+document.querySelectorAll('details').forEach((details, index) => {
+  const key = details.id || `anonymous-${index}`;
+  if (Object.hasOwn(wallUi.openDetails, key)) details.open = !!wallUi.openDetails[key];
+  details.addEventListener('toggle', () => { wallUi.openDetails[key] = details.open; saveWallUi(); });
+});
+function restoreWallOption(id) {
+  const element = document.getElementById(id);
+  if (!element || !Object.hasOwn(wallUi.options, id)) return;
+  if (element.type === 'checkbox') element.checked = !!wallUi.options[id];
+  else element.value = wallUi.options[id];
+}
+function rememberWallOption(id) {
+  const element = document.getElementById(id);
+  if (!element) return;
+  restoreWallOption(id);
+  element.addEventListener('change', () => {
+    wallUi.options[id] = element.type === 'checkbox' ? element.checked : element.value;
+    saveWallUi();
+  });
+}
+['video-scan-force','batch-scrape-provider','batch-apply-title','batch-download-poster',
+ 'batch-nfo-operation','batch-nfo-apply-title'].forEach(rememberWallOption);
 const activeFolder = document.querySelector('.folder-tree a.active');
 if (activeFolder) { const names = []; let item = activeFolder.closest('li'); while (item) { const link = item.querySelector(':scope > a'); if (link) names.unshift(link.childNodes[0].textContent.trim()); item = item.parentElement.closest('li'); } document.getElementById('video-scope-path').textContent = names.join(' / '); }
 document.querySelectorAll('[data-move]').forEach(btn=>btn.onclick=async()=>{const ids={{ queue_videos | map(attribute='id') | list | tojson }},from=ids.indexOf(Number(btn.dataset.id)),to=from+Number(btn.dataset.move);if(to<0||to>=ids.length)return;[ids[from],ids[to]]=[ids[to],ids[from]];const r=await fetch(`/api/video_playlists/{{ playlist.id if playlist else 0 }}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({video_ids:ids})});const j=await r.json();if(j.ok)location.reload();else tglToast('✗ '+j.message,false);});
@@ -259,6 +291,27 @@ document.querySelectorAll('.video-poster').forEach(img => {
 let batchScrapeTimer = null;
 const batchResult = document.getElementById('batch-scrape-results');
 const batchStatus = document.getElementById('batch-scrape-status');
+let batchRenderSignature = '';
+let batchChoiceBatchId = '';
+let batchApplyChoices = new Set();
+const batchOptionIds = ['batch-scrape-provider','batch-apply-title','batch-download-poster'];
+function saveBatchApplyChoices() {
+  if (!batchChoiceBatchId) return;
+  wallUi.batchChoices[batchChoiceBatchId] = [...batchApplyChoices];
+  const ids = Object.keys(wallUi.batchChoices);
+  if (ids.length > 10) delete wallUi.batchChoices[ids[0]];
+  saveWallUi();
+}
+function restoreBatchApplyChoices(data) {
+  if (batchChoiceBatchId === data.id) return;
+  batchChoiceBatchId = data.id || '';
+  const saved = wallUi.batchChoices[batchChoiceBatchId];
+  batchApplyChoices = new Set(Array.isArray(saved) ? saved.map(String) : (data.items || []).map(item => String(item.video_id)));
+}
+function syncBatchScrapePolling(running) {
+  if (running && !batchScrapeTimer) batchScrapeTimer = setInterval(pollBatchScrape, 1500);
+  if (!running && batchScrapeTimer) { clearInterval(batchScrapeTimer); batchScrapeTimer = null; }
+}
 async function batchScrapeRequest(path, body = null) {
   const response = await fetch(path, body ? {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)} : {});
   const result = await response.json();
@@ -266,6 +319,16 @@ async function batchScrapeRequest(path, body = null) {
   return result;
 }
 function renderBatchScrape(data) {
+  restoreBatchApplyChoices(data);
+  if (data.id) {
+    document.getElementById('batch-scrape-provider').value = data.provider;
+    document.getElementById('batch-apply-title').checked = !!data.apply_title;
+    document.getElementById('batch-download-poster').checked = data.download_poster !== false;
+  }
+  batchOptionIds.forEach(id => { document.getElementById(id).disabled = !!data.running; });
+  const signature = JSON.stringify({id:data.id,running:data.running,status:data.status,items:data.items,history:data.history});
+  if (signature === batchRenderSignature) return;
+  batchRenderSignature = signature;
   batchResult.replaceChildren();
   const items = data.items || [];
   const counts = data.counts || {};
@@ -273,7 +336,12 @@ function renderBatchScrape(data) {
   for (const item of items) {
     const row = document.createElement('div'); row.className = 'batch-scrape-row';
     const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.className = 'batch-apply-choice'; checkbox.value = item.video_id;
-    checkbox.checked = ['ready','review'].includes(item.state) && !item.applied_at; checkbox.disabled = !['ready','review'].includes(item.state) || !!item.applied_at;
+    checkbox.checked = batchApplyChoices.has(String(item.video_id)) && ['ready','review'].includes(item.state) && !item.applied_at;
+    checkbox.disabled = !['ready','review'].includes(item.state) || !!item.applied_at;
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) batchApplyChoices.add(String(item.video_id)); else batchApplyChoices.delete(String(item.video_id));
+      saveBatchApplyChoices();
+    });
     const title = document.createElement('span'); title.textContent = item.title; title.className = 'batch-scrape-title';
     const select = document.createElement('select'); select.dataset.videoId = item.video_id;
     item.candidates.forEach((candidate, index) => { const option = document.createElement('option'); option.value = index; option.textContent = `${candidate.original_title || candidate.id} ${candidate.title}`; option.selected = index === item.selected; select.appendChild(option); });
@@ -286,7 +354,8 @@ function renderBatchScrape(data) {
   resume.hidden = data.running || !items.some(item => !item.applied_at && ['pending','running','cancelled','error'].includes(item.state));
   renderBatchHistory(data.history || []);
 }
-const openBatchHistory = new Set();
+const openBatchHistory = new Set(wallUi.openBatchHistory || []);
+function saveBatchHistory() { wallUi.openBatchHistory = [...openBatchHistory]; saveWallUi(); }
 function renderBatchHistory(items) {
   const root = document.getElementById('batch-scrape-history'); root.replaceChildren();
   if (!items.length) return;
@@ -297,7 +366,8 @@ function renderBatchHistory(items) {
     const body = document.createElement('div'); body.className = 'batch-history-body';
     details.append(summary, body); root.appendChild(details);
     details.addEventListener('toggle', async () => {
-      if (details.open) openBatchHistory.add(batch.id); else { openBatchHistory.delete(batch.id); return; }
+      if (details.open) openBatchHistory.add(batch.id); else { openBatchHistory.delete(batch.id); saveBatchHistory(); return; }
+      saveBatchHistory();
       if (body.dataset.loaded) return;
       body.textContent = '读取审核记录…';
       try {
@@ -318,21 +388,31 @@ async function pollBatchScrape() {
   try {
     const data = await batchScrapeRequest('/api/video_batch_scrape/status');
     renderBatchScrape(data);
-    if (!data.running && batchScrapeTimer) { clearInterval(batchScrapeTimer); batchScrapeTimer = null; }
+    syncBatchScrapePolling(!!data.running);
     return data;
-  } catch (e) { batchStatus.textContent = e.message; return null; }
+  } catch (e) { batchStatus.textContent = e.message; syncBatchScrapePolling(true); return null; }
 }
 async function startBatchScrape(ids) {
   if (!ids.length) { tglToast('没有可预览的视频',false); return; }
   try {
     await batchScrapeRequest('/api/video_batch_scrape/start',{provider:document.getElementById('batch-scrape-provider').value,video_ids:ids.slice(0,200),apply_title:document.getElementById('batch-apply-title').checked,download_poster:document.getElementById('batch-download-poster').checked});
     document.getElementById('batch-scrape-panel').open = true;
+    wallUi.openDetails['batch-scrape-panel'] = true; saveWallUi();
     await pollBatchScrape();
-    if (!batchScrapeTimer) batchScrapeTimer = setInterval(pollBatchScrape,1500);
+    syncBatchScrapePolling(true);
   } catch (e) { tglToast('✗ '+e.message,false); }
 }
 const batchSelectAll = document.getElementById('video-batch-select-all');
 const batchSelectBoxes = [...document.querySelectorAll('.video-batch-select')];
+const batchSelectionKey = location.pathname + location.search;
+const savedBatchSelection = new Set(wallUi.videoSelections[batchSelectionKey] || []);
+batchSelectBoxes.forEach(input => { input.checked = savedBatchSelection.has(input.value); });
+function saveBatchVideoSelection() {
+  wallUi.videoSelections[batchSelectionKey] = batchSelectBoxes.filter(input => input.checked).map(input => input.value);
+  const keys = Object.keys(wallUi.videoSelections);
+  if (keys.length > 30) delete wallUi.videoSelections[keys[0]];
+  saveWallUi();
+}
 function syncBatchSelectAll() {
   const count = batchSelectBoxes.filter(input => input.checked).length;
   document.getElementById('video-batch-selected-count').textContent = count;
@@ -341,9 +421,10 @@ function syncBatchSelectAll() {
 }
 batchSelectAll.addEventListener('change', () => {
   batchSelectBoxes.forEach(input => { input.checked = batchSelectAll.checked; });
+  saveBatchVideoSelection();
   syncBatchSelectAll();
 });
-batchSelectBoxes.forEach(input => input.addEventListener('change', syncBatchSelectAll));
+batchSelectBoxes.forEach(input => input.addEventListener('change', () => { saveBatchVideoSelection(); syncBatchSelectAll(); }));
 syncBatchSelectAll();
 document.getElementById('batch-scrape-start').onclick = event => {
   const selected = [...document.querySelectorAll('.video-batch-select:checked')].map(input => Number(input.value));
@@ -352,7 +433,7 @@ document.getElementById('batch-scrape-start').onclick = event => {
 document.getElementById('batch-scrape-filtered').onclick = event => startBatchScrape(event.currentTarget.dataset.videoIds ? JSON.parse(event.currentTarget.dataset.videoIds) : []);
 document.getElementById('batch-scrape-stop').onclick = async () => { try { const j = await batchScrapeRequest('/api/video_batch_scrape/stop',{}); tglToast(j.message); await pollBatchScrape(); } catch (e) { tglToast('✗ '+e.message,false); } };
 document.getElementById('batch-scrape-resume').onclick = async () => {
-  try { const j = await batchScrapeRequest('/api/video_batch_scrape/resume',{retry_errors:true}); tglToast(j.message); await pollBatchScrape(); if (!batchScrapeTimer) batchScrapeTimer = setInterval(pollBatchScrape,1500); }
+  try { const j = await batchScrapeRequest('/api/video_batch_scrape/resume',{retry_errors:true}); tglToast(j.message); await pollBatchScrape(); syncBatchScrapePolling(true); }
   catch (e) { tglToast('✗ '+e.message,false); }
 };
 document.getElementById('batch-scrape-apply').onclick = async () => {
@@ -367,6 +448,7 @@ const batchNfoResults = document.getElementById('batch-nfo-results');
 const batchNfoStatus = document.getElementById('batch-nfo-status');
 const batchNfoApply = document.getElementById('batch-nfo-apply');
 let batchNfoPreviewOperation = '';
+let batchNfoPreviewItems = [];
 async function batchNfoRequest(body) {
   const response = await fetch('/api/video_nfo_batch',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const result = await response.json();
@@ -374,30 +456,70 @@ async function batchNfoRequest(body) {
   return result;
 }
 function batchNfoReset() {
-  batchNfoPreviewOperation = ''; batchNfoResults.replaceChildren(); batchNfoApply.disabled = true;
+  batchNfoPreviewOperation = ''; batchNfoPreviewItems = []; batchNfoResults.replaceChildren(); batchNfoApply.disabled = true;
+  delete wallUi.nfoPreview; delete wallUi.nfoOutcome; saveWallUi();
   batchNfoStatus.textContent = '操作已变更，请重新预览';
 }
 batchNfoOperation.addEventListener('change',batchNfoReset);
+function renderBatchNfoPreview(items, selected = null) {
+  batchNfoPreviewItems = items;
+  const selectedIds = selected ? new Set(selected.map(String)) : null;
+  batchNfoResults.replaceChildren();
+  items.forEach(item => {
+    const row = document.createElement('div'); row.className = 'scrape-candidate';
+    const label = document.createElement('label'); label.className = 'fenable';
+    const check = document.createElement('input'); check.type = 'checkbox'; check.className = 'batch-nfo-choice'; check.value = item.video_id;
+    check.checked = selectedIds ? selectedIds.has(String(item.video_id)) && item.ready : item.ready;
+    check.disabled = !item.ready;
+    check.addEventListener('change', saveBatchNfoPreview);
+    const title = document.createElement('strong'); title.textContent = item.title;
+    label.append(check,title); row.append(label);
+    const detail = document.createElement('p'); detail.textContent = item.detail; row.append(detail); batchNfoResults.append(row);
+  });
+  batchNfoApply.disabled = !items.some(item => item.ready);
+}
+function saveBatchNfoPreview() {
+  if (!batchNfoPreviewOperation || !batchNfoPreviewItems.length) return;
+  wallUi.nfoPreview = {operation:batchNfoPreviewOperation,items:batchNfoPreviewItems,
+    selected:[...batchNfoResults.querySelectorAll('.batch-nfo-choice:checked')].map(input => input.value)};
+  delete wallUi.nfoOutcome; saveWallUi();
+}
+function renderBatchNfoOutcome(items) {
+  batchNfoResults.replaceChildren();
+  items.forEach(item => {
+    const row = document.createElement('div'); row.className = 'scrape-candidate';
+    const title = document.createElement('strong'); title.textContent = `${item.ok ? '✓' : '✗'} ${item.title}`; row.append(title);
+    const detail = document.createElement('p'); detail.textContent = item.detail; row.append(detail);
+    if (item.download_url) { const link = document.createElement('a'); link.className = 'mini'; link.href = item.download_url; link.textContent = '下载 NFO'; row.append(link); }
+    batchNfoResults.append(row);
+  });
+}
+if (wallUi.nfoPending) {
+  batchNfoStatus.textContent = '上次请求在页面刷新／关闭时中断，服务端可能已完成；为避免重复写入，未自动重放。请重新预览核对后再执行。';
+  delete wallUi.nfoPending; delete wallUi.nfoPreview; delete wallUi.nfoOutcome; saveWallUi();
+} else if (wallUi.nfoOutcome && wallUi.nfoOutcome.operation === batchNfoOperation.value) {
+  renderBatchNfoOutcome(wallUi.nfoOutcome.items || []);
+  batchNfoApply.disabled = true;
+  batchNfoStatus.textContent = wallUi.nfoOutcome.message || '已恢复上次执行结果';
+} else if (wallUi.nfoPreview && wallUi.nfoPreview.operation === batchNfoOperation.value) {
+  batchNfoPreviewOperation = wallUi.nfoPreview.operation;
+  renderBatchNfoPreview(wallUi.nfoPreview.items || [], wallUi.nfoPreview.selected || []);
+  batchNfoStatus.textContent = '已恢复刷新前的只读预览与勾选；执行前请再次核对。';
+}
 document.getElementById('batch-nfo-preview').onclick = async event => {
   const ids = JSON.parse(event.currentTarget.dataset.videoIds || '[]').slice(0,200);
   if (!ids.length) { tglToast('当前筛选没有视频',false); return; }
   const operation = batchNfoOperation.value;
   const button = event.currentTarget;
   button.disabled = true;
+  wallUi.nfoPending = {action:'preview',operation,video_ids:ids,at:Date.now()}; saveWallUi();
   try {
     const result = await batchNfoRequest({action:'preview',operation,video_ids:ids});
-    batchNfoPreviewOperation = operation; batchNfoResults.replaceChildren();
-    result.items.forEach(item => {
-      const row = document.createElement('div'); row.className = 'scrape-candidate';
-      const label = document.createElement('label'); label.className = 'fenable';
-      const check = document.createElement('input'); check.type = 'checkbox'; check.className = 'batch-nfo-choice'; check.value = item.video_id; check.checked = item.ready; check.disabled = !item.ready;
-      const title = document.createElement('strong'); title.textContent = item.title;
-      label.append(check,title); row.append(label);
-      const detail = document.createElement('p'); detail.textContent = item.detail; row.append(detail); batchNfoResults.append(row);
-    });
-    batchNfoApply.disabled = !result.items.some(item => item.ready);
+    batchNfoPreviewOperation = operation;
+    renderBatchNfoPreview(result.items);
+    saveBatchNfoPreview();
     batchNfoStatus.textContent = `${result.message}；可执行 ${result.succeeded}，不可执行 ${result.failed}。请核对勾选。`;
-  } catch (e) { tglToast('✗ '+e.message,false); } finally { button.disabled = false; }
+  } catch (e) { tglToast('✗ '+e.message,false); } finally { delete wallUi.nfoPending; saveWallUi(); button.disabled = false; }
 };
 batchNfoApply.onclick = async () => {
   const ids = [...batchNfoResults.querySelectorAll('.batch-nfo-choice:checked')].map(input => Number(input.value));
@@ -406,18 +528,15 @@ batchNfoApply.onclick = async () => {
   const applyTitle = document.getElementById('batch-nfo-apply-title').checked;
   if (!confirm(`确定对 ${ids.length} 部视频执行${operation === 'import' ? '导入' : '导出'}？未勾选视频不变。`)) return;
   batchNfoApply.disabled = true;
+  wallUi.nfoPending = {action:'apply',operation,video_ids:ids,apply_title:applyTitle,at:Date.now()}; saveWallUi();
   try {
     const result = await batchNfoRequest({action:'apply',operation,video_ids:ids,apply_title:applyTitle});
-    batchNfoResults.replaceChildren();
-    result.items.forEach(item => {
-      const row = document.createElement('div'); row.className = 'scrape-candidate';
-      const title = document.createElement('strong'); title.textContent = `${item.ok ? '✓' : '✗'} ${item.title}`; row.append(title);
-      const detail = document.createElement('p'); detail.textContent = item.detail; row.append(detail);
-      if (item.download_url) { const link = document.createElement('a'); link.className = 'mini'; link.href = item.download_url; link.textContent = '下载 NFO'; row.append(link); }
-      batchNfoResults.append(row);
-    });
+    renderBatchNfoOutcome(result.items);
+    wallUi.nfoOutcome = {operation,items:result.items,message:result.message};
+    delete wallUi.nfoPreview;
     batchNfoStatus.textContent = result.message;
   } catch (e) { tglToast('✗ '+e.message,false); batchNfoApply.disabled = false; }
+  finally { delete wallUi.nfoPending; saveWallUi(); }
 };
 </script>
 {% endblock %}
