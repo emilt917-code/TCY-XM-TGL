@@ -42,6 +42,11 @@
       <tr><th>文件</th><td class="mono">{{ v.path }}</td></tr>
     </tbody></table>
   </div>
+  {% if proxy_needed %}<details class="video-proxy-settings glass page-card" id="video-proxy-panel" open>
+    <summary>浏览器兼容预览</summary>
+    <p class="hint">当前编码/封装可能不受浏览器支持。点击后用现有 FFmpeg 生成 H.264/AAC 预览，完成后才切换播放；不自动转码、不修改原视频。缓存只写工具目录，源文件变化后需重新生成，网页不支持的高级字幕仍交给 mpv。</p>
+    <div class="opsrow"><button class="mini" id="video-proxy-start">生成 / 使用兼容预览</button><button class="mini b-gray" id="video-proxy-cancel" hidden>取消生成</button><span class="hint" id="video-proxy-status" aria-live="polite">{{ '已有代理可播放' if proxy_status.ready else '尚未生成' }}</span></div>
+  </details>{% endif %}
   <section class="video-track-settings glass page-card">
     <h2><span class="ic" data-icon="ph:subtitles"></span> 字幕与音轨</h2>
     <p class="hint">自动发现当前视频同目录的同名/语言后缀字幕，原文件只读。网页支持 VTT 与内存转换 SRT；ASS/SSA 及其样式请用 mpv。网页不伪装支持多音轨切换，音轨在下方 mpv 控制中选择。</p>
@@ -867,6 +872,35 @@ async function applyScrape(candidate, button) {
 // window 捕获覆盖播放器原生控件焦点；命中后已 stopImmediatePropagation，不再重复监听。
 window.addEventListener('keydown', handleMediaKey, true);
 window.addEventListener('mousedown', handleMediaKey, true);
+const proxyPanel = document.getElementById('video-proxy-panel');
+if (proxyPanel) {
+  const proxyButton = document.getElementById('video-proxy-start');
+  const proxyCancel = document.getElementById('video-proxy-cancel');
+  const proxyText = document.getElementById('video-proxy-status');
+  let proxyTimer = null;
+  async function pollVideoProxy() {
+    const response = await fetch(`/api/video_proxy/${vid}`); const result = await response.json();
+    proxyText.textContent = result.error || ({running:'正在生成预览，请稍候…',interrupted:'进程中断，可重新生成',cancelled:'已取消，可重新生成',error:'生成失败'}[result.status] || (result.ready ? '代理就绪' : '尚未生成'));
+    proxyCancel.hidden = !result.running; proxyButton.disabled = result.running;
+    if (result.ready) {
+      clearTimeout(proxyTimer); proxyTimer = null;
+      if (!player.currentSrc.includes('/media/video_proxy/')) {
+        player.src = result.download_url; player.load();
+        proxyText.textContent = '代理已就绪并切换；可拖动完整时间轴';
+      }
+      proxyButton.textContent = '代理已就绪'; proxyButton.disabled = true;
+      return;
+    }
+    if (result.running) proxyTimer = setTimeout(pollVideoProxy, 2000);
+  }
+  proxyButton.onclick = async () => {
+    proxyButton.disabled = true;
+    try { const response = await fetch(`/api/video_proxy/${vid}/start`,{method:'POST'}); const result = await response.json(); if (!response.ok) throw new Error(result.message || '启动失败'); proxyText.textContent = result.message; pollVideoProxy(); }
+    catch (e) { proxyText.textContent = e.message; proxyButton.disabled = false; }
+  };
+  proxyCancel.onclick = async () => { await fetch(`/api/video_proxy/${vid}/cancel`,{method:'POST'}); pollVideoProxy(); };
+  if ({{ 'true' if proxy_status.ready or proxy_status.running else 'false' }}) pollVideoProxy();
+}
 // 不阻断未注册按键；浏览器保留的 Ctrl+Pg 可用 Alt+Pg 副键。
 </script>
 {% endblock %}

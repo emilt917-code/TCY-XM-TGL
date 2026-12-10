@@ -23,6 +23,7 @@ from tgl.core.thumb_runner import ThumbnailRunner
 from tgl.core.bookmark_thumbnails import BookmarkThumbRunner
 from tgl.core.video_posters import download_video_poster
 from tgl.core.video_batch_scrape import VideoBatchScrapeRunner
+from tgl.core.video_proxy import VideoProxyRunner, browser_may_need_proxy
 from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings, validated_seek_seconds
 from tgl.core.subtitles import discover_subtitles, resolve_subtitle, srt_to_vtt
 from tgl.core.video_scanner import VideoScanRunner
@@ -272,8 +273,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     thumb_runner = ThumbnailRunner(vdb, data_file)
     bookmark_thumb_runner = BookmarkThumbRunner(vdb, data_file)
     video_batch_scraper = VideoBatchScrapeRunner(vdb, settings, data_file)
+    video_proxy_runner = VideoProxyRunner(vdb, data_file)
     ensure_thumbnail_cache_version(settings, vdb)
     app.config["VIDEO_BATCH_SCRAPER"] = video_batch_scraper
+    app.config["VIDEO_PROXY_RUNNER"] = video_proxy_runner
     _video_scan_runner = VideoScanRunner(vdb, settings)
     @app.context_processor
     def _bg_ctx():
@@ -943,6 +946,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                queue_query=_video_query(request.args)[1]["queue_query"],
                                playlists=vdb.playlists(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
                                seek_seconds=validated_seek_seconds(settings.get("video_seek_seconds")),
+                               proxy_needed=browser_may_need_proxy(video), proxy_status=video_proxy_runner.status(video_id),
                                smart_folders=vdb.smart_folders(), video_nav_data=_video_query(request.args)[1],
                                capabilities=capabilities(),
                                scrape_providers=VIDEO_SCRAPE_PROVIDERS,
@@ -1597,7 +1601,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         video = vdb.get(video_id)
         if not video or not os.path.isfile(video["path"]):
             return jsonify({"ok": False, "message": "视频文件不存在"}), 404
-        path = video["path"]
+        return _stream_file(video["path"], mimetypes.guess_type(video["path"])[0] or "application/octet-stream")
+
+    def _stream_file(path, mimetype):
         size = os.path.getsize(path)
         if size == 0:
             return Response(b"", mimetype="application/octet-stream")
@@ -1637,12 +1643,41 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     yield blob
 
         response = Response(chunks(), status=206 if partial else 200,
-                            mimetype=mimetypes.guess_type(path)[0] or "application/octet-stream")
+                            mimetype=mimetype)
         response.headers.update({"Accept-Ranges": "bytes", "Content-Length": str(length),
                                  "Cache-Control": "no-cache"})
         if partial:
             response.headers["Content-Range"] = f"bytes {start}-{end}/{size}"
         return response
+
+    @app.route("/media/video_proxy/<int:video_id>", methods=["GET", "HEAD"])
+    def video_proxy_stream(video_id: int):
+        path = video_proxy_runner.media_path(video_id)
+        if not path:
+            return jsonify({"ok": False, "message": "代理尚未生成完成", "status": video_proxy_runner.status(video_id)}), 409
+        return _stream_file(path, "video/mp4")
+
+    @app.route("/api/video_proxy/<int:video_id>", methods=["GET"])
+    def api_video_proxy_status(video_id):
+        return jsonify({"ok": True, **video_proxy_runner.status(video_id)})
+
+    @app.route("/api/video_proxy/<int:video_id>/start", methods=["POST"])
+    def api_video_proxy_start(video_id):
+        try:
+            started = video_proxy_runner.start(video_id)
+            status = video_proxy_runner.status(video_id)
+            if not started:
+                return jsonify({"ok": False, "message": "已有代理任务在运行", "status": status}), 409
+            oplog.log("VIDEO-PROXY", f"#{video_id} 按需生成 H.264/AAC 预览代理")
+            return jsonify({"ok": True, "status": status, "message": "代理已就绪" if status["ready"] else "开始生成代理，原始视频不修改"})
+        except ValueError as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_proxy/<int:video_id>/cancel", methods=["POST"])
+    def api_video_proxy_cancel(video_id):
+        video_proxy_runner.cancel(video_id)
+        oplog.log("VIDEO-PROXY", f"#{video_id} 取消代理转码")
+        return jsonify({"ok": True, "message": "已请求取消，原始视频不变"})
 
     @app.route("/api/library_platforms", methods=["POST"])
     def api_library_platforms():

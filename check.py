@@ -328,6 +328,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/media_db.py", "def refresh_subtitles", "字幕存在性扫描缓存与播放页同步刷新"),
     ("tgl/core/video_scanner.py", "self._subtitles", "未变化视频也刷新字幕计数"),
     ("tgl/web/templates/videos.html", "video-advanced-filters", "高级筛选表单与查询队列"),
+    ("tgl/core/video_proxy.py", "class VideoProxyRunner", "按需 H.264/AAC 代理单任务与取消链"),
+    ("tgl/core/video_proxy.py", "mtime_ns", "代理源路径大小 mtime 与 profile 失效键"),
+    ("tgl/web/templates/video_player.html", "video-proxy-start", "用户点击后才生成并切换兼容预览"),
 ]
 
 

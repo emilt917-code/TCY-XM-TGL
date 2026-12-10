@@ -1,0 +1,149 @@
+"""按需浏览器预览代理：FFmpeg 生成 H.264/AAC，产物只写工具目录。"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import threading
+import time
+
+from .media_tools import resolve_media_binary
+from .video_scanner import probe_video
+
+PROFILE = "h264-aac-720p-v1"
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
+LIKELY_UNSUPPORTED_CODECS = {"hevc", "h265", "mpeg2video", "mpeg4", "msmpeg4v3", "vc1", "wmv1", "wmv2", "wmv3"}
+
+
+def browser_may_need_proxy(video: dict) -> bool:
+    codec = str(video.get("video_codec") or "").casefold()
+    suffix = os.path.splitext(video.get("path") or "")[1].casefold()
+    if suffix in {".avi", ".wmv", ".flv", ".mpg", ".mpeg", ".m2ts", ".ts", ".vob"}:
+        return True
+    return not codec or codec in LIKELY_UNSUPPORTED_CODECS
+
+
+class VideoProxyRunner:
+    def __init__(self, vdb, data_file_fn):
+        self.vdb = vdb
+        self.root = data_file_fn("video_proxy")
+        os.makedirs(self.root, exist_ok=True)
+        self._lock = threading.RLock()
+        self._thread = None
+        self._process = None
+        self._cancel = set()
+
+    @staticmethod
+    def _identity(video):
+        stat = os.stat(video["path"])
+        return {"size": stat.st_size, "mtime_ns": stat.st_mtime_ns, "profile": PROFILE}
+
+    def _paths(self, video):
+        identity = self._identity(video)
+        digest = hashlib.sha256(f"{os.path.realpath(video['path'])}|{identity['size']}|{identity['mtime_ns']}|{PROFILE}".encode()).hexdigest()[:20]
+        base = os.path.join(self.root, f"video_{video['id']}_{digest}")
+        return base + ".mp4", base + ".json", base + ".tmp.mp4"
+
+    def _read(self, manifest):
+        try:
+            with open(manifest, encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {"status": "idle", "error": ""}
+
+    def _write(self, manifest, data):
+        data["updated_at"] = time.time()
+        temp = manifest + ".tmp"
+        with open(temp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(temp, manifest)
+
+    def _restore_identity(self, video, data):
+        identity = self._identity(video)
+        return all(data.get(key) == value for key, value in identity.items())
+
+    def status(self, video_id):
+        video = self.vdb.get(video_id)
+        if not video or not os.path.isfile(video["path"]):
+            return {"status": "missing", "error": "视频文件不存在", "running": False}
+        output, manifest, _ = self._paths(video)
+        data = self._read(manifest)
+        if not self._restore_identity(video, data):
+            data = {"status": "idle", "error": ""}
+        elif data.get("status") == "ready" and not os.path.isfile(output):
+            data = {"status": "idle", "error": ""}
+        running = bool(self._thread and self._thread.is_alive() and data.get("status") == "running")
+        if data.get("status") == "running" and not running:
+            data = {**data, "status": "interrupted", "error": "进程中断，可重新生成"}
+        return {**data, "running": running, "ready": data.get("status") == "ready",
+                "download_url": f"/media/video_proxy/{video_id}" if data.get("status") == "ready" else ""}
+
+    def start(self, video_id):
+        with self._lock:
+            if self._thread and self._thread.is_alive():
+                return False
+            video = self.vdb.get(video_id)
+            if not video or not os.path.isfile(video["path"]):
+                raise ValueError("视频文件不存在")
+            current = self.status(video_id)
+            if current["status"] == "ready":
+                return True
+            output, manifest, temp = self._paths(video)
+            data = {"status": "running", "error": "", **self._identity(video), "created_at": time.time()}
+            self._write(manifest, data)
+            self._cancel.discard(video_id)
+            self._thread = threading.Thread(target=self._run, args=(video_id, video["path"], output, manifest, temp),
+                                            daemon=True, name=f"tgl-video-proxy-{video_id}")
+            self._thread.start()
+            return True
+
+    def _run(self, video_id, source, output, manifest, temp):
+        error = ""
+        try:
+            os.makedirs(os.path.dirname(output), exist_ok=True)
+            command = [resolve_media_binary("ffmpeg"), "-nostdin", "-hide_banner", "-loglevel", "error",
+                       "-i", source, "-map", "0:v:0", "-map", "0:a:0?", "-sn", "-dn",
+                       "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                       "-vf", "scale='min(1280,iw)':-2", "-c:a", "aac", "-b:a", "160k", "-ac", "2",
+                       "-movflags", "+faststart", "-y", temp]
+            with self._lock:
+                self._process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                                 stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+                process = self._process
+            try:
+                stderr = process.communicate(timeout=30 * 60)[1]
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.communicate()
+                raise RuntimeError("代理转码超过 30 分钟")
+            if process.returncode != 0:
+                raise RuntimeError((stderr or b"").decode("utf-8", "replace").strip()[:500] or "FFmpeg 转码失败")
+            probe = probe_video(temp)
+            if probe.get("probe_status") != "ok" or probe.get("video_codec") != "h264":
+                raise RuntimeError("输出未通过 H.264/FFprobe 校验")
+            os.replace(temp, output)
+        except (OSError, RuntimeError, subprocess.SubprocessError) as e:
+            error = str(e)[:500]
+        with self._lock:
+            cancelled = video_id in self._cancel
+            data = self._read(manifest)
+            data["status"] = "cancelled" if cancelled else ("error" if error else "ready")
+            data["error"] = "已取消，原始视频未修改" if cancelled else error
+            self._write(manifest, data)
+            self._process = None
+            self._cancel.discard(video_id)
+
+    def cancel(self, video_id):
+        with self._lock:
+            self._cancel.add(video_id)
+            if self._process and self._process.poll() is None:
+                self._process.terminate()
+
+    def media_path(self, video_id):
+        video = self.vdb.get(video_id)
+        if not video:
+            return ""
+        output, _manifest, _ = self._paths(video)
+        status = self.status(video_id)
+        return output if status["status"] == "ready" and os.path.isfile(output) else ""
