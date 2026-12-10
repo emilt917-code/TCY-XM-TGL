@@ -719,7 +719,19 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             raise ValueError("智能文件夹不存在")
         if smart:
             filters.update(smart["filters"])
-        roots = unique_roots(settings.get("video_scan_roots") or [])
+        selected_library_id = None
+        selected_library = None
+        if "library" in filters and str(filters.get("library") or "") != "":
+            raw_library = str(filters.get("library") or "all")
+            if raw_library != "all":
+                selected_library_id = max(0, int(raw_library))
+                selected_library = vdb.library(selected_library_id) if selected_library_id else {"id": 0, "name": "未分区", "roots": [], "default_provider": "", "default_sort": "title"}
+                if not selected_library:
+                    raise ValueError("视频分区不存在")
+        if selected_library and not filters.get("sort"):
+            filters["sort"] = selected_library["default_sort"]
+        library_roots = selected_library["roots"] if selected_library_id else [root for lib in vdb.libraries() for root in lib["roots"]]
+        roots = unique_roots((settings.get("video_scan_roots") or []) + library_roots)
         folder = str(filters.get("folder") or "")
         recursive = str(filters.get("recursive", "1")) != "0"
         playlist_id = int(filters.get("playlist") or 0)
@@ -752,8 +764,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             pager_qs = {key: value for key, value in filters.items() if key != "page"}
         return videos, {"filters": filters, "roots": roots, "folder": folder, "recursive": recursive,
                         "playlist": playlist, "smart": smart, "queue_videos": queue_videos,
+                        "selected_library": selected_library, "selected_library_id": selected_library_id,
                         "page_info": page_info, "pager_qs": pager_qs,
-                        "folders": folder_tree([v for v in vdb.all() if v.get("status") == "active"], roots),
+                        "folders": folder_tree([v for v in vdb.all() if v.get("status") == "active" and (selected_library_id is None or v.get("library_id") == selected_library_id)], roots),
                         "queue_query": "&" + urlencode(queue) if queue else ""}
 
     @app.route("/videos")
@@ -763,6 +776,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except (ValueError, TypeError) as e:
             return str(e), 400
         return render_template("videos.html", videos=videos, stats=vdb.stats(), codecs=vdb.codecs(), **context,
+                               video_libraries=vdb.libraries(),
                                facets=vdb.metadata_facets(),
                                q=context["filters"].get("q", ""), codec=context["filters"].get("codec", ""),
                                favorite=context["filters"].get("favorite") == "1",
@@ -834,12 +848,66 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         vdb.delete_smart_folder(folder_id)
         return jsonify({"ok": True, "message": "智能文件夹已删除，不影响视频或播放列表"})
 
+    @app.route("/api/video_libraries", methods=["POST"])
+    def api_video_library_save():
+        from tgl.core.video_scrapers import PROVIDERS
+        data = request.get_json(silent=True) or {}
+        try:
+            if data.get("default_provider") and data.get("default_provider") not in PROVIDERS:
+                raise ValueError("默认刮削源无效")
+            library_id = vdb.save_library(data, int(data.get("id") or 0))
+            oplog.log("VIDEO-LIBRARY", f"保存视频分区 #{library_id} {data.get('name')}")
+            return jsonify({"ok": True, "id": library_id, "library": vdb.library(library_id), "message": "分区已保存；不移动原文件"})
+        except (ValueError, TypeError, sqlite3.IntegrityError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_libraries/<int:library_id>", methods=["DELETE"])
+    def api_video_library_delete(library_id: int):
+        try:
+            vdb.delete_library(library_id)
+            oplog.log("VIDEO-LIBRARY", f"删除分区配置 #{library_id}，视频转为未分区，原文件不动")
+            return jsonify({"ok": True, "message": "分区配置已删除，视频转为未分区；原文件未删除"})
+        except ValueError as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/api/video_library_assignment", methods=["POST"])
+    def api_video_library_assignment():
+        data = request.get_json(silent=True) or {}
+        try:
+            count = vdb.assign_library(data.get("video_ids") or [], max(0, int(data.get("library_id") or 0)))
+            oplog.log("VIDEO-LIBRARY", f"移动 {count} 部到分区 #{int(data.get('library_id') or 0)}；不改文件")
+            return jsonify({"ok": True, "count": count, "message": f"已移动 {count} 部的库内归属，原文件未移动"})
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
     @app.route("/video_scan/start", methods=["POST"])
     def video_scan_start():
-        if not (settings.get("video_scan_roots") or []):
-            return jsonify({"ok": False, "message": "请先在设置页配置视频扫描根目录"}), 400
+        raw_library = request.form.get("library", "all")
+        try:
+            library_id = -1 if raw_library == "all" else int(raw_library)
+            if library_id < -1:
+                raise ValueError("扫描分区无效")
+        except ValueError:
+            return jsonify({"ok": False, "message": "扫描分区无效"}), 400
+        legacy_roots = list(settings.get("video_scan_roots") or [])
+        libraries = vdb.libraries()
+        if library_id > 0:
+            selected = vdb.library(library_id)
+            if not selected:
+                return jsonify({"ok": False, "message": "视频分区不存在"}), 404
+            roots = selected["roots"]
+            library_map = {root: library_id for root in roots}
+        elif library_id == 0:
+            roots = legacy_roots
+            library_map = {root: 0 for root in roots}
+        else:
+            roots = legacy_roots + [root for lib in libraries for root in lib["roots"]]
+            library_map = {root: 0 for root in legacy_roots}
+            library_map.update({root: lib["id"] for lib in libraries for root in lib["roots"]})
+        if not roots:
+            return jsonify({"ok": False, "message": "请先在分区设置中配置扫描根目录"}), 400
         force = bool(request.form.get("force"))
-        if not _video_scan_runner.start(force=force):
+        if not _video_scan_runner.start(force=force, roots=roots, library_map=library_map):
             return jsonify({"ok": False, "message": "视频扫描已在进行"}), 400
         oplog.log("VIDEO-SCAN", f"启动视频扫描（{'全量' if force else '增量'}）")
         return jsonify({"ok": True})
@@ -943,9 +1011,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         progress = round(seconds / duration * 100, 1) if duration else 0.0
         remaining = max(0.0, duration - seconds)
         watched = video.get("watch_status") == "watched" or (duration > 0 and seconds >= duration * .9)
+        nav = _video_query(request.args)[1]
+        scope = nav["selected_library_id"] if "library" in request.args else int(video.get("library_id") or 0)
+        similar_pool = [v for v in vdb.all() if scope is None or int(v.get("library_id") or 0) == scope]
         return render_template(
             "video_info.html", v=video, scrape=meta, genres=metadata_genres(meta), people=metadata_people(meta),
-            similar=similar_videos(video, vdb.all()), queue_query=_video_query(request.args)[1]["queue_query"],
+            similar=similar_videos(video, similar_pool), queue_query=nav["queue_query"],
             progress_percent=progress, remaining_label=f"剩余 {_durationfmt(remaining)}" if duration and not watched else ("已看完" if watched else "时长未知"),
             play_label="重新播放" if watched else ("继续播放" if seconds > 0 else "播放"),
             watch_label="已看完" if watched else ("在看" if seconds > 0 else "未看"),
@@ -973,6 +1044,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                playlists=vdb.playlists(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
                                seek_seconds=validated_seek_seconds(settings.get("video_seek_seconds")),
                                proxy_needed=browser_may_need_proxy(video), proxy_status=video_proxy_runner.status(video_id),
+                               default_scrape_provider=(vdb.library(video.get("library_id") or 0) or {}).get("default_provider", ""),
                                smart_folders=vdb.smart_folders(), video_nav_data=_video_query(request.args)[1],
                                capabilities=capabilities(),
                                scrape_providers=VIDEO_SCRAPE_PROVIDERS,
@@ -3133,6 +3205,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         payload = {"exported_at": time.strftime("%Y-%m-%d %H:%M:%S"),
                    "has_credentials": bool(cred_keys), "games": [],
                    "videos": [{k: val for k, val in dict(v).items() if k not in {"poster_path", "poster_status", "poster_error", "poster_source_url", "subtitle_count", "series_title", "season", "episode", "series_title_effective", "season_effective", "episode_effective", "episode_label"}} for v in vdb.all()],
+                   "video_libraries": vdb.libraries(),
                    "video_bookmarks": vdb.all_bookmarks(),
                    "video_playlists": [dict(p, items=[{"video_path": v["path"], "position": i}
                                                        for i, v in enumerate(vdb.playlist_items(p["id"]))])
@@ -3267,6 +3340,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         video_updated = video_missing = 0
         profile_result = vdb.restore_playback_profiles(payload.get("playback_profiles") or [])
         profiles_by_name = {p["name"]: p["id"] for p in vdb.playback_profiles()}
+        library_map = vdb.restore_libraries(payload.get("video_libraries") or [])
         for rec in payload.get("videos", []):
             video = vdb.get_by_path(rec.get("path") or "")
             if not video:
@@ -3278,6 +3352,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     fields[key] = str(rec.get(key) or "")
             if "playback_profile_name" in rec:
                 fields["playback_profile_id"] = profiles_by_name.get(str(rec.get("playback_profile_name") or ""), 0)
+            if "library_name" in rec:
+                fields["library_id"] = library_map.get(str(rec.get("library_name") or ""), 0)
+                fields["library_manual"] = int(bool(rec.get("library_manual")))
             if "rating" in rec:
                 fields["rating"] = max(0, min(5, int(rec.get("rating") or 0)))
             if "favorite" in rec:

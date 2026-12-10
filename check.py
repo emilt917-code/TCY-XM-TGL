@@ -83,6 +83,7 @@ def c3_schema() -> str:
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert "videos" in tables, "缺少独立 videos 表"
     assert "video_bookmarks" in tables, "缺少独立视频书签表"
+    assert "video_libraries" in tables, "缺少可配置视频分区表"
     for table in ("video_playlists", "video_playlist_items", "video_smart_folders", "playback_profiles"):
         assert table in tables, f"缺少视频组织表 {table}"
     bneed = {"id", "video_id", "seconds", "title", "source", "source_key",
@@ -94,7 +95,8 @@ def c3_schema() -> str:
              "scrape_provider", "scrape_id", "scrape_json", "scraped_at",
              "poster_path", "poster_status", "poster_error", "poster_source_url",
              "series_title", "season", "episode", "series_title_manual", "season_manual", "episode_manual",
-             "subtitle_path_manual", "subtitle_count", "subtitle_track_manual", "audio_track_manual", "playback_profile_id"}
+             "subtitle_path_manual", "subtitle_count", "subtitle_track_manual", "audio_track_manual", "playback_profile_id",
+             "library_id", "library_manual"}
     vcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(videos)")}
     db.close()
     if missing or vneed - vcols:
@@ -336,6 +338,10 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/app.py", 'queue["page"] = filters["page"]', "信息页播放器返回墙保留页码"),
     ("tgl/web/static/style.css", "--video-accent: #b39ddb", "三库主题令牌与普通操作色单一来源"),
     ("tgl/web/static/style.css", "button.b-blue,button.b-green", "旧普通按钮类映射当前库主题"),
+    ("tgl/core/media_db.py", "CREATE TABLE IF NOT EXISTS video_libraries", "可配置视频分区表迁移"),
+    ("tgl/core/media_db.py", "def assign_initial_library", "未变化旧视频初始归属与人工未分区保护"),
+    ("tgl/core/video_libraries.py", "def library_for_path", "重叠根目录最长路径初始归属"),
+    ("tgl/web/templates/_video_libraries.html", "video-library-form", "分区根目录默认源排序配置界面"),
 ]
 
 

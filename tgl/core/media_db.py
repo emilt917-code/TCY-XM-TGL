@@ -5,7 +5,7 @@ import json
 import math
 import time
 
-VIDEO_FILTER_KEYS = ("playlist", "folder", "smart", "recursive", "q", "codec", "favorite", "watched", "sort",
+VIDEO_FILTER_KEYS = ("library", "playlist", "folder", "smart", "recursive", "q", "codec", "favorite", "watched", "sort",
                      "year_from", "year_to", "genre", "studio", "actor", "director", "resolution", "duration",
                      "bookmarked", "rating_min", "provider", "subtitles", "series", "season", "episode")
 
@@ -95,6 +95,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
             ("subtitle_track_manual", "ALTER TABLE videos ADD COLUMN subtitle_track_manual TEXT NOT NULL DEFAULT ''"),
             ("audio_track_manual", "ALTER TABLE videos ADD COLUMN audio_track_manual TEXT NOT NULL DEFAULT ''"),
             ("playback_profile_id", "ALTER TABLE videos ADD COLUMN playback_profile_id INTEGER NOT NULL DEFAULT 0"),
+            ("library_id", "ALTER TABLE videos ADD COLUMN library_id INTEGER NOT NULL DEFAULT 0"),
+            ("library_manual", "ALTER TABLE videos ADD COLUMN library_manual INTEGER NOT NULL DEFAULT 0"),
         ):
             if name not in cols:
                 self.conn.execute(ddl)
@@ -132,10 +134,24 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
     created_at REAL NOT NULL,
     updated_at REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS video_libraries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    roots_json TEXT NOT NULL DEFAULT '[]',
+    default_provider TEXT NOT NULL DEFAULT '',
+    default_sort TEXT NOT NULL DEFAULT 'title',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
 """)
+        from .video_libraries import DEFAULT_VIDEO_LIBRARIES
+        self.conn.executemany(
+            "INSERT OR IGNORE INTO video_libraries(id,name,default_provider,default_sort,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+            [(i, name, provider, sort, time.time(), time.time()) for i, name, provider, sort in DEFAULT_VIDEO_LIBRARIES])
         self.conn.commit()
 
-    def upsert(self, entry) -> int:
+    def upsert(self, entry, library_id: int = 0) -> int:
         now = time.time()
         old = self.conn.execute("SELECT id, title, title_manual FROM videos WHERE path=?",
                                 (entry.path,)).fetchone()
@@ -153,12 +169,15 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
                  entry.audio_codec, entry.probe_status, entry.probe_error,
                  entry.metadata_json, "active", now, old["id"]))
             self.conn.commit()
+            if library_id > 0 and not self.get(old["id"]).get("library_id"):
+                self.conn.execute("UPDATE videos SET library_id=? WHERE id=? AND library_id=0 AND library_manual=0", (int(library_id), old["id"]))
+                self.conn.commit()
             return old["id"]
         cur = self.conn.execute("""INSERT INTO videos(
             folder_name,title,size_bytes,file_mtime,duration_seconds,width,height,
             video_codec,audio_codec,probe_status,probe_error,metadata_json,status,updated_at,
-            path,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (*values, entry.path, now))
+            path,created_at,library_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (*values, entry.path, now, max(0, int(library_id))))
         self.conn.commit()
         return cur.lastrowid
 
@@ -180,11 +199,11 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         return d
 
     def get(self, video_id: int) -> dict | None:
-        row = self.conn.execute("SELECT v.*,p.name AS playback_profile_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id WHERE v.id=?", (video_id,)).fetchone()
+        row = self.conn.execute("SELECT v.*,p.name AS playback_profile_name,l.name AS library_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id LEFT JOIN video_libraries l ON l.id=v.library_id WHERE v.id=?", (video_id,)).fetchone()
         return self._dict(row) if row else None
 
     def get_by_path(self, path: str) -> dict | None:
-        row = self.conn.execute("SELECT v.*,p.name AS playback_profile_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id WHERE v.path=?", (path,)).fetchone()
+        row = self.conn.execute("SELECT v.*,p.name AS playback_profile_name,l.name AS library_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id LEFT JOIN video_libraries l ON l.id=v.library_id WHERE v.path=?", (path,)).fetchone()
         return self._dict(row) if row else None
 
     @staticmethod
@@ -293,6 +312,11 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         elif watched == "unwatched":
             where.append("play_seconds=0 AND watch_status!='watched'")
         extra_where, extra_params = self._metadata_where(filters)
+        if "library" in (filters or {}) and str(filters.get("library") or "") != "":
+            raw_library = str(filters.get("library"))
+            if raw_library != "all":
+                where.append("library_id=?")
+                params.append(max(0, int(raw_library)))
         where.extend(extra_where)
         params.extend(extra_params)
         order = {"title": "COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE",
@@ -309,8 +333,78 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         return [self._dict(r) for r in rows]
 
     def all(self) -> list[dict]:
-        rows = self.conn.execute("SELECT v.*,p.name AS playback_profile_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id ORDER BY v.id").fetchall()
+        rows = self.conn.execute("SELECT v.*,p.name AS playback_profile_name,l.name AS library_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id LEFT JOIN video_libraries l ON l.id=v.library_id ORDER BY v.id").fetchall()
         return [self._dict(r) for r in rows]
+
+    def libraries(self) -> list[dict]:
+        rows = self.conn.execute("SELECT l.*,COUNT(v.id) AS video_count FROM video_libraries l LEFT JOIN videos v ON v.library_id=l.id AND v.status='active' GROUP BY l.id ORDER BY l.id").fetchall()
+        result = []
+        for row in rows:
+            item = dict(row)
+            try:
+                item["roots"] = json.loads(item.get("roots_json") or "[]")
+            except ValueError:
+                item["roots"] = []
+            result.append(item)
+        return result
+
+    def library(self, library_id: int) -> dict | None:
+        return next((item for item in self.libraries() if item["id"] == int(library_id)), None)
+
+    def save_library(self, data: dict, library_id: int = 0) -> int:
+        from .video_libraries import normalize_library
+        values = normalize_library(data)
+        now = time.time()
+        if library_id:
+            if not self.library(library_id):
+                raise ValueError("视频分区不存在")
+            self.conn.execute("UPDATE video_libraries SET name=?,roots_json=?,default_provider=?,default_sort=?,updated_at=? WHERE id=?",
+                              (values["name"], json.dumps(values["roots"], ensure_ascii=False), values["default_provider"], values["default_sort"], now, int(library_id)))
+            self.conn.commit()
+            return int(library_id)
+        cur = self.conn.execute("INSERT INTO video_libraries(name,roots_json,default_provider,default_sort,created_at,updated_at) VALUES(?,?,?,?,?,?)",
+                                (values["name"], json.dumps(values["roots"], ensure_ascii=False), values["default_provider"], values["default_sort"], now, now))
+        self.conn.commit()
+        return cur.lastrowid
+
+    def delete_library(self, library_id: int):
+        if not self.library(library_id):
+            raise ValueError("视频分区不存在")
+        with self.conn._lock:
+            self.conn._conn.execute("BEGIN")
+            try:
+                self.conn._conn.execute("UPDATE videos SET library_id=0,library_manual=0 WHERE library_id=?", (int(library_id),))
+                self.conn._conn.execute("DELETE FROM video_libraries WHERE id=?", (int(library_id),))
+                self.conn._conn.commit()
+            except Exception:
+                self.conn._conn.execute("ROLLBACK")
+                raise
+
+    def assign_library(self, video_ids: list[int], library_id: int) -> int:
+        ids = list(dict.fromkeys(int(v) for v in video_ids))[:500]
+        if library_id and not self.library(library_id):
+            raise ValueError("目标分区不存在")
+        if not ids:
+            raise ValueError("请先勾选要移动的视频")
+        placeholders = ",".join("?" for _ in ids)
+        cur = self.conn.execute(f"UPDATE videos SET library_id=?,library_manual=1 WHERE id IN ({placeholders})", (int(library_id), *ids))
+        self.conn.commit()
+        return cur.rowcount
+
+    def assign_initial_library(self, video_id: int, library_id: int):
+        """只补旧库/未人工干预记录的初始归属，不覆盖用户主动移出分区。"""
+        if int(library_id) > 0:
+            self.conn.execute("UPDATE videos SET library_id=? WHERE id=? AND library_id=0 AND library_manual=0",
+                              (int(library_id), int(video_id)))
+            self.conn.commit()
+
+    def restore_libraries(self, records: list[dict]) -> dict[str, int]:
+        mapping = {}
+        for record in records:
+            existing = next((x for x in self.libraries() if x["name"] == str(record.get("name") or "")), None)
+            library_id = self.save_library(record, existing["id"] if existing else 0)
+            mapping[str(record.get("name") or "")] = library_id
+        return mapping
 
     def playback_profiles(self) -> list[dict]:
         return [dict(r) for r in self.conn.execute("SELECT * FROM playback_profiles ORDER BY name COLLATE NOCASE,id").fetchall()]
@@ -477,9 +571,12 @@ CREATE TABLE IF NOT EXISTS video_smart_folders (
         self.conn.execute("DELETE FROM video_smart_folders WHERE id=?", (folder_id,))
         self.conn.commit()
 
-    def active_paths(self) -> set[str]:
+    def active_paths(self, library_id: int | None = None) -> set[str]:
+        if library_id is None:
+            return {r["path"] for r in self.conn.execute(
+                "SELECT path FROM videos WHERE status='active'").fetchall()}
         return {r["path"] for r in self.conn.execute(
-            "SELECT path FROM videos WHERE status='active'").fetchall()}
+            "SELECT path FROM videos WHERE status='active' AND library_id=?", (int(library_id),)).fetchall()}
 
     def mark_missing_by_path(self, path: str):
         self.conn.execute("UPDATE videos SET status='missing',updated_at=? WHERE path=?",

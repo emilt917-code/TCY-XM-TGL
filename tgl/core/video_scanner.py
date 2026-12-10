@@ -93,7 +93,8 @@ class VideoScanRunner:
         self._logs.append(text)
         self._logs = self._logs[-100:]
 
-    def start(self, force: bool = False) -> bool:
+    def start(self, force: bool = False, roots: list[str] | None = None,
+              library_map: dict[str, int] | None = None) -> bool:
         if self.running:
             return False
         self.cancel = False
@@ -102,7 +103,7 @@ class VideoScanRunner:
         self._subtitles = 0
         self._logs = []
         self.running = True
-        self.thread = threading.Thread(target=self._run, args=(force,), daemon=True)
+        self.thread = threading.Thread(target=self._run, args=(force, roots, library_map), daemon=True)
         self.thread.start()
         return True
 
@@ -126,9 +127,11 @@ class VideoScanRunner:
         if result["imported"]:
             self._log(f"PBF 导入：{sidecar}（新增 {result['imported']}，重复 {result['duplicate']}）")
 
-    def _run(self, force: bool):
+    def _run(self, force: bool, roots: list[str] | None = None, library_map: dict[str, int] | None = None):
         from .oplog import log
-        roots = self.settings.get("video_scan_roots") or []
+        from .video_libraries import library_for_path
+        roots = list(self.settings.get("video_scan_roots") or []) if roots is None else list(roots)
+        library_map = library_map or {}
         seen_global = set()
         try:
             for root in roots:
@@ -158,12 +161,13 @@ class VideoScanRunner:
                                 and old["file_mtime"] == stat.st_mtime:
                             self._skipped += 1
                             video_id = old["id"]
+                            self.db.assign_initial_library(video_id, library_for_path(path, library_map))
                         else:
                             entry = VideoEntry(path=path, folder_name=os.path.basename(path),
                                                title=os.path.splitext(os.path.basename(path))[0],
                                                size_bytes=stat.st_size, file_mtime=stat.st_mtime,
                                                **probe_video(path, self.ffprobe_bin))
-                            video_id = self.db.upsert(entry)
+                            video_id = self.db.upsert(entry, library_for_path(path, library_map))
                             if entry.probe_status == "ok":
                                 self._ok += 1
                             else:
@@ -186,7 +190,7 @@ class VideoScanRunner:
                 if not self.cancel and not scan_errors:
                     root_key = os.path.normcase(os.path.realpath(root)) + os.sep
                     active = {os.path.normcase(os.path.realpath(p)): p
-                              for p in self.db.active_paths()
+                              for p in self.db.active_paths(library_map.get(root))
                               if os.path.normcase(os.path.realpath(p)).startswith(root_key)}
                     for real in active.keys() - seen_root:
                         self.db.mark_missing_by_path(active[real])

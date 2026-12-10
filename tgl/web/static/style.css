@@ -1088,3 +1088,16 @@ body.library-image { --library-accent:var(--image-accent);--library-accent-rgb:1
 button.b-blue,button.b-green { border-left-color:var(--library-accent); }
 .video-progress > span,.timeline-fill,.video-info-progress span { background:var(--success); }
 .video-info-play { color:var(--library-on-accent); }
+
+/* 可配置视频媒体库分区；标签可换行，不靠横向溢出塞入竖屏。 */
+.video-library-tabs { display:flex;gap:7px;flex-wrap:wrap;margin:4px 0 12px; }
+.video-library-tabs a { display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border:1px solid var(--border);border-radius:8px;color:var(--text);text-decoration:none;background:var(--card-bg2); }
+.video-library-tabs a.active { color:var(--library-accent);border-color:var(--library-accent);background:rgba(var(--library-accent-rgb),.12); }
+.video-library-tabs a span { font-size:11px;color:var(--muted); }
+.video-library-manager { padding:12px 16px; }
+.video-library-manager summary { cursor:pointer;color:var(--library-accent);font-weight:600; }
+#video-library-form { display:grid;grid-template-columns:minmax(130px,1fr) minmax(170px,1fr) minmax(160px,1fr);gap:9px;margin-top:12px; }
+#video-library-roots,#video-library-form .opsrow { grid-column:1 / -1; }
+#video-library-roots { max-width:none; }
+.video-library-assignment { margin-top:12px;padding-top:10px;border-top:1px solid var(--border); }
+@media(max-width:700px) { #video-library-form { grid-template-columns:minmax(0,1fr); } .video-library-tabs a { padding:6px 9px;font-size:12px; } .video-library-assignment select { flex:1;min-width:0; } }

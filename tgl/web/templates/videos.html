@@ -2,10 +2,11 @@
 {% block title %}视频库{% endblock %}
 {% block content %}
 {% import '_video_navigation.html' as video_nav %}
+{% include '_video_libraries.html' %}
 {% macro video_pager() %}{% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}<div class="pager"><a class="pager-btn" href="{{ url_for('videos_page', page=page_info.page - 1, **pager_qs) }}" style="{% if page_info.page <= 1 %}visibility:hidden;{% endif %}">上一页</a><span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} 部</span><a class="pager-btn" href="{{ url_for('videos_page', page=page_info.page + 1, **pager_qs) }}" style="{% if page_info.page >= page_info.total_pages %}visibility:hidden;{% endif %}">下一页</a></div>{% endif %}{% endmacro %}
 <div class="video-head">
   <div>
-    <h1><span class="ic" data-icon="ph:video-camera"></span> 视频库</h1>
+    <h1><span class="ic" data-icon="ph:video-camera"></span> {{ selected_library.name if selected_library else '视频库 · 跨分区辅助视图' }}</h1>
     <p class="hint">共 {{ stats.total }} 部 · {{ stats.total_bytes | sizefmt }} · {{ stats.total_duration | durationfmt }} · 收藏 {{ stats.favorites }}</p>
   </div>
   <div class="video-actions">
@@ -16,12 +17,13 @@
 </div>
 <div class="glass page-card">
   <form class="toolbar" method="get" id="video-filter-form">
+    {% if filters.get('library') %}<input type="hidden" name="library" value="{{ filters.library }}">{% endif %}
     <input type="text" name="q" value="{{ q }}" placeholder="搜索标题/文件名/路径…">
     <select name="codec" title="视频编码"><option value="">全部编码</option>{% for c in codecs %}<option value="{{ c }}" {% if codec == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
     <select name="watched" title="观看状态"><option value="">全部观看状态</option><option value="unwatched" {% if watched == 'unwatched' %}selected{% endif %}>未看</option><option value="watching" {% if watched == 'watching' %}selected{% endif %}>在看</option><option value="watched" {% if watched == 'watched' %}selected{% endif %}>已看</option></select>
     <select name="sort" title="排序"><option value="title" {% if sort == 'title' %}selected{% endif %}>标题</option><option value="episode" {% if sort == 'episode' %}selected{% endif %}>系列 / 季 / 集</option><option value="duration" {% if sort == 'duration' %}selected{% endif %}>时长</option><option value="size" {% if sort == 'size' %}selected{% endif %}>体积</option><option value="recent" {% if sort == 'recent' %}selected{% endif %}>最近播放</option><option value="year" {% if sort == 'year' %}selected{% endif %}>年份（无年份沉底）</option><option value="rating" {% if sort == 'rating' %}selected{% endif %}>个人评分</option><option value="studio" {% if sort == 'studio' %}selected{% endif %}>工作室（空白沉底）</option><option value="scraped_at" {% if sort == 'scraped_at' %}selected{% endif %}>最近刮削</option></select>
     <label class="fenable"><input type="checkbox" name="favorite" value="1" {% if favorite %}checked{% endif %}>仅收藏</label>
-    <button type="submit">应用</button><a class="mini" href="{{ url_for('videos_page') }}">清除</a>
+    <button type="submit">应用</button><a class="mini" href="{{ url_for('videos_page', library=filters.library) if filters.get('library') else url_for('videos_page') }}">清除</a>
     <details class="video-advanced-filters">
       <summary>高级筛选与排序</summary>
       <p class="hint">只使用已探测的本地字段和已绑定刮削/NFO 资料，不自动联网。字幕按最近扫描/播放页刷新的同名外挂字幕计数筛选，新增或删除字幕后请重新扫描；播放列表也应用筛选但保留人工顺序，分页不改变完整播放队列。</p>
@@ -62,7 +64,7 @@
   <summary>批量刮削预览</summary>
   <p class="hint">只获取候选，不立即修改资料。精确番号/标题标为可应用，其余需人工核对；选中并明确应用后才获取详情与绑定。停止/进程中断后可续跑未完成项，已完成和已应用项不重复请求；最近10批保留逐项只读审核记录。海报默认下载，取消勾选则只绑定。JavBus 遇到验证页会尝试本机 Chrome/Edge，需已安装浏览器且站点可访问；仍失败会停止并保留 HTML 导入，不会无限重试。</p>
   <div class="opsrow">
-    <select id="batch-scrape-provider" title="批量预览数据源">{% for key,label in scrape_providers.items() %}<option value="{{ key }}" {% if key == 'javbus' %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <select id="batch-scrape-provider" title="批量预览数据源">{% for key,label in scrape_providers.items() %}<option value="{{ key }}" {% if key == ((selected_library.default_provider or 'javbus') if selected_library else 'javbus') %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     <label class="fenable" title="只勾选或取消当前页全部视频；半选时显示中间状态"><input type="checkbox" id="video-batch-select-all" {% if not videos %}disabled{% endif %}>全选当前页（<span id="video-batch-selected-count">0</span>/<span id="video-batch-total-count">{{ videos | length }}</span>）</label>
     <button class="mini" id="batch-scrape-start" data-video-ids="{{ videos | map(attribute='id') | list | tojson }}">预览当前页（{{ videos | length }}）</button>
     <button class="mini" id="batch-scrape-filtered" data-video-ids="{{ queue_videos | map(attribute='id') | list | tojson }}" title="使用当前目录/筛选的完整结果，最多取前200部">预览当前筛选（{{ queue_videos | length }}）</button>
@@ -87,7 +89,7 @@
   <p id="batch-nfo-status" class="hint" aria-live="polite">尚未预览</p>
   <div id="batch-nfo-results" class="scrape-candidates"></div>
 </details>
-<div class="video-scope glass"><span class="ic" data-icon="ph:folder-open"></span><span id="video-scope-path">{% if playlist %}播放列表 / {{ playlist.name }}{% elif smart %}智能文件夹 / {{ smart.name }}{% elif folder %}当前目录{% else %}全部视频{% endif %}</span><span class="hint">{{ videos | length }} 部</span></div>
+<div class="video-scope glass"><span class="ic" data-icon="ph:folder-open"></span><span id="video-scope-path">{% if playlist %}播放列表 / {{ playlist.name }}{% elif smart %}智能文件夹 / {{ smart.name }}{% elif folder %}当前目录{% elif selected_library %}{{ selected_library.name }}{% else %}全部视频（跨分区辅助）{% endif %}</span><span class="hint">{{ videos | length }} 部</span></div>
 {% if queue_videos %}<a class="mini" id="play-current-videos" href="/video/{{ queue_videos[0].id }}?{{ queue_query[1:] if queue_query else '' }}" title="按当前目录/筛选/列表完整顺序生成播放队列，不自动新建播放列表；分页不改变队列"><span class="ic" data-icon="ph:play"></span> 播放当前结果（{{ queue_videos | length }}）</a>{% endif %}
 {{ video_pager() }}
 <div class="video-grid">
@@ -221,8 +223,10 @@ async function pollVideoScan(force = false) {
   scanWasRunning = !!j.running;
 }
 document.getElementById('video-scan-start').onclick = async () => {
-  const force = document.getElementById('video-scan-force').checked ? 'force=1' : '';
-  const j = await (await fetch('/video_scan/start', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:force})).json();
+  const force = document.getElementById('video-scan-force').checked;
+  const body = new URLSearchParams({library:{{ (selected_library_id if selected_library_id is not none else -1) | tojson }}});
+  if (force) body.set('force','1');
+  const j = await (await fetch('/video_scan/start', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body})).json();
   if (!j.ok) { tglToast('✗ ' + (j.message || '扫描启动失败'), false); return; }
   scanWasRunning = true;
   pollVideoScan(true);

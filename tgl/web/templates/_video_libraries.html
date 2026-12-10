@@ -1,0 +1,57 @@
+<nav class="video-library-tabs" id="video-library-tabs" aria-label="视频媒体库分区">
+  <a class="{% if selected_library_id is none %}active{% endif %}" href="{{ url_for('videos_page', library='all') }}" title="跨分区辅助视图，不是另一个混合媒体库">全部（辅助）</a>
+  {% for library in video_libraries %}<a class="{% if selected_library_id == library.id %}active{% endif %}" href="{{ url_for('videos_page', library=library.id) }}">{{ library.name }} <span>{{ library.video_count }}</span></a>{% endfor %}
+  <a class="{% if selected_library_id == 0 %}active{% endif %}" href="{{ url_for('videos_page', library=0) }}">未分区</a>
+</nav>
+<details class="glass page-card video-library-manager" id="video-library-manager">
+  <summary>分区设置与库内移动</summary>
+  <p class="hint">每个分区有独立读取根、默认刮削源和默认排序。目录只决定新入库/未分区视频的初始归属；勾选移动只改数据库，不搬动原文件。重叠根目录按更长路径优先，同一文件只属一个分区。</p>
+  <form id="video-library-form" data-library-id="{{ selected_library.id if selected_library_id else 0 }}">
+    <input id="video-library-name" maxlength="60" required value="{{ selected_library.name if selected_library_id else '' }}" placeholder="新分区名称">
+    <select id="video-library-provider" title="未绑定视频时的默认刮削源"><option value="">默认刮削源：不指定</option>{% for key,label in scrape_providers.items() %}<option value="{{ key }}" {% if selected_library_id and selected_library.default_provider == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <select id="video-library-sort" title="进入该分区时的默认排序；手动筛选优先">{% for value,label in [('title','标题'),('episode','系列/季/集'),('year','年份'),('recent','最近播放'),('duration','时长'),('size','体积'),('rating','个人评分'),('studio','工作室'),('scraped_at','最近刮削')] %}<option value="{{ value }}" {% if selected_library and selected_library.default_sort == value %}selected{% endif %}>默认排序：{{ label }}</option>{% endfor %}</select>
+    <textarea id="video-library-roots" rows="3" placeholder="每行一个分区读取根绝对路径；只读，不写媒体目录">{{ selected_library.roots | join('\n') if selected_library_id else '' }}</textarea>
+    <div class="opsrow"><button class="mini" type="submit" id="video-library-save">保存分区</button><button class="mini" type="button" id="video-library-new">新建空白分区</button>{% if selected_library_id %}<button class="mini b-danger" type="button" id="video-library-delete" title="只删除分区配置，视频转为未分区，不删除媒体">删除分区配置</button>{% endif %}<span class="hint" id="video-library-status" aria-live="polite"></span></div>
+  </form>
+  <div class="opsrow video-library-assignment"><select id="video-library-target" title="把当前页勾选视频移动到目标分区，不移动文件"><option value="0">移动到：未分区</option>{% for library in video_libraries %}<option value="{{ library.id }}">移动到：{{ library.name }}</option>{% endfor %}</select><button class="mini" type="button" id="video-library-assign">移动勾选视频归属</button></div>
+</details>
+<script>
+(() => {
+  const form = document.getElementById('video-library-form');
+  const status = document.getElementById('video-library-status');
+  const payload = () => ({id:Number(form.dataset.libraryId),name:document.getElementById('video-library-name').value,roots:document.getElementById('video-library-roots').value,default_provider:document.getElementById('video-library-provider').value,default_sort:document.getElementById('video-library-sort').value});
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = document.getElementById('video-library-save'); button.disabled = true;
+    try {
+      const response = await fetch('/api/video_libraries',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload())});
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.message || '分区保存失败');
+      location.assign(`/videos?library=${result.id}`);
+    } catch (error) { status.textContent = error.message; button.disabled = false; }
+  });
+  document.getElementById('video-library-new').addEventListener('click', () => {
+    form.dataset.libraryId = '0';
+    document.getElementById('video-library-name').value = '';
+    document.getElementById('video-library-roots').value = '';
+    document.getElementById('video-library-provider').value = '';
+    document.getElementById('video-library-sort').value = 'title';
+    status.textContent = '填写新分区名称、根目录和默认选项后保存。';
+    document.getElementById('video-library-name').focus();
+  });
+  const remove = document.getElementById('video-library-delete');
+  if (remove) remove.addEventListener('click', async () => {
+    if (!confirm('只删除分区配置？其中视频会转为未分区，原文件不会删除或移动。')) return;
+    const result = await (await fetch(`/api/video_libraries/${form.dataset.libraryId}`,{method:'DELETE'})).json();
+    if (result.ok) location.assign('/videos?library=0'); else status.textContent = result.message;
+  });
+  document.getElementById('video-library-assign').addEventListener('click', async () => {
+    const ids = [...document.querySelectorAll('.video-batch-select:checked')].map(input => Number(input.value));
+    if (!ids.length) { status.textContent = '请先勾选当前页要移动的视频。'; return; }
+    const library_id = Number(document.getElementById('video-library-target').value);
+    const response = await fetch('/api/video_library_assignment',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({library_id,video_ids:ids})});
+    const result = await response.json();
+    if (result.ok) location.reload(); else status.textContent = result.message;
+  });
+})();
+</script>
