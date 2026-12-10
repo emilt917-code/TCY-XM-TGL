@@ -34,7 +34,7 @@
       <button class="mini" id="ab-loop" title="A-B 区间循环：首次按设 A 点，第二次设 B 点并开始循环，第三次清除。快捷键 Shift+\\。仅当前次播放有效，不写库、不备份"><span class="ic" data-icon="ph:repeat"></span> <span id="ab-loop-label">A-B 循环</span></button>
     </div>
     <div class="opsrow" id="ab-loop-status" hidden><span class="mono" id="ab-loop-range"></span><span class="hint" id="ab-loop-hint"></span></div>
-    <p class="hint">空格=播放/暂停；←/→=±{{ seek_seconds.short }} 秒；Ctrl+←/→=±{{ seek_seconds.medium }} 秒；Shift+←/→=±{{ seek_seconds.long }} 秒；Esc=返回视频墙（全屏/灯箱/目录抽屉先退出局部状态）；回车/鼠标中键=全屏；M=静音；P/B=添加书签；Shift+\\=A-B 循环（设 A→设 B→清除）。</p>
+    <p class="hint">空格=播放/暂停；←/→=±{{ seek_seconds.short }} 秒；Ctrl+←/→=±{{ seek_seconds.medium }} 秒；Shift+←/→=±{{ seek_seconds.long }} 秒；Esc=返回信息页（全屏/灯箱/目录抽屉先退出局部状态，信息页再按 Esc 返回视频墙）；回车/鼠标中键=全屏；M=静音；P/B=添加书签；Shift+\\=A-B 循环（设 A→设 B→清除）。</p>
     <p id="video-status" class="mono" aria-live="polite">准备播放</p>
     <table class="info dtable"><tbody>
       <tr><th>时长</th><td>{{ v.duration_seconds | durationfmt }}</td></tr>
@@ -689,7 +689,7 @@ function handleMediaKey(event) {
     if (mpvActive) mpvCommand('seek', delta);
     else player.currentTime = Math.max(0, Math.min(player.duration || Infinity, player.currentTime + delta));
   }
-  else if (action === 'back_to_library') window.location.assign({{ url_for('videos_page') | tojson }} + (queueQuery ? '?' + queueQuery.slice(1) : ''));
+  else if (action === 'back_to_library') window.location.assign(`/video/${vid}/info${queueQuery ? '?' + queueQuery.slice(1) : ''}`);
   else if (action === 'frame_back' && mpvActive) mpvCommand('frame_back');
   else if (action === 'frame_forward' && mpvActive) mpvCommand('frame_step');
   else if (action === 'ab_loop') toggleAbLoop();
@@ -706,7 +706,7 @@ async function switchPlaylistVideo(target) {
     const j = await (await fetch(`/api/video_play_mpv/${target}`, {method:'POST'})).json();
     if (!j.ok) { tglToast('✗ ' + j.message, false); return; }
   }
-  window.location.assign(`/video/${target}${queueQuery}`);
+  window.location.assign(`/video/${target}${queueQuery ? '?' + queueQuery.slice(1) : ''}`);
 }
 let bookmarkJumpSeconds = null;
 let bookmarkJumpAt = 0;

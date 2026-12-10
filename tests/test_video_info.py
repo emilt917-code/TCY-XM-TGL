@@ -50,13 +50,13 @@ def test_info_page_separates_metadata_player_and_local_recommendations(tmp_path,
     assert html.index(f'href="/video/{second}/info"') < html.index(f'href="/video/{third}/info"')
     assert "同系列" in html and "不调用外部 AI" in html
     assert 'id="main-video"' not in html and 'id="scrape-query"' not in html
-    assert f'href="/video/{first}?actor=%E6%BC%94%E5%91%98%E7%94%B2&amp;page=2"' in html
-    assert 'href="/videos?actor=%E6%BC%94%E5%91%98%E7%94%B2&amp;page=2"' in html
+    assert f'href="/video/{first}?library=0&amp;actor=%E6%BC%94%E5%91%98%E7%94%B2&amp;page=2"' in html
+    assert 'href="/videos?library=0&amp;actor=%E6%BC%94%E5%91%98%E7%94%B2&amp;page=2"' in html
     assert (tmp_path / "a.mp4").read_bytes() == before
     player = client.get(f"/video/{first}").get_data(as_text=True)
-    assert f'href="/video/{first}/info"' in player and 'id="main-video"' in player
+    assert f'href="/video/{first}/info?library=0"' in player and 'id="main-video"' in player
     wall = client.get("/videos").get_data(as_text=True)
-    assert f'href="/video/{first}/info"' in wall
+    assert f'href="/video/{first}/info?library=0"' in wall
     assert client.post(f"/api/video_favorite/{first}", json={"favorite": True}).get_json()["favorite"] == 1
     assert 'aria-pressed="true"' in client.get(f"/video/{first}/info").get_data(as_text=True)
 

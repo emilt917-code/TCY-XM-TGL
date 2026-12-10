@@ -342,6 +342,10 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/media_db.py", "def assign_initial_library", "未变化旧视频初始归属与人工未分区保护"),
     ("tgl/core/video_libraries.py", "def library_for_path", "重叠根目录最长路径初始归属"),
     ("tgl/web/templates/_video_libraries.html", "video-library-form", "分区根目录默认源排序配置界面"),
+    ("tgl/web/templates/video_player.html", "target}${queueQuery ? '?' + queueQuery.slice(1)", "下一视频查询参数分隔符防404"),
+    ("tgl/web/templates/video_player.html", "Esc=返回信息页", "播放页Esc逐级返回信息页"),
+    ("tgl/web/app.py", 'filters["library"] = str(configured["id"] if configured else 0)', "默认墙明确分区或未满区"),
+    ("tgl/web/static/style.css", "bottom:7px;background:rgba(0,0,0,.75);color:var(--library-accent)", "视频时长收藏评分进度统一库主题"),
 ]
 
 

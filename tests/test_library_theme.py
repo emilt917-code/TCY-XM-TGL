@@ -22,7 +22,7 @@ def test_ordinary_actions_follow_library_but_semantic_colors_survive():
     assert "button.b-blue { border-left-color: var(--library-accent); }" in CSS
     assert "button.b-green { border-left-color: var(--library-accent); }" in CSS
     assert "button.b-danger { border-left-color: #b71c1c; }" in CSS
-    assert ".video-progress > span,.timeline-fill,.video-info-progress span { background:var(--success); }" in CSS
+    assert ".video-progress > span,.timeline-fill,.video-info-progress span { background:var(--library-accent); }" in CSS
     assert "--success: #7fca9b" in CSS
     assert "--platform-steam-color: #0d47a1" in CSS
     assert "--platform-dlsite-color: #071421" in CSS

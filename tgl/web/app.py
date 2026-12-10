@@ -719,6 +719,11 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             raise ValueError("智能文件夹不存在")
         if smart:
             filters.update(smart["filters"])
+        if "library" not in filters and not smart and not filters.get("playlist"):
+            # 主页面不再默认混墙：优先进入首个已配置根的分区，否则明确显示未分区。
+            # 播放列表/智能文件夹没有 library 时保留其自身跨分区语义。
+            configured = next((lib for lib in vdb.libraries() if lib["roots"]), None)
+            filters["library"] = str(configured["id"] if configured else 0)
         selected_library_id = None
         selected_library = None
         if "library" in filters and str(filters.get("library") or "") != "":
@@ -728,7 +733,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 selected_library = vdb.library(selected_library_id) if selected_library_id else {"id": 0, "name": "未分区", "roots": [], "default_provider": "", "default_sort": "title"}
                 if not selected_library:
                     raise ValueError("视频分区不存在")
-        if selected_library and not filters.get("sort"):
+        if selected_library and not filters.get("sort") and selected_library["default_sort"] != "title":
             filters["sort"] = selected_library["default_sort"]
         library_roots = selected_library["roots"] if selected_library_id else [root for lib in vdb.libraries() for root in lib["roots"]]
         roots = unique_roots((settings.get("video_scan_roots") or []) + library_roots)
@@ -1039,7 +1044,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                bookmarks=vdb.bookmarks(video_id),
                                mime_type=mimetypes.guess_type(video["path"])[0] or "application/octet-stream",
                                preview_volume=int(settings.get("video_preview_volume") or 0),
-                               playlist=_video_query(request.args)[0] if any(request.args.get(k) for k in ("playlist","folder","smart")) else vdb.list(),
+                               playlist=_video_query(request.args)[0] if any(request.args.get(k) for k in ("playlist","folder","smart")) else vdb.list(filters={"library": str(video.get("library_id") or 0)}),
                                queue_query=_video_query(request.args)[1]["queue_query"],
                                playlists=vdb.playlists(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
                                seek_seconds=validated_seek_seconds(settings.get("video_seek_seconds")),

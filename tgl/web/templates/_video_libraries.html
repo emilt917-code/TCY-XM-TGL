@@ -5,7 +5,7 @@
 </nav>
 <details class="glass page-card video-library-manager" id="video-library-manager">
   <summary>分区设置与库内移动</summary>
-  <p class="hint">每个分区有独立读取根、默认刮削源和默认排序。目录只决定新入库/未分区视频的初始归属；勾选移动只改数据库，不搬动原文件。重叠根目录按更长路径优先，同一文件只属一个分区。</p>
+  <p class="hint">每个分区有独立读取根、默认刮削源和默认排序。目录只决定新入库/未分区视频的初始归属；勾选移动只改数据库，不搬动原文件。重叠根目录按更长路径优先，同一文件只属一个分区。默认五分区未配置根目录时，全量扫描仍留在未分区，不按标题猜测分类；“全部（辅助）”才是跨分区混墙。</p>
   <form id="video-library-form" data-library-id="{{ selected_library.id if selected_library_id else 0 }}">
     <input id="video-library-name" maxlength="60" required value="{{ selected_library.name if selected_library_id else '' }}" placeholder="新分区名称">
     <select id="video-library-provider" title="未绑定视频时的默认刮削源"><option value="">默认刮削源：不指定</option>{% for key,label in scrape_providers.items() %}<option value="{{ key }}" {% if selected_library_id and selected_library.default_provider == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
