@@ -54,7 +54,7 @@ def test_library_scroll_memory_and_cover_badge_container(tmp_path):
 def test_wall_preview_has_no_native_tooltip_and_loops(tmp_path):
     app = _video_app(tmp_path, count=1)
     html = app.test_client().get("/videos").get_data(as_text=True)
-    assert 'class="video-thumb-link loading" href="/video/1" data-thumb-id="1"' in html
+    assert 'class="video-thumb-link loading" href="/video/1/info" data-thumb-id="1"' in html
     assert "video.loop = true" in html
     assert "video.closest('.video-card').addEventListener('mouseleave', stopPreview)" in html
     assert "const resume = previewSeek.wasPlaying;" in html

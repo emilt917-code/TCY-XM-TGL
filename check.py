@@ -331,6 +331,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/video_proxy.py", "class VideoProxyRunner", "按需 H.264/AAC 代理单任务与取消链"),
     ("tgl/core/video_proxy.py", "mtime_ns", "代理源路径大小 mtime 与 profile 失效键"),
     ("tgl/web/templates/video_player.html", "video-proxy-start", "用户点击后才生成并切换兼容预览"),
+    ("tgl/web/templates/video_info.html", "video-info-title", "独立视频信息页标题与海报层级"),
+    ("tgl/core/video_details.py", "def similar_videos", "本地明确元数据相似推荐"),
+    ("tgl/web/app.py", 'queue["page"] = filters["page"]', "信息页播放器返回墙保留页码"),
 ]
 
 

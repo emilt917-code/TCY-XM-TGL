@@ -3,6 +3,7 @@
 {% block title %}{{ v.title }}{% endblock %}
 {% block content %}
 <div class="video-player-head">
+  <a class="mini" href="{{ url_for('video_info_page', video_id=v.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}"><span class="ic" data-icon="ph:info"></span> 视频信息</a>
   <a class="back-btn" href="{{ url_for('videos_page') }}{{ '?' + queue_query[1:] if queue_query else '' }}"><span class="ic" data-icon="ph:arrow-left"></span> 返回视频库</a>
   <h1>{{ v.title }}</h1>
   <button class="mini" id="video-title-edit" title="手写标题，重扫不覆盖"><span class="ic" data-icon="ph:pencil-simple"></span></button>
@@ -61,7 +62,7 @@
     </details>
     <p class="hint" id="subtitle-empty" {% if subtitles %}hidden{% endif %}>未发现同名 .srt/.ass/.ssa/.vtt；将文件放在视频同目录后可刷新。</p>
   </section>
-  <section class="video-scraper glass page-card">
+  <section class="video-scraper glass page-card" id="video-scraper">
     <h2><span class="ic" data-icon="ph:sparkle"></span> 视频资料与刮削</h2>
     <p class="hint">本地信息优先，模糊候选需人工确认；绑定资料默认不改标题。普通电影/剧集用 TMDB，剧集可用 TVmaze，动画用 AniList，番号用 JavDB/JavBus。JavBus 普通 HTTP 遇到验证页时，会调用本机已安装的 Chrome/Edge（独立工具配置，不读个人浏览器配置，不自动点击验证）；首次可能多等数秒，请保持正常浏览器能打开站点。刮削成功默认下载海报，取消下方勾选则只绑定资料。</p>
     {% if v.scrape %}<div class="scrape-current"><strong>已绑定：{{ scrape_providers.get(v.scrape_provider, '本地 NFO' if v.scrape_provider == 'nfo' else v.scrape_provider) }} / {{ v.scrape_id }}</strong>{% if v.poster_status == 'ok' and v.poster_path %}<img src="/video_cover/{{ v.id }}" alt="本地刮削海报" loading="lazy">{% elif v.scrape.poster_url %}<img src="{{ v.scrape.poster_url }}" alt="远程刮削封面（可能无法加载）" loading="lazy" referrerpolicy="no-referrer">{% endif %}<div>{{ v.scrape.title }}{% if v.scrape.year %}（{{ v.scrape.year }}）{% endif %}</div><p class="hint">{% if v.poster_status == 'ok' %}海报已存工具目录，视频墙优先展示。{% elif v.poster_status == 'error' %}海报未替换，保留原视频缩略图：{{ v.poster_error }}{% else %}海报未下载，保留原视频缩略图。{% endif %}</p>{% if v.scrape.overview %}<details><summary>简介</summary><p>{{ v.scrape.overview }}</p></details>{% endif %}</div>{% endif %}

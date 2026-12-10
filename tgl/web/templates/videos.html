@@ -94,7 +94,7 @@
 {% for v in videos %}
   <article class="video-card" data-vid="{{ v.id }}">
     <label class="video-batch-check fenable" title="勾选后可批量预览此视频"><input type="checkbox" class="video-batch-select" value="{{ v.id }}">选</label>
-    <a class="video-thumb-link {% if v.thumb_status != 'ok' %}loading{% endif %}" href="/video/{{ v.id }}" data-thumb-id="{{ v.id }}">
+    <a class="video-thumb-link {% if v.thumb_status != 'ok' %}loading{% endif %}" href="/video/{{ v.id }}/info{{ '?' + queue_query[1:] if queue_query else '' }}" data-thumb-id="{{ v.id }}" title="查看视频信息、继续播放与相似推荐">
       <img class="video-poster" src="/video_cover/{{ v.id }}" alt="{{ v.title }} 缩略图" loading="lazy">
       <video class="video-thumb" muted playsinline preload="none" data-src="/media/video/{{ v.id }}" data-preview-seconds="{{ v.preview_seconds or 0 }}" data-duration="{{ v.duration_seconds or 0 }}" aria-label="{{ v.title }} 悬停预览，从上次预览位置继续"></video>
       <span class="video-duration">{{ v.duration_seconds | durationfmt }}</span>
@@ -103,7 +103,7 @@
     {% set preview_pct = [1000, (v.preview_seconds / v.duration_seconds * 1000) | round | int] | min if v.preview_seconds and v.duration_seconds else 0 %}
     <input type="range" class="video-preview-progress" min="0" max="1000" step="1" value="{{ preview_pct }}" data-position="{{ '%.3f' | format(v.preview_seconds or 0) }}" aria-label="{{ v.title }} 独立预览进度，可拖动" title="独立预览进度：{{ '%.1f 秒 / %.1f 秒' | format(v.preview_seconds or 0, v.duration_seconds or 0) }}；拖动选择预览位置，与正式观看进度分开">
     <div class="video-card-info">
-      <a href="/video/{{ v.id }}{{ '?' + queue_query[1:] if queue_query else '' }}" class="video-card-title" data-video-id="{{ v.id }}">{{ v.title }}</a>
+      <a href="/video/{{ v.id }}/info{{ '?' + queue_query[1:] if queue_query else '' }}" class="video-card-title" data-video-id="{{ v.id }}">{{ v.title }}</a>
       {% if playlist %}<span class="playlist-order"><button class="mini" data-move="-1" data-id="{{ v.id }}" title="在播放列表中前移">↑</button><button class="mini" data-move="1" data-id="{{ v.id }}" title="在播放列表中后移">↓</button></span>{% endif %}
       <button class="video-fav {% if v.favorite %}active{% endif %}" data-vid="{{ v.id }}" title="收藏/取消收藏"><span class="ic" data-icon="ph:heart{{ '-fill' if v.favorite else '' }}"></span></button>
       {% if v.series_title_effective or v.episode_label %}<div class="hint" title="来自明确 SxxEyy 文件名、NFO 或手写覆盖">{{ v.series_title_effective or '未命名系列' }}{% if v.episode_label %} · {{ v.episode_label }}{% endif %}</div>{% endif %}

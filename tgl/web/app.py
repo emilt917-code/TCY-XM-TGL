@@ -24,6 +24,7 @@ from tgl.core.bookmark_thumbnails import BookmarkThumbRunner
 from tgl.core.video_posters import download_video_poster
 from tgl.core.video_batch_scrape import VideoBatchScrapeRunner
 from tgl.core.video_proxy import VideoProxyRunner, browser_may_need_proxy
+from tgl.core.video_details import scrape_metadata, similar_videos, metadata_people, metadata_genres
 from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings, validated_seek_seconds
 from tgl.core.subtitles import discover_subtitles, resolve_subtitle, srt_to_vtt
 from tgl.core.video_scanner import VideoScanRunner
@@ -283,7 +284,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         custom = settings.get("bg_custom") or ""
         # 只有当前库页面高亮；统计/日志/版本/设置不延续上次库的高亮。
         page_library = {"index": "game", "game_page": "game",
-                        "videos_page": "video", "video_page": "video"}.get(request.endpoint, "")
+                        "videos_page": "video", "video_page": "video", "video_info_page": "video"}.get(request.endpoint, "")
         ctx = {"active_library": page_library}
         if custom and os.path.isfile(custom):
             ctx.update({"bg_url": "/bg-image", "bg_ver": int(os.path.getmtime(custom))})
@@ -734,6 +735,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                               filters=filters)
             videos = filter_folder(videos, roots, folder, recursive=recursive)
         queue = {key: filters[key] for key in VIDEO_FILTER_KEYS if filters.get(key) not in (None, "")}
+        # 页码不属于播放筛选，但属于返回墙的位置；信息页→播放器→墙必须保留。
+        if filters.get("page") not in (None, ""):
+            queue["page"] = filters["page"]
         queue_videos = videos
         page_info = None
         pager_qs = {}
@@ -926,6 +930,28 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": True, "count": count, "message": f"已应用 {count} 部；未勾选视频未改变"})
         except (ValueError, TypeError) as e:
             return jsonify({"ok": False, "message": str(e)}), 400
+
+    @app.route("/video/<int:video_id>/info")
+    def video_info_page(video_id: int):
+        video = vdb.get(video_id)
+        if not video:
+            return redirect(url_for("videos_page"))
+        from tgl.core.video_scrapers import PROVIDERS as VIDEO_SCRAPE_PROVIDERS
+        meta = scrape_metadata(video)
+        duration = max(0.0, float(video.get("duration_seconds") or 0))
+        seconds = max(0.0, min(float(video.get("play_seconds") or 0), duration) if duration else float(video.get("play_seconds") or 0))
+        progress = round(seconds / duration * 100, 1) if duration else 0.0
+        remaining = max(0.0, duration - seconds)
+        watched = video.get("watch_status") == "watched" or (duration > 0 and seconds >= duration * .9)
+        return render_template(
+            "video_info.html", v=video, scrape=meta, genres=metadata_genres(meta), people=metadata_people(meta),
+            similar=similar_videos(video, vdb.all()), queue_query=_video_query(request.args)[1]["queue_query"],
+            progress_percent=progress, remaining_label=f"剩余 {_durationfmt(remaining)}" if duration and not watched else ("已看完" if watched else "时长未知"),
+            play_label="重新播放" if watched else ("继续播放" if seconds > 0 else "播放"),
+            watch_label="已看完" if watched else ("在看" if seconds > 0 else "未看"),
+            play_time_label=f"已观看 {_durationfmt(seconds)} · {video.get('play_count') or 0} 次",
+            provider_label=VIDEO_SCRAPE_PROVIDERS.get(video.get("scrape_provider"), "本地 NFO" if video.get("scrape_provider") == "nfo" else "本地扫描"),
+            capabilities=capabilities(), version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/video/<int:video_id>")
     def video_page(video_id: int):
