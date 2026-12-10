@@ -5,6 +5,8 @@
 
 ## 功能需求
 
+- [P2-方向讨论] **NAS-01 NAS / Linux / Docker 服务端与玩家端启动拆分** — 来源：论坛用户 2026-12-08 建议（TCY 2026-12-10 转评）。现状：正式发布与验证对象为 Windows 便携 exe；Web 服务固定监听 127.0.0.1；启动由运行 TGL 的机器通过 Popen / Steam / MTool 执行。原样部署 NAS 只能尝试在 NAS 上启动，浏览器无法仅凭 SMB 挂载直接在玩家电脑运行 exe。建议方向：NAS Docker 负责只读游戏挂载、扫描、元数据和网页，玩家电脑以轻量启动端负责路径映射、本机依赖与启动鉴权；游戏目录与工具数据/缓存分离。Linux 原生支持、SMB 实机读取/启动兼容性、多人写入与访问控制均须独立验证，不能以 Flask 可运行等同完整 Linux 版。状态：架构待 TCY 拍板，未排期；可先提供 NAS 管理端，再评估玩家启动端，不承诺浏览器免客户端启动或云游戏串流。
+
 - [P2✓] **TGL 重启自动重连运行中游戏（时长无缝）** — 已闭环（2026-12-04）：启动落运行会话 running_sessions.json（pid/exe/create_time/心跳 last_seen），重启按 PID+exe+create_time 三重校验（防 PID 复用）恢复监控，停机时段按心跳一次性补记；顺修 pop_tracked 致 is_running/409 全程失效的潜在缺陷（改为运行全程保持登记，watch 收尾 untrack）。启动按钮 title 说明。2 测试锁（launcher 恢复/app 重连补记）。127 全绿。
 > 2026-12-04 晚 TCY 验证 9 条反馈（全部闭环）：①封面按钮提示文案+确认逻辑修正（5f84e09）②误聚类根因=YYMMDD 裸日期误识别 Steam AppID（a2689d9，已实测生效）③四色块状态含义悬停说明+用法文案（b239510）⑤关联/解除幂等不再假报生效 changed=False 提示（7298db5）⑥评分 CSV 导入按行消费——同作共享码广播扩散根因，远程实证 20 组共享码/3 条误赋值，原地导入零副作用（c1b003b）⑦统计页上榜游戏名详情链接+未标记数量（8af7465）⑧状态卡根因=requirements.txt 漏 psutil→venv 未装→hiddenimports 静默跳过（4701c19）+PyInstaller 旧 Analysis 缓存复用假 Build complete（de228fb bat 清缓存+--clean），已远程重打实测数据正常。
 
