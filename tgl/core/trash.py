@@ -65,7 +65,7 @@ def list_items() -> list:
     orphans = []
     try:
         for name in os.listdir(_dir()):
-            if name == "index.json":
+            if name == "index.json" or name.endswith("_video"):
                 continue
             if name not in known and os.path.isdir(os.path.join(_dir(), name)):
                 orphans.append({"id": name, "orig_path": "（中断半成品，原路径未知）",

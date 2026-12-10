@@ -1090,6 +1090,16 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
 .video-info-stream-grid { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px; }
 .video-info-stream-grid h3 { display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:16px; }
 .video-info-stream-grid .video-info-facts > div { grid-template-columns:120px minmax(0,1fr); }
+.video-delete-dialog { width:min(680px,calc(100vw - 30px));max-height:82vh;padding:24px;border:1px solid var(--border);border-radius:14px;background:#191a24;color:var(--text);box-shadow:0 24px 80px #000b;overflow:auto; }
+.video-delete-dialog::backdrop { background:#05060bc9; }
+.video-delete-dialog h2 { margin:0 0 16px;text-align:center;font-size:22px; }
+.video-delete-dialog p,.video-delete-dialog li { line-height:1.7; }
+.video-delete-path { display:flex;flex-direction:column;gap:6px;padding:12px 0;border-top:1px solid var(--border);border-bottom:1px solid var(--border); }
+.video-delete-path code,.video-delete-file-list li { overflow-wrap:anywhere;word-break:break-all; }
+.video-delete-check { margin:16px 0; }
+.video-delete-file-list { max-height:220px;overflow:auto;padding-left:22px; }
+.video-delete-buttons { display:flex;justify-content:flex-end;gap:10px;margin-top:20px; }
+.video-delete-buttons .mini { min-width:86px;min-height:40px; }
 .video-info-similar-card strong,.video-info-similar-card span { padding:0 9px;overflow-wrap:anywhere; }
 .video-info-similar-card span { color:var(--library-accent);font-size:12px; }
 @media (max-width:700px) {
@@ -1106,6 +1116,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
   .video-info-similar-grid { grid-template-columns:repeat(2,minmax(0,1fr));gap:9px; }
   .video-info-stream-grid { grid-template-columns:minmax(0,1fr);gap:14px; }
   .video-info-menu { position:fixed;left:16px;right:16px;top:18vh;width:auto;max-height:64vh;overflow:auto; }
+  .video-delete-dialog { padding:18px 15px; }
 }
 @media (max-width:380px) { .video-info-primary { grid-template-columns:90px minmax(0,1fr);gap:11px;padding:14px 10px; } .video-info-summary h1 { font-size:20px; } }
 @media (prefers-reduced-motion:reduce) { .video-info-hero::before { filter:none; } }

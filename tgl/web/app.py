@@ -274,6 +274,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     thumb_runner = ThumbnailRunner(vdb, data_file)
     bookmark_thumb_runner = BookmarkThumbRunner(vdb, data_file)
     video_batch_scraper = VideoBatchScrapeRunner(vdb, settings, data_file)
+    from tgl.core.video_trash import recover_interrupted
+    recover_interrupted()
     video_proxy_runner = VideoProxyRunner(vdb, data_file)
     ensure_thumbnail_cache_version(settings, vdb)
     app.config["VIDEO_BATCH_SCRAPER"] = video_batch_scraper
@@ -1004,10 +1006,48 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except (ValueError, TypeError) as e:
             return jsonify({"ok": False, "message": str(e)}), 400
 
+    def _video_delete_roots():
+        roots = list(settings.get("video_scan_roots") or [])
+        for library in vdb.libraries():
+            roots.extend(library.get("roots") or [])
+        return list(dict.fromkeys(os.path.realpath(root) for root in roots if root))
+
+    @app.route("/api/video_delete/<int:video_id>", methods=["GET"])
+    def api_video_delete_candidates(video_id):
+        from tgl.core.video_trash import delete_candidates
+        video = vdb.get(video_id)
+        if not video or video.get("status") == "deleted":
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        try:
+            files = delete_candidates(video, _video_delete_roots())
+            warning = ""
+        except ValueError as exc:
+            files, warning = [], str(exc)
+        return jsonify({"ok": True, "video": {"id": video_id, "title": video["title"], "path": video["path"]},
+                        "files": files, "can_delete_files": not warning, "warning": warning})
+
+    @app.route("/api/video_delete/<int:video_id>", methods=["POST"])
+    def api_video_delete(video_id):
+        from tgl.core.video_trash import delete_candidates, move_to_trash
+        video = vdb.get(video_id)
+        if not video or video.get("status") == "deleted":
+            return jsonify({"ok": False, "message": "视频不存在或已移除"}), 404
+        data = request.get_json(silent=True) or {}
+        delete_files = bool(data.get("delete_files"))
+        try:
+            candidates = delete_candidates(video, _video_delete_roots()) if delete_files else []
+            tid = move_to_trash(video, candidates, vdb)
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+        oplog.log("VIDEO-DELETE", f"#{video_id} {video['title']} 入库回收站 {tid}；连带文件={len(candidates)}")
+        return jsonify({"ok": True, "id": tid,
+                        "message": f"已移除「{video['title']}」；{len(candidates)} 个文件已移入回收站" if delete_files
+                        else f"已从媒体库移除「{video['title']}」，磁盘文件未动；以后重扫可能再次入库"})
+
     @app.route("/video/<int:video_id>/info")
     def video_info_page(video_id: int):
         video = vdb.get(video_id)
-        if not video:
+        if not video or video.get("status") == "deleted":
             return redirect(url_for("videos_page"))
         from tgl.core.video_scrapers import PROVIDERS as VIDEO_SCRAPE_PROVIDERS
         from tgl.core.video_details import media_details, metadata_source_url
@@ -1035,7 +1075,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def video_page(video_id: int):
         import mimetypes
         video = vdb.get(video_id)
-        if not video:
+        if not video or video.get("status") == "deleted":
             return redirect(url_for("videos_page"))
         try:
             video["scrape"] = json.loads(video.get("scrape_json") or "{}")
@@ -2068,6 +2108,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         bg_custom = settings.get("bg_custom") or ""
         roots_show = (settings.get("scan_roots")
                       or ([settings.get("scan_root")] if settings.get("scan_root") else []))
+        from tgl.core import video_trash
         return render_template("settings.html", s=settings.data,
                                roots_show=roots_show,
                                bg_custom=bg_custom,
@@ -2079,7 +2120,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running,
                                recovery_queue=recovery_mod.load_queue(),
-                               trash_items=trash_mod.list_items())
+                               trash_items=trash_mod.list_items(),
+                               video_trash_items=video_trash.list_items())
 
     @app.route("/api/media_shortcuts", methods=["POST"])
     def api_media_shortcuts():
@@ -2163,9 +2205,31 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/trash_purge_all", methods=["POST"])
     def api_trash_purge_all():
-        n = trash_mod.purge_all()
+        from tgl.core import video_trash
+        n = trash_mod.purge_all() + video_trash.purge_all(vdb)
         oplog.log("TRASH", f"清空回收站 {n} 项")
         return jsonify({"ok": True, "message": f"已清空回收站（{n} 项，不可恢复）"})
+
+    @app.route("/api/video_trash_restore", methods=["POST"])
+    def api_video_trash_restore():
+        from tgl.core import video_trash
+        try:
+            path = video_trash.restore(request.form.get("id") or "", vdb)
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+        oplog.log("VIDEO-TRASH", f"恢复视频与记录：{path}")
+        return jsonify({"ok": True, "message": f"已恢复视频与库内记录：{path}"})
+
+    @app.route("/api/video_trash_purge", methods=["POST"])
+    def api_video_trash_purge():
+        from tgl.core import video_trash
+        tid = request.form.get("id") or ""
+        try:
+            video_trash.purge(tid, vdb)
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+        oplog.log("VIDEO-TRASH", f"彻底删除视频回收站项：{tid}")
+        return jsonify({"ok": True, "message": "已彻底删除视频及关联记录（不可恢复）"})
 
     @app.route("/scan/start", methods=["POST"])
     def scan_start():

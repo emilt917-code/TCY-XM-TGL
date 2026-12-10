@@ -333,8 +333,21 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
         return [self._dict(r) for r in rows]
 
     def all(self) -> list[dict]:
-        rows = self.conn.execute("SELECT v.*,p.name AS playback_profile_name,l.name AS library_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id LEFT JOIN video_libraries l ON l.id=v.library_id ORDER BY v.id").fetchall()
+        rows = self.conn.execute("SELECT v.*,p.name AS playback_profile_name,l.name AS library_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id LEFT JOIN video_libraries l ON l.id=v.library_id WHERE v.status!='deleted' ORDER BY v.id").fetchall()
         return [self._dict(r) for r in rows]
+
+    def hard_delete(self, video_id: int):
+        """仅彻底清空回收站时调用；普通删除用 status=deleted 保留关联。"""
+        with self.conn._lock:
+            self.conn._conn.execute("BEGIN")
+            try:
+                self.conn._conn.execute("DELETE FROM video_bookmarks WHERE video_id=?", (int(video_id),))
+                self.conn._conn.execute("DELETE FROM video_playlist_items WHERE video_id=?", (int(video_id),))
+                self.conn._conn.execute("DELETE FROM videos WHERE id=?", (int(video_id),))
+                self.conn._conn.commit()
+            except Exception:
+                self.conn._conn.execute("ROLLBACK")
+                raise
 
     def libraries(self) -> list[dict]:
         rows = self.conn.execute("SELECT l.*,COUNT(v.id) AS video_count FROM video_libraries l LEFT JOIN videos v ON v.library_id=l.id AND v.status='active' GROUP BY l.id ORDER BY l.id").fetchall()
@@ -752,7 +765,7 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
     def all_bookmarks(self) -> list[dict]:
         return [dict(r) for r in self.conn.execute(
             "SELECT b.id,b.video_id,b.seconds,b.title,b.source,b.source_key,b.created_at,b.updated_at,v.path AS video_path FROM video_bookmarks b "
-            "JOIN videos v ON v.id=b.video_id ORDER BY v.path,b.seconds,b.id")]
+            "JOIN videos v ON v.id=b.video_id WHERE v.status!='deleted' ORDER BY v.path,b.seconds,b.id")]
 
     def restore_bookmarks(self, records: list[dict], by_path: dict[str, dict]) -> dict:
         """按视频 path 恢复个人书签；source_key 去重，不删除库内现有记录。"""

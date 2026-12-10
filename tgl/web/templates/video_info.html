@@ -31,6 +31,7 @@
         {% if v.play_seconds %}<button class="mini" id="video-info-restart" type="button" data-player-url="{{ url_for('video_page', video_id=v.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}" title="观看进度归零后进入播放器；播放次数仍由实际播放记录"><span class="ic" data-icon="ph:arrow-counter-clockwise"></span> 从头开始</button>{% endif %}
         <button class="mini video-info-favorite {% if v.favorite %}active{% endif %}" id="video-info-favorite" type="button" aria-pressed="{{ 'true' if v.favorite else 'false' }}"><span class="ic" data-icon="ph:heart{{ '-fill' if v.favorite else '' }}"></span><span id="video-info-favorite-label">{{ '已收藏' if v.favorite else '收藏' }}</span></button>
         <button class="mini" id="video-info-mpv" type="button" {% if not capabilities.mpv.available %}disabled{% endif %} title="直接启动或接管本机 mpv；网页只显示连接结果，实际播放效果须实机验收"><span class="ic" data-icon="ph:monitor-play"></span> 用 mpv 播放</button>
+        <button class="mini b-danger" id="video-info-delete" type="button" title="默认只从媒体库移除记录；连带文件需显式勾选"><span class="ic" data-icon="ph:trash"></span> 删除</button>
         <details class="video-info-more" id="video-info-more"><summary class="mini" title="更多操作"><span class="ic" data-icon="ph:dots-three"></span> 更多</summary>
           <div class="video-info-menu">
             <div class="video-info-menu-head"><img src="/video_info_cover/{{ v.id }}" alt=""><div><strong>{{ v.title }}</strong>{% if scrape.year %}<span>{{ scrape.year }}</span>{% endif %}</div></div>
@@ -92,13 +93,28 @@
   <p class="hint">只按本地明确系列、工作室、导演/演员和类型计算，不调用外部 AI，不做标题模糊匹配。</p>
   <div class="video-info-similar-grid">{% for item in similar %}<a class="video-info-similar-card" href="{{ url_for('video_info_page', video_id=item.id) }}"><img src="/video_info_cover/{{ item.id }}" alt="{{ item.title }} 竖版海报或缩略图" loading="lazy"><strong>{{ item.title }}</strong><span>{{ item.similar_reason }}</span></a>{% endfor %}</div>
 </section>{% endif %}
+<dialog class="video-delete-dialog" id="video-delete-dialog" aria-labelledby="video-delete-title">
+  <h2 id="video-delete-title">删除项目</h2>
+  <p id="video-delete-base">默认只从媒体库移除记录，磁盘文件不动；以后重扫可能再次入库。设置页视频回收站可恢复。</p>
+  <div class="video-delete-path"><span>项目路径：</span><code>{{ v.path }}</code></div>
+  <p id="video-delete-load-error" class="hint warn-hint" hidden></p>
+  <label class="fenable video-delete-check" id="video-delete-check-row"><input type="checkbox" id="video-delete-files">同时删除下列文件（移入视频回收站）</label>
+  <div id="video-delete-file-impact" hidden>
+    <p class="warn-hint"><strong>当前视频、PBF 书签、NFO 和列出的外挂字幕也会一起移出原目录；彻底清空回收站后不可恢复。不会删除整个目录或其他文件。</strong></p>
+    <ul id="video-delete-file-list" class="video-delete-file-list"></ul>
+  </div>
+  <p id="video-delete-status" class="hint" aria-live="polite"></p>
+  <div class="video-delete-buttons"><button class="mini" id="video-delete-cancel" type="button">取消</button><button class="mini b-danger" id="video-delete-confirm" type="button"><span class="ic" data-icon="ph:trash"></span> 删除</button></div>
+</dialog>
 <script>
 (() => {
   const root = document.getElementById('video-info');
   const vid = Number(root.dataset.vid);
   const more = document.getElementById('video-info-more');
+  const deleteDialog = document.getElementById('video-delete-dialog');
   document.addEventListener('keydown', event => {
     if (event.key !== 'Escape' || event.repeat || document.querySelector('#tgl-lightbox.show')) return;
+    if (deleteDialog.open) return;
     if (more.open) { more.open = false; event.preventDefault(); return; }
     if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
     event.preventDefault();
@@ -106,6 +122,43 @@
   });
   document.addEventListener('click', event => { if (more.open && !more.contains(event.target)) more.open = false; });
   document.getElementById('video-info-poster').addEventListener('click', () => tglLightbox(`/video_info_cover/${vid}`));
+  const deleteFiles = document.getElementById('video-delete-files');
+  const deleteConfirm = document.getElementById('video-delete-confirm');
+  const deleteCancel = document.getElementById('video-delete-cancel');
+  const deleteStatus = document.getElementById('video-delete-status');
+  document.getElementById('video-info-delete').addEventListener('click', async () => {
+    deleteFiles.checked = false; deleteFiles.disabled = false;
+    document.getElementById('video-delete-file-impact').hidden = true;
+    document.getElementById('video-delete-file-list').replaceChildren();
+    document.getElementById('video-delete-load-error').hidden = true;
+    deleteStatus.textContent = '正在核对文件边界…';
+    deleteDialog.showModal();
+    try {
+      const response = await fetch(`/api/video_delete/${vid}`);
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.message || '读取文件清单失败');
+      deleteFiles.disabled = !result.can_delete_files;
+      document.getElementById('video-delete-check-row').title = result.can_delete_files ? '默认不勾选；勾选后仅移动清单内文件' : result.warning;
+      if (result.warning) { const error = document.getElementById('video-delete-load-error'); error.textContent = result.warning + '；仍可只移除库内记录。'; error.hidden = false; }
+      for (const item of result.files || []) {
+        const li = document.createElement('li'); li.textContent = `${item.kind}：${item.path}`; document.getElementById('video-delete-file-list').appendChild(li);
+      }
+      deleteStatus.textContent = (result.files || []).length ? `核对到 ${result.files.length} 个可移动文件；默认仍只移除记录。` : '没有可连带移动的附属文件；可只移除记录。';
+    } catch (error) { deleteStatus.textContent = error.message + '；仍可只移除库内记录。'; }
+  });
+  deleteFiles.addEventListener('change', () => { document.getElementById('video-delete-file-impact').hidden = !deleteFiles.checked; });
+  deleteCancel.addEventListener('click', () => deleteDialog.close());
+  deleteConfirm.addEventListener('click', async () => {
+    deleteConfirm.disabled = true; deleteCancel.disabled = true;
+    deleteStatus.textContent = deleteFiles.checked ? '正在移动清单内文件并更新记录，请勿重复提交…' : '正在移除库内记录…';
+    try {
+      const response = await fetch(`/api/video_delete/${vid}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({delete_files:deleteFiles.checked})});
+      const result = await response.json();
+      if (!response.ok || !result.ok) throw new Error(result.message || '删除失败');
+      deleteStatus.textContent = result.message;
+      setTimeout(() => location.assign({{ (url_for('videos_page') + ('?' + queue_query[1:] if queue_query else '')) | tojson }}), 500);
+    } catch (error) { deleteStatus.textContent = error.message; deleteConfirm.disabled = false; deleteCancel.disabled = false; }
+  });
   const restart = document.getElementById('video-info-restart');
   if (restart) restart.addEventListener('click', async () => {
     restart.disabled = true;
