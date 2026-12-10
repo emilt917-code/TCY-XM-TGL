@@ -334,6 +334,8 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/video_info.html", "video-info-title", "独立视频信息页标题与海报层级"),
     ("tgl/core/video_details.py", "def similar_videos", "本地明确元数据相似推荐"),
     ("tgl/web/app.py", 'queue["page"] = filters["page"]', "信息页播放器返回墙保留页码"),
+    ("tgl/web/static/style.css", "--video-accent: #b39ddb", "三库主题令牌与普通操作色单一来源"),
+    ("tgl/web/static/style.css", "button.b-blue,button.b-green", "旧普通按钮类映射当前库主题"),
 ]
 
 
