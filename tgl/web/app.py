@@ -2203,6 +2203,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 mpv_path=request.form.get("mpv_path", "").strip() or "mpv",
                 tmdb_api_key=request.form.get("tmdb_api_key", "").strip(),
                 javdb_base_url=request.form.get("javdb_base_url", "").strip() or "https://javdb.com",
+                proxy=request.form.get("proxy", "").strip(),  # V04：JavDB 抓取代理（TCY 实机直连被阻断）
                 page_size=page_size,
                 **({"bg_custom": bg_custom_val} if bg_custom_val else {}),
                 # 旧单值字段兼容：表单没有就不动（旧测试/脚本仍可用）
