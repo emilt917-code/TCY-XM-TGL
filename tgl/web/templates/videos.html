@@ -72,7 +72,7 @@
   <summary>批量刮削预览</summary>
   <p class="hint">三种预览范围：当前页、当前筛选（最多 200 部）、或仅勾选的「预览所选」；勾选支持先点选头部再按住 Shift 点尾部区间全选（后续图片库同规则）。只获取候选不立即修改资料。精确番号/标题标为可应用，其余需人工核对；选中并明确应用后才获取详情与绑定，应用在后台逐项进行并有进度反馈。停止/进程中断后可续跑未完成项，已完成和已应用项不重复请求；最近10批保留逐项只读审核记录。海报默认下载，取消勾选则只绑定。JavBus 遇到验证页会尝试本机 Chrome/Edge，需已安装浏览器且站点可访问；仍失败会停止并保留 HTML 导入，不会无限重试。</p>
   <div class="opsrow">
-    <select id="batch-scrape-provider" title="批量预览数据源">{% for key,label in scrape_providers.items() %}<option value="{{ key }}" {% if key == ((selected_library.default_provider or 'javbus') if selected_library else 'javbus') %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <select id="batch-scrape-provider" title="批量预览数据源">{% for key,label in scrape_providers.items() %}<option value="{{ key }}" {% if key == ((selected_library.default_provider or 'auto_jav') if selected_library else 'auto_jav') %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     <button class="mini" id="batch-scrape-start" data-video-ids="{{ videos | map(attribute='id') | list | tojson }}">预览当前页（{{ videos | length }}）</button>
     <button class="mini" id="batch-scrape-filtered" data-video-ids="{{ queue_videos | map(attribute='id') | list | tojson }}" title="使用当前目录/筛选的完整结果，最多取前200部">预览当前筛选（{{ queue_videos | length }}）</button>
     <button class="mini b-green" id="batch-scrape-selected" hidden title="只预览当前勾选的视频；可先点选头部再按住 Shift 点尾部区间全选">预览所选（0）</button>
@@ -167,8 +167,10 @@ function rememberWallOption(id) {
     saveWallUi();
   });
 }
-['video-scan-force','batch-scrape-provider','batch-apply-title','batch-download-poster',
+['video-scan-force','batch-apply-title','batch-download-poster',
  'batch-nfo-operation','batch-nfo-apply-title'].forEach(rememberWallOption);
+// batch-scrape-provider 不做 localStorage 持久化（TCY 2026-12-11）：分区默认源是权威，
+// 用户改库默认后必须立即生效，不能被上次会话的选择覆盖。
 const activeFolder = document.querySelector('.folder-tree a.active');
 if (activeFolder) { const names = []; let item = activeFolder.closest('li'); while (item) { const link = item.querySelector(':scope > a'); if (link) names.unshift(link.childNodes[0].textContent.trim()); item = item.parentElement.closest('li'); } document.getElementById('video-scope-path').textContent = names.join(' / '); }
 document.querySelectorAll('[data-move]').forEach(btn=>btn.onclick=async()=>{const ids={{ queue_videos | map(attribute='id') | list | tojson }},from=ids.indexOf(Number(btn.dataset.id)),to=from+Number(btn.dataset.move);if(to<0||to>=ids.length)return;[ids[from],ids[to]]=[ids[to],ids[from]];const r=await fetch(`/api/video_playlists/{{ playlist.id if playlist else 0 }}`,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({video_ids:ids})});const j=await r.json();if(j.ok)location.reload();else tglToast('✗ '+j.message,false);});
@@ -430,8 +432,17 @@ function renderBatchHistory(items) {
   if (!items.length) return;
   const heading = document.createElement('h3'); heading.textContent = '最近批次审核记录'; root.appendChild(heading);
   for (const batch of items) {
-    const details = document.createElement('details'); details.dataset.batchId = batch.id; details.open = openBatchHistory.has(batch.id);
-    const summary = document.createElement('summary'); summary.textContent = `${batch.created_at} · ${batch.provider} · ${batch.status} · ${batch.applied}/${batch.total} 已应用 · 失败 ${batch.counts.error || 0}`;
+    const details = document.createElement('details'); details.dataset.batchId = batch.id; details.open = openBatchHistory.has(batch.id); details.className = 'batch-history-card';
+    const summary = document.createElement('summary');
+    const sumIcon = document.createElement('span'); sumIcon.className = 'ic'; sumIcon.dataset.icon = 'ph:caret-right';
+    const sumMain = document.createElement('span'); sumMain.className = 'batch-history-main';
+    sumMain.textContent = `${batch.created_at} · ${batch.provider} · ${batch.applied}/${batch.total} 已应用`;
+    const sumBadges = document.createElement('span'); sumBadges.className = 'batch-history-badges';
+    const errCount = batch.counts.error || 0;
+    if (errCount) { const b = document.createElement('span'); b.className = 'badge badge-err'; b.textContent = `失败 ${errCount}`; sumBadges.appendChild(b); }
+    const okB = document.createElement('span'); okB.className = 'badge badge-ok'; okB.textContent = `共 ${batch.total} 部`; sumBadges.appendChild(okB);
+    summary.append(sumIcon, sumMain, sumBadges);
+    summary.title = '点击展开逐项审核记录';
     const body = document.createElement('div'); body.className = 'batch-history-body';
     details.append(summary, body); root.appendChild(details);
     details.addEventListener('toggle', async () => {

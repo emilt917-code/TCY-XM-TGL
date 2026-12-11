@@ -251,7 +251,11 @@ def _platform_cards(g: dict, local_circle: str) -> list[dict]:
             devs = [devs]
         code_values = codes.get("pro" if key == "fanza" else key) or []
         code = meta.get("appid") or ", ".join(code_values)
-        rating = meta.get("dl_rating") if key == "dlsite" else meta.get("rating")
+        # V04：统一评分键 rating_value 优先（steam 好评率/vndb 加权/dlsite 星制都已汇聚），
+        # 兼容旧键 dl_rating/rating；评分制式随 meta 提供给卡片显示。
+        rating = meta.get("rating_value")
+        if rating is None:
+            rating = meta.get("dl_rating") if key == "dlsite" else meta.get("rating")
         card = {
             "key": key, "label": PLATFORM_LABELS[key], "meta": meta,
             "manual_fields": sorted(platform_manual_overrides(g, key)),
@@ -260,7 +264,8 @@ def _platform_cards(g: dict, local_circle: str) -> list[dict]:
                       else (meta.get("circle") or ", ".join(devs)),
             "release_date": meta.get("release_date") or "",
             "code": code, "rating": rating,
-            "rating_count": meta.get("dl_rating_count"),
+            "rating_scale": meta.get("rating_scale") or (5 if key == "dlsite" else None),
+            "rating_count": meta.get("rating_votes") or meta.get("dl_rating_count"),
             "tags": meta.get("tags") or [], "has_meta": bool(meta),
             "length": meta.get("length") or "", "region": meta.get("store_region") or "",
             "url": meta.get("fanza_url") or meta.get("url") or "",

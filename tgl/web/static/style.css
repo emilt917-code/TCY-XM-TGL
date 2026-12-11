@@ -332,7 +332,9 @@ textarea { width: 100%; max-width: 640px; }
 .card-body { padding: 10px 12px; }
 .card .rating { color: var(--library-accent); font-size: 13px; }
 .card .title { font-size: 14px; margin: 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card .meta { color: var(--muted); font-size: 12px; }
+.card .rating, .card .title, .card .meta, .card .tags { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+.card .meta .site-rating { color: var(--library-accent); font-weight: 600; cursor: help; }
+/* V04 对齐（TCY 2026-12-11）：个人评分→游戏名→概要→标签 固定行序，各文本行禁换行截断 */
 .card .meta .site-rating { color: var(--library-accent); font-weight: 600; cursor: help; }
 .card .tags { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
 .card .tags span, .tags .tag {
@@ -1082,7 +1084,8 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
 .video-info-more > summary::-webkit-details-marker { display:none; }
 .video-info-menu { position:absolute;z-index:30;right:0;top:calc(100% + 7px);width:min(310px,calc(100vw - 32px));padding:6px;border:1px solid var(--border);border-radius:11px;background:#191a24f5;box-shadow:0 18px 50px #000a; }
 .video-info-menu-head { display:flex;align-items:center;gap:10px;padding:8px 8px 12px;margin-bottom:5px;border-bottom:1px solid var(--border); }
-.video-info-menu-head img { width:38px;height:56px;object-fit:contain;border-radius:5px;background:#0c0d14; }
+.video-info-menu-head img { width:38px;height:56px;object-fit:contain;border-radius:5px;background:#0c0d14;flex:none;max-width:38px;max-height:56px; }
+.video-info-menu { overflow:hidden; }
 .video-info-menu-head div { min-width:0; }
 .video-info-menu-head strong,.video-info-menu-head span { display:block;overflow-wrap:anywhere; }
 .video-info-menu-head span { margin-top:4px;color:var(--muted);font-size:12px; }
@@ -1186,3 +1189,21 @@ button.b-blue,button.b-green { border-left-color:var(--library-accent); }
 #video-library-roots { max-width:none; }
 .video-library-assignment { margin-top:12px;padding-top:10px;border-top:1px solid var(--border); }
 @media(max-width:700px) { #video-library-form { grid-template-columns:minmax(0,1fr); } .video-library-tabs a { padding:6px 9px;font-size:12px; } .video-library-assignment select { flex:1;min-width:0; } }
+
+/* V04：信息页站点评分星星用主题色，不用默认黄（TCY 2026-12-11） */
+.video-info-meta .site-rating-meta .ic { color: var(--library-accent); }
+.video-info-meta .site-rating-meta { color: var(--text); }
+
+/* V04 批次审核记录卡片化（TCY 2026-12-11）：可点击感、hover 动效、计数徽章 */
+.batch-history-card { border:1px solid var(--border); border-radius:9px; margin:6px 0; background:rgba(255,255,255,.03); overflow:hidden; }
+.batch-history-card summary { display:flex; align-items:center; gap:8px; padding:8px 10px; cursor:pointer; list-style:none; transition:background .15s; }
+.batch-history-card summary::-webkit-details-marker { display:none; }
+.batch-history-card summary:hover { background:rgba(255,255,255,.07); }
+.batch-history-card summary .ic { color:var(--muted); transition:transform .15s; flex:none; }
+.batch-history-card[open] > summary .ic { transform:rotate(90deg); color:var(--library-accent); }
+.batch-history-card[open] > summary { background:rgba(255,255,255,.06); }
+.batch-history-main { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+.batch-history-badges { display:flex; gap:6px; flex:none; }
+.batch-history-badges .badge { font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(255,255,255,.09); color:var(--muted); }
+.batch-history-badges .badge-err { background:rgba(229,115,115,.18); color:#e57373; }
+.batch-history-body { padding:4px 10px 8px; border-top:1px solid var(--border); }

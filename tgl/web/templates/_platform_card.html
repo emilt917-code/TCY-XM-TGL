@@ -10,7 +10,7 @@
     <tr><th>{{ '社团/品牌' if card.key in ('dlsite', 'fanza') else '开发商' }}</th><td>{{ card.circle or '—' }}</td></tr>
     <tr><th>{{ 'AppID' if card.key == 'steam' else '番号/ID' }}</th><td class="mono">{{ card.code or '—' }}</td></tr>
     <tr><th>发布日期</th><td>{{ card.release_date or '—' }}</td></tr>
-    <tr><th>评分</th><td>{% if card.rating is not none %}{% if card.key == 'dlsite' %}★{% endif %}{{ card.rating }}{% if card.key == 'vndb' %} / 100{% endif %}{% if card.rating_count %} <span class="src-badge">{{ card.rating_count }} 人评价</span>{% endif %}{% else %}—{% endif %}</td></tr>
+    <tr><th>评分</th><td>{% if card.rating is not none %}{% if card.rating_scale == 5 %}★{{ card.rating }} / 5{% elif card.rating_scale == 100 and card.key == 'steam' %}{{ card.rating }}% 好评{% elif card.rating_scale == 100 %}{{ (card.rating / 10) | round(1) }} / 10{% else %}{{ card.rating }}{% endif %}{% if card.rating_count %} <span class="src-badge">{{ card.rating_count }} 人评价</span>{% endif %}{% else %}—{% endif %}</td></tr>
     {% if card.region %}<tr><th>商店区域</th><td>{{ card.region | upper }}</td></tr>{% endif %}
     {% if card.length %}<tr><th>游戏长度</th><td>{{ card.length }}</td></tr>{% endif %}
     <tr><th>标签</th><td>{% if card.tags %}{% for tag in card.tags %}<span class="tag">{{ tag }}</span>{% endfor %}{% else %}—{% endif %}</td></tr>

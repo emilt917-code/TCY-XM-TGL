@@ -268,10 +268,10 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
                 where.append(f"{_json_text('studio')} LIKE ?")
                 params.append(pattern)
             elif key == "actor":
-                where.append(f"EXISTS (SELECT 1 FROM json_each({_json_document()},'$.credits') WHERE COALESCE(json_extract(value,'$.name'),'') LIKE ?)")
+                where.append(f"EXISTS (SELECT 1 FROM json_each({_json_document()},'$.credits') WHERE json_valid(CAST(value AS TEXT))=1 AND COALESCE(json_extract(CASE WHEN json_valid(CAST(value AS TEXT)) THEN CAST(value AS TEXT) END,'$.name'),'') LIKE ?)")
                 params.append(pattern)
             else:
-                where.append(f"(COALESCE({_json_text('director')},'') LIKE ? OR EXISTS (SELECT 1 FROM json_each({_json_document()},'$.credits') WHERE json_extract(value,'$.job')='Director' AND COALESCE(json_extract(value,'$.name'),'') LIKE ?))")
+                where.append(f"(COALESCE({_json_text('director')},'') LIKE ? OR EXISTS (SELECT 1 FROM json_each({_json_document()},'$.credits') WHERE json_valid(CAST(value AS TEXT))=1 AND json_extract(CASE WHEN json_valid(CAST(value AS TEXT)) THEN CAST(value AS TEXT) END,'$.job')='Director' AND COALESCE(json_extract(CASE WHEN json_valid(CAST(value AS TEXT)) THEN CAST(value AS TEXT) END,'$.name'),'') LIKE ?))")
                 params.extend([pattern, pattern])
         resolution = str(filters.get("resolution") or "")
         resolution_cases = {
