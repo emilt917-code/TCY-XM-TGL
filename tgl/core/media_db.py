@@ -10,6 +10,15 @@ VIDEO_FILTER_KEYS = ("library", "playlist", "folder", "smart", "recursive", "q",
                      "bookmarked", "rating_min", "provider", "subtitles", "series", "season", "episode")
 
 
+def _json_text(path: str) -> str:
+    """损坏旧 JSON 不参与筛选或排序，不能让整页报 malformed JSON。"""
+    return f"CASE WHEN json_valid(scrape_json) THEN COALESCE(json_extract(scrape_json,'$.{path}'),'') ELSE '' END"
+
+
+def _json_document() -> str:
+    return "CASE WHEN json_valid(scrape_json) THEN scrape_json ELSE '{}' END"
+
+
 class VideoDB:
     def __init__(self, conn):
         self.conn = conn
@@ -224,7 +233,7 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
         for key in ("year_from", "year_to"):
             value = number(key, 0, 9999)
             if value is not None:
-                where.append(f"COALESCE(json_extract(scrape_json,'$.year'),'')<>'' AND CAST(json_extract(scrape_json,'$.year') AS INTEGER) {'>=' if key == 'year_from' else '<='} ?")
+                where.append(f"json_valid(scrape_json) AND {_json_text('year')}<>'' AND CAST({_json_text('year')} AS INTEGER) {'>=' if key == 'year_from' else '<='} ?")
                 params.append(int(value))
         rating = number("rating_min", 0, 5)
         if rating is not None:
@@ -235,17 +244,18 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
             if not value:
                 continue
             pattern = f"%{value}%"
+            where.append("json_valid(scrape_json)")
             if key == "genre":
-                where.append("EXISTS (SELECT 1 FROM json_each(videos.scrape_json,'$.genres') WHERE value LIKE ?)")
+                where.append(f"EXISTS (SELECT 1 FROM json_each({_json_document()},'$.genres') WHERE value LIKE ?)")
                 params.append(pattern)
             elif key == "studio":
-                where.append("COALESCE(json_extract(scrape_json,'$.studio'),'') LIKE ?")
+                where.append(f"{_json_text('studio')} LIKE ?")
                 params.append(pattern)
             elif key == "actor":
-                where.append("EXISTS (SELECT 1 FROM json_each(videos.scrape_json,'$.credits') WHERE COALESCE(json_extract(value,'$.name'),'') LIKE ?)")
+                where.append(f"EXISTS (SELECT 1 FROM json_each({_json_document()},'$.credits') WHERE COALESCE(json_extract(value,'$.name'),'') LIKE ?)")
                 params.append(pattern)
             else:
-                where.append("(COALESCE(json_extract(scrape_json,'$.director'),'') LIKE ? OR EXISTS (SELECT 1 FROM json_each(videos.scrape_json,'$.credits') WHERE json_extract(value,'$.job')='Director' AND COALESCE(json_extract(value,'$.name'),'') LIKE ?))")
+                where.append(f"(COALESCE({_json_text('director')},'') LIKE ? OR EXISTS (SELECT 1 FROM json_each({_json_document()},'$.credits') WHERE json_extract(value,'$.job')='Director' AND COALESCE(json_extract(value,'$.name'),'') LIKE ?))")
                 params.extend([pattern, pattern])
         resolution = str(filters.get("resolution") or "")
         resolution_cases = {
@@ -324,8 +334,8 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
                  "size": "size_bytes DESC",
                  "recent": "COALESCE(last_played,0) DESC",
                  "rating": "rating DESC,COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE",
-                 "year": "CASE WHEN COALESCE(json_extract(scrape_json,'$.year'),'')='' THEN 1 ELSE 0 END,json_extract(scrape_json,'$.year') DESC",
-                 "studio": "CASE WHEN COALESCE(json_extract(scrape_json,'$.studio'),'')='' THEN 1 ELSE 0 END,json_extract(scrape_json,'$.studio') COLLATE NOCASE",
+                 "year": f"CASE WHEN {_json_text('year')}='' THEN 1 ELSE 0 END,{_json_text('year')} DESC",
+                 "studio": f"CASE WHEN {_json_text('studio')}='' THEN 1 ELSE 0 END,{_json_text('studio')} COLLATE NOCASE",
                  "episode": "CASE WHEN COALESCE(NULLIF(series_title_manual,''),series_title)='' THEN 1 ELSE 0 END,COALESCE(NULLIF(series_title_manual,''),series_title) COLLATE NOCASE,CASE WHEN COALESCE(NULLIF(season_manual,''),season)='' THEN 1 ELSE 0 END,CAST(COALESCE(NULLIF(season_manual,''),season) AS INTEGER),CASE WHEN COALESCE(NULLIF(episode_manual,''),episode)='' THEN 1 ELSE 0 END,CAST(COALESCE(NULLIF(episode_manual,''),episode) AS INTEGER)",
                  "scraped_at": "COALESCE(scraped_at,0) DESC"}.get(sort, "title")
         rows = self.conn.execute(
@@ -614,11 +624,16 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
                     continue
             except (ValueError, TypeError):
                 continue
-            facets["genres"].update(str(x).strip() for x in meta.get("genres", []) if str(x or "").strip())
+            genres = meta.get("genres")
+            if isinstance(genres, list):
+                facets["genres"].update(str(x).strip() for x in genres if str(x or "").strip())
             for key, field in (("years", "year"), ("studios", "studio"), ("directors", "director")):
                 if str(meta.get(field) or "").strip():
                     facets[key].add(str(meta[field]).strip())
-            for credit in meta.get("credits", []):
+            credits = meta.get("credits")
+            if not isinstance(credits, list):
+                continue
+            for credit in credits:
                 name = str(credit.get("name") if isinstance(credit, dict) else credit or "").strip()
                 if name:
                     facets["actors"].add(name)

@@ -33,8 +33,8 @@
         {% if v.play_seconds %}<button class="mini video-info-icon-action" id="video-info-restart" type="button" data-player-url="{{ url_for('video_page', video_id=v.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}" title="从头开始：观看进度归零后进入播放器；播放次数仍由实际播放记录" aria-label="从头开始"><span class="ic" data-icon="ph:arrow-counter-clockwise"></span></button>{% endif %}
         <button class="mini video-info-icon-action video-info-favorite {% if v.favorite %}active{% endif %}" id="video-info-favorite" type="button" aria-pressed="{{ 'true' if v.favorite else 'false' }}" title="{{ '取消收藏' if v.favorite else '收藏' }}" aria-label="{{ '取消收藏' if v.favorite else '收藏' }}"><span class="ic" data-icon="ph:heart{{ '-fill' if v.favorite else '' }}"></span></button>
         <button class="mini" id="video-info-mpv" type="button" {% if not capabilities.mpv.available %}disabled{% endif %} title="直接启动或接管本机 mpv；网页只显示连接结果，实际播放效果须实机验收"><span class="ic" data-icon="ph:monitor-play"></span> 用 mpv 播放</button>
-        <button class="mini b-danger" id="video-info-delete" type="button" title="默认只从媒体库移除记录；连带文件需显式勾选"><span class="ic" data-icon="ph:trash"></span> 删除</button>
-        <details class="video-info-more" id="video-info-more"><summary class="mini" title="更多操作"><span class="ic" data-icon="ph:dots-three"></span> 更多</summary>
+        <button class="mini b-danger video-info-icon-action" id="video-info-delete" type="button" title="删除：默认只从媒体库移除记录；连带文件需显式勾选" aria-label="删除视频"><span class="ic" data-icon="ph:trash"></span></button>
+        <details class="video-info-more" id="video-info-more"><summary class="mini video-info-icon-action" title="更多操作" aria-label="更多操作"><span class="ic" data-icon="ph:dots-three"></span></summary>
           <div class="video-info-menu">
             <div class="video-info-menu-head"><img src="/video_info_cover/{{ v.id }}" alt=""><div><strong>{{ v.title }}</strong>{% if scrape.year %}<span>{{ scrape.year }}</span>{% endif %}</div></div>
             <a href="{{ url_for('video_page', video_id=v.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}#video-scraper"><span class="ic" data-icon="ph:sliders-horizontal"></span> 播放与资料设置</a>

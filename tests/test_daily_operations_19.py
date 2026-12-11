@@ -123,6 +123,23 @@ def test_settings_sections_volume_and_legacy_roots_are_preserved(tmp_path, monke
     assert saved.get("video_scan_roots") == [str(tmp_path / "old-videos")]
 
 
+def test_actor_filter_survives_malformed_and_null_legacy_metadata(tmp_path, monkeypatch):
+    app = _app(tmp_path, monkeypatch)
+    valid = _video(app, tmp_path / "valid.mp4", "正常演员作品")
+    broken = _video(app, tmp_path / "broken.mp4", "损坏旧资料")
+    nulls = _video(app, tmp_path / "nulls.mp4", "空字段旧资料")
+    vdb = app.config["VIDEO_DB"]
+    vdb.save_scrape(valid, "nfo", {"id": "ok", "title": "正常演员作品", "credits": [{"name": "演员甲"}]})
+    for vid, raw in ((broken, "not-json"), (nulls, '{"genres":null,"credits":null}')):
+        vdb.conn.execute("UPDATE videos SET scrape_json=? WHERE id=?", (raw, vid))
+    vdb.conn.commit()
+    response = app.test_client().get("/videos?actor=演员甲")
+    assert response.status_code == 200
+    html = response.get_data(as_text=True)
+    assert "正常演员作品" in html and "损坏旧资料" not in html and "空字段旧资料" not in html
+    assert app.test_client().get("/videos?genre=剧情&sort=year").status_code == 200
+
+
 def test_video_pagers_have_two_jump_inputs_and_shared_select_all(tmp_path, monkeypatch):
     app = _app(tmp_path, monkeypatch)
     for index in range(3):
