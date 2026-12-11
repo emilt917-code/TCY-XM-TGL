@@ -4,4 +4,4 @@ pyinstaller
 pytest
 pillow
 psutil
-curl_cffi  # JavDB 评分：模拟真实浏览器 TLS 指纹过 Cloudflare（2MB，TCY 2026-12-11 批准）
+curl_cffi  # JavDB rating fetch: browser TLS fingerprint to pass Cloudflare (2MB wheel, approved by TCY 2026-12-11)
