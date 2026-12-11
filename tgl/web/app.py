@@ -162,6 +162,19 @@ def _cover_source(g):
     return "目录自动识别"
 
 
+def _site_rating_norm(g: dict) -> float:
+    """站点评分归一化 0-10（V04 游戏库版）：DLsite 5 星×2，VNDB/Steam 0-100÷10，10 分制原样；无评分 0。"""
+    value = g.get("site_rating")
+    if value is None:
+        return 0
+    scale = float(g.get("site_rating_scale") or 10)
+    if scale == 5:
+        return float(value) * 2
+    if scale == 100:
+        return float(value) / 10
+    return float(value)
+
+
 _SORT_FIELDS = {
     # 入库日期排序（TCY 2026-12-04 项2 拍板改名）：新建记录自动填今天天然排前，老文件没标注入库日期不明的沉底
     # key 返回 (有日期1/无日期0, 日期字符串)，排序处对 date 特判把无日期稳定沉底（双向都沉底）
@@ -175,8 +188,8 @@ _SORT_FIELDS = {
     "last_played": ("最近运行", "joystick", lambda g: g.get("last_played") or 0, "desc"),
     "play_count": ("运行次数", "arrows-clockwise", lambda g: g.get("play_count") or 0, "desc"),
     "rating": ("个人评分", "star-fill", lambda g: g.get("rating") or 0, "desc"),
-    "dl_rating": ("DLsite 评分", "globe-hemisphere-west", lambda g: float((json.loads(
-        g.get("dlsite_meta") or "{}").get("dl_rating") or 0)), "desc"),
+    "site_rating": ("站点评分", "globe-hemisphere-west",
+                    lambda g: _site_rating_norm(g), "desc"),
     "circle": ("社团", "buildings", lambda g: _circle_of(g).lower(), "asc"),
     "folder_name": ("名称", "file", lambda g: (g.get("folder_name") or "").lower(), "asc"),
     "version": ("版本", "game-controller", lambda g: _ver_key(g.get("version_manual")
@@ -519,6 +532,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             library_platforms = ["none"]
         rating_min = request.args.get("rating", "", type=str).strip()
         dl_rating_min = request.args.get("dl_rating", "", type=str).strip()
+        site_rating_min = request.args.get("site_rating", "", type=str).strip()  # V04：统一站点评分筛选（10 分制阈值）
         size_min = request.args.get("size_min", "", type=str).strip()
         size_max = request.args.get("size_max", "", type=str).strip()
         year_from = request.args.get("year_from", "", type=str).strip()
@@ -591,9 +605,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 pass
         if dl_rating_min:
             try:
-                _thr = float(dl_rating_min)
-                games = [g for g in games if (json.loads(g.get("dlsite_meta") or "{}")
-                         or {}).get("dl_rating", 0) >= _thr]
+                _thr = float(dl_rating_min) * 2  # 兼容旧参数：dl_rating 5 星制阈值×2 折 10 分制
+                games = [g for g in games if _site_rating_norm(g) >= _thr]
+            except (ValueError, TypeError):
+                pass
+        if site_rating_min:
+            try:
+                _thr = float(site_rating_min)
+                games = [g for g in games if _site_rating_norm(g) >= _thr]
             except (ValueError, TypeError):
                 pass
         if size_min:
@@ -696,7 +715,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                release_year=release_year, release_years_all=release_years_all,
                                year_from=year_from, year_to=year_to,
                                year_used=year_used, size_used=size_used,
-                               dl_rating_min=dl_rating_min,
+                               dl_rating_min=dl_rating_min, site_rating_min=site_rating_min,
                                active_count=active_count,
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running)
@@ -2762,6 +2781,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
             db.set_tags(game_id, result["tags_new"])          # B5: 标签落库
         db.set_dlsite_meta(game_id, merged)
+        db.update_site_rating(game_id, merged)  # V04：DLsite 评分汇聚到站点评分列
         if not g.get("platform"):
             db._set(game_id, platform="dlsite")
         # P1-标题（论坛反馈②）：DLsite 官方名回填 title 列（title_manual 手写优先展示，不受影响）
@@ -2854,6 +2874,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             codes["steam"] = steam_list
         db._set(game_id, codes=json.dumps(codes, ensure_ascii=False),
                 steam_meta=json.dumps(meta, ensure_ascii=False))
+        db.update_site_rating(game_id, meta)  # V04：Steam 好评率汇聚到站点评分列
         # platform 不再被覆盖（TCY 2026-12-06 多平台并存：platform=主显示平台由用户切换/默认优先级）
         if not g.get("platform"):
             db._set(game_id, platform="steam")
@@ -2904,6 +2925,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not meta or not meta.get("title"):
             return jsonify({"ok": False, "message": "无效的 VNDB 数据"}), 400
         db._set(game_id, vndb_meta=json.dumps(meta, ensure_ascii=False))
+        db.update_site_rating(game_id, meta)  # V04：VNDB 评分汇聚到站点评分列
         if not g.get("platform"):
             db._set(game_id, platform="vndb")
         oplog.log("VNDB-BIND", f"#{game_id} 绑定 VNDB：{meta.get('title', '')}")

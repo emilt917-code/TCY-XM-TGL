@@ -121,6 +121,12 @@ def parse_work_page(html: str) -> dict:
         re.search(r'itemprop="ratingCount"[^>]*>\s*([\d,]+)', html)
     if m:
         meta["dl_rating_count"] = int(m.group(1).replace(",", ""))
+    # 统一站点评分键（V04 游戏库版）：多平台汇聚写入 games.site_rating，5 星制
+    if meta.get("dl_rating") is not None:
+        meta["rating_value"] = meta["dl_rating"]
+        meta["rating_scale"] = 5.0
+        meta["rating_votes"] = meta.get("dl_rating_count") or 0
+        meta["rating_source"] = "dlsite"
     # 隐藏/受限/已下架作品：og:title 是站点默认标语或正文含"未找到"
     if "ダウンロードなら「DLsite" in meta.get("title", "") or \
             "一致する作品は見つかりませんでした" in html:

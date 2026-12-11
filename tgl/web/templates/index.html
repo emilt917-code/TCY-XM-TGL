@@ -126,10 +126,10 @@
         </select>
       </div>
       <div class="frow">
-        <span class="flabel"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> DLsite 评分</span>
-        <select name="dl_rating" title="DLsite 社区评分下限（需先抓取元数据）" class="fctl">
+        <span class="flabel"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 站点评分</span>
+        <select name="site_rating" title="站点评分下限（多平台汇聚：DLsite 5 星/Steam 好评率/VNDB 加权分，折算 10 分制比较；需先抓取元数据）" class="fctl">
           <option value="">不限</option>
-          {% for r in ['4.5', '4', '3.5', '3'] %}<option value="{{ r }}" {% if dl_rating_min == r %}selected{% endif %}>{{ r }} 以上</option>{% endfor %}
+          {% for r in ['9', '8', '7', '6'] %}<option value="{{ r }}" {% if site_rating_min == r %}selected{% endif %}>{{ r }} 以上</option>{% endfor %}
         </select>
       </div>
       <div class="frow">
@@ -202,7 +202,7 @@
     <div class="card-body">
       <div class="rating">{% for i in range(5) %}{{ '★' if i < g.rating else '☆' }}{% endfor %}</div>
       <div class="title" title="{{ g.folder_name }}">{{ g.title_manual or g.title or g.folder_name }}</div>
-      <div class="meta">{{ g.date or '—' }} · {{ g.engine }} · {{ g.size_bytes | sizefmt }}</div>
+      <div class="meta">{{ g.date or '—' }} · {{ g.engine }} · {{ g.size_bytes | sizefmt }}{% if g.site_rating %} · <span class="site-rating" title="站点评分（{{ {'dlsite': 'DLsite', 'steam': 'Steam', 'vndb': 'VNDB'}.get(g.site_rating_source, g.site_rating_source or '未知') }}{% if g.site_rating_votes %} · {{ g.site_rating_votes }} 人评价{% endif %}）">{{ '%.1f' | format(g.site_rating) }}/{{ g.site_rating_scale | int }}</span>{% endif %}</div>
       <div class="tags">{% for t in g.tags[:3] %}<span>{{ t }}</span>{% endfor %}</div>
     </div>
   </a>

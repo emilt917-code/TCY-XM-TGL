@@ -128,6 +128,13 @@ class GameDB:
             self.conn.execute("ALTER TABLE games ADD COLUMN steam_meta TEXT DEFAULT ''")  # Steam API 元数据 JSON
         if "vndb_meta" not in cols:
             self.conn.execute("ALTER TABLE games ADD COLUMN vndb_meta TEXT DEFAULT ''")  # VNDB API 元数据 JSON
+        # 站点评分（V04 游戏库版，TCY 2026-12-11）：多平台汇聚，NULL=未评分。
+        for _col, _ddl in (("site_rating", "ALTER TABLE games ADD COLUMN site_rating REAL"),
+                           ("site_rating_scale", "ALTER TABLE games ADD COLUMN site_rating_scale REAL"),
+                           ("site_rating_votes", "ALTER TABLE games ADD COLUMN site_rating_votes INTEGER"),
+                           ("site_rating_source", "ALTER TABLE games ADD COLUMN site_rating_source TEXT DEFAULT ''")):
+            if _col not in cols:
+                self.conn.execute(_ddl)
         # 自动主显示平台随可用数据校正；手动选择永不覆盖。旧版没有手动切换，
         # 因此历史 platform 默认 platform_manual=0，可修复曾被后抓平台覆盖的错误值。
         self._migrate_platform()
@@ -476,6 +483,18 @@ class GameDB:
 
     def set_dlsite_meta(self, game_id: int, meta: dict):
         self._set(game_id, dlsite_meta=json.dumps(meta, ensure_ascii=False))
+
+    def update_site_rating(self, game_id: int, meta: dict):
+        """站点评分多平台汇聚（TCY 2026-12-11）：meta 携带 rating_value 时写入；
+        无评分的平台绑定不清空其他平台已抓到的评分。"""
+        rv = (meta or {}).get("rating_value")
+        if rv is None:
+            return
+        self._set(game_id,
+                  site_rating=float(rv),
+                  site_rating_scale=float((meta or {}).get("rating_scale") or 10),
+                  site_rating_votes=int((meta or {}).get("rating_votes") or 0),
+                  site_rating_source=str((meta or {}).get("rating_source") or ""))
 
     def _set(self, game_id: int, **fields):
         fields["updated_at"] = time.time()

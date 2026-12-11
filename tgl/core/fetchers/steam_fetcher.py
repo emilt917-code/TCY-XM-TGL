@@ -51,6 +51,21 @@ class SteamFetcher(BaseFetcher):
             meta["store_region"] = cc
             meta["requested_region"] = requested_cc
             meta["fetch_ts"] = int(__import__("time").time())
+            # 站点评分（V04 游戏库版）：Steam 好评率（0-100），失败静默留空不影响抓取
+            try:
+                rev = requests.get(
+                    f"https://store.steampowered.com/appreviews/{appid}?json=1&language=schinese&purchase_type=all",
+                    proxies=proxies, timeout=20,
+                    headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
+                summary = (rev.json() or {}).get("query_summary") or {}
+                total = int(summary.get("total_reviews") or 0)
+                if total > 0:
+                    meta["rating_value"] = round(int(summary.get("total_positive") or 0) / total * 100, 1)
+                    meta["rating_scale"] = 100.0
+                    meta["rating_votes"] = total
+                    meta["rating_source"] = "steam"
+            except Exception:
+                pass  # 评分接口失败不影响元数据抓取
             return FetchResult(ok=True, platform=self.platform, code=code, meta=meta)
 
         return FetchResult(ok=False, platform=self.platform, code=code,
