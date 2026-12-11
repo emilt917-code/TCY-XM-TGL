@@ -246,8 +246,9 @@ class JavDbScraper(VideoScraper):
         if time.time() < JavDbScraper._blocked_until:
             raise ValueError("JavDB 已熔断（连续多次失败），本轮跳过；稍后自动恢复")
         response = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
-        if response.status_code in (401, 403, 503):
-            # TLS 指纹被 CF 拦 → curl_cffi 指纹模拟 → 浏览器兜底（三级回退）
+        is_challenge = response.status_code in (401, 403, 503) or "Just a moment" in response.text
+        if is_challenge:
+            # TLS 指纹被 CF 拦（403 或 200 挑战页）→ curl_cffi 指纹模拟 → 浏览器兜底（三级回退）
             fingerprint = self._curl_cffi_get(url)
             if fingerprint and "Just a moment" not in fingerprint:
                 return fingerprint
