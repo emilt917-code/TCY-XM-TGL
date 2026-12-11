@@ -229,18 +229,21 @@ class JavDbScraper(VideoScraper):
             from curl_cffi import requests as curl_requests
         except ImportError:
             return None
-        try:
-            # 实机实验（TCY-PC26 2026-12-11）：JavDB 的 CF 拦 Chrome 系指纹（chrome/edge 全 403），
-            # Firefox/Safari 系指纹放行（200+完整候选）——用 safari184。
-            r = curl_requests.get(url, impersonate="safari184", timeout=20,
-                                  proxies=self._proxy_dict(),
-                                  headers={"Accept-Language": "zh-CN,zh;q=0.9"})
-            if r.status_code == 200:
-                JavDbScraper._fail_streak = 0
-                return r.text
-            return None
-        except Exception:
-            return None
+        # 实机网络对 javdb 间歇 reset/超时（单次成功率约 75%），内部重试 3 次大幅提升稳定性
+        for attempt in range(3):
+            try:
+                # 实机实验（TCY-PC26 2026-12-11）：JavDB 的 CF 拦 Chrome 系指纹（chrome/edge 全 403），
+                # Firefox/Safari 系指纹放行（200+完整候选）——用 safari184。
+                r = curl_requests.get(url, impersonate="safari184", timeout=20,
+                                      proxies=self._proxy_dict(),
+                                      headers={"Accept-Language": "zh-CN,zh;q=0.9"})
+                if r.status_code == 200 and "Just a moment" not in r.text:
+                    JavDbScraper._fail_streak = 0
+                    return r.text
+                time.sleep(2)
+            except Exception:
+                time.sleep(2)
+        return None
 
     def _request(self, url):
         if time.time() < JavDbScraper._blocked_until:
