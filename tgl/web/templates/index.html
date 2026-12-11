@@ -202,7 +202,7 @@
     <div class="card-body">
       <div class="rating">{% for i in range(5) %}{{ '★' if i < g.rating else '☆' }}{% endfor %}</div>
       <div class="title" title="{{ g.folder_name }}">{{ g.title_manual or g.title or g.folder_name }}</div>
-      <div class="meta">{% if g.date %}<span class="meta-date">{{ g.date }}</span> · {% endif %}<span class="meta-engine">{{ g.engine or '未知' }}</span> · {{ g.size_bytes | sizefmt }}{% if g.site_rating %} · <span class="site-rating" title="站点评分：{{ {'dlsite': 'DLsite', 'steam': 'Steam', 'vndb': 'VNDB'}.get(g.site_rating_source, g.site_rating_source or '未知') }} 原值 {{ '%.1f' | format(g.site_rating) }}/{{ g.site_rating_scale | int }}{% if g.site_rating_votes %} · {{ g.site_rating_votes }} 人评价{% endif %}；排序与显示统一 10 分制">★{{ '%.1f' | format(g.site_rating * (2 if g.site_rating_scale == 5 else (0.1 if g.site_rating_scale == 100 else 1))) }}</span>{% endif %}</div>
+      <div class="meta">{% if g.date %}{{ g.date }} · {% endif %}{{ g.engine }} · {{ g.size_bytes | sizefmt }}{% if g.site_rating %} · <span class="site-rating" title="站点评分（{{ {'dlsite': 'DLsite', 'steam': 'Steam', 'vndb': 'VNDB'}.get(g.site_rating_source, g.site_rating_source or '未知') }}{% if g.site_rating_votes %} · {{ g.site_rating_votes }} 人评价{% endif %}）">{{ '%.1f' | format(g.site_rating) }}/{{ g.site_rating_scale | int }}</span>{% endif %}</div>
       <div class="tags">{% for t in g.tags[:3] %}<span>{{ t }}</span>{% endfor %}</div>
     </div>
   </a>

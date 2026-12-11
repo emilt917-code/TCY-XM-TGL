@@ -329,16 +329,13 @@ textarea { width: 100%; max-width: 640px; }
 }
 .card:hover { transform: translateY(-3px); border-color: rgba(var(--library-accent-rgb),0.4); box-shadow: 0 0 8px rgba(var(--library-accent-rgb),0.15); }
 .card img { width: 100%; aspect-ratio: 4/3; object-fit: cover; background: var(--log-bg); }
-.card-body { padding: 10px 12px; }
+.card-body { padding: 10px 12px; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* TCY 2026-12-11 对齐修复：卡片等高时标签行沉底，跨卡片信息行对齐 */
+.card .tags { margin-top: auto; }
 .card .rating { color: var(--library-accent); font-size: 13px; }
 .card .title { font-size: 14px; margin: 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.card .title { overflow:hidden; text-overflow:ellipsis; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; max-width:100%; }
-.card .rating, .card .meta, .card .tags { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+
 .card .meta .site-rating { color: var(--library-accent); font-weight: 600; cursor: help; }
-.card .meta .meta-engine { color: var(--muted); opacity:.85; }
-/* V04 对齐（TCY 2026-12-11）：个人评分→游戏名→概要→标签 固定行序，各文本行禁换行截断 */
-.card .meta .site-rating { color: var(--library-accent); font-weight: 600; cursor: help; }
-.card .meta .meta-engine { color: var(--muted); opacity:.85; }
 .card .tags { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
 .card .tags span, .tags .tag {
   background: var(--card-bg2); color: var(--muted); font-size: 11px;
