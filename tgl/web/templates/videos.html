@@ -61,6 +61,13 @@
 </div>
 {% if not capabilities.ffmpeg.available or not capabilities.ffprobe.available %}<p class="hint warn-hint">FFmpeg/FFprobe 未完整安装：视频仍可扫描，探测或缩略图可能不可用。请配置运行环境后重试。</p>{% endif %}
 {{ video_nav.navigation('video-organization', folders, folder, recursive, playlist, playlists, smart, smart_folders, stats.total, queue_videos | map(attribute='id') | list, filters) }}
+<details class="glass page-card" id="video-missing-panel" {% if missing_count %}open{% endif %}>
+  <summary><span class="ic" data-icon="ph:folder-dashed"></span> 本地缺失（<span id="video-missing-count">{{ missing_count }}</span>）<span class="hint">只读对账，保留个人数据与封面</span></summary>
+  <p class="hint">文件夹内视频被本地删除后，点「同步本地状态」执行全部分区增量扫描：扫不到的记录标为缺失，刮削、评分、书签和工具封面均保留。文件恢复后再次扫描会重新激活。根目录/磁盘不可达按离线跳过，不能当成整库删除；全量重探只重新采集技术参数，不是缺失同步的加速方式。</p>
+  <div class="opsrow"><button class="mini" id="video-missing-sync" type="button" title="对全部分区及旧兼容根做增量扫描，不删记录或封面"><span class="ic" data-icon="ph:arrows-clockwise"></span> 同步本地状态</button><span class="hint" id="video-missing-feedback" aria-live="polite">无需重新刮削；增量扫描跳过未变化文件</span></div>
+  <div id="video-missing-list">{% for video in missing_videos %}<div class="video-missing-row" data-id="{{ video.id }}"><a href="/video/{{ video.id }}/info"><img src="/video_cover/{{ video.id }}" alt="{{ video.title }} 保留封面" loading="lazy"></a><div><a href="/video/{{ video.id }}/info">{{ video.title }}</a><span class="hint">{{ video.library_name or '未分区' }} · {{ video.path }}</span></div></div>{% endfor %}</div>
+  <p class="hint" id="video-missing-empty" {% if missing_count %}hidden{% endif %}>当前没有本地缺失记录。</p>
+</details>
 <details class="glass page-card" id="batch-scrape-panel">
   <summary>批量刮削预览</summary>
   <p class="hint">只获取候选，不立即修改资料。精确番号/标题标为可应用，其余需人工核对；选中并明确应用后才获取详情与绑定。停止/进程中断后可续跑未完成项，已完成和已应用项不重复请求；最近10批保留逐项只读审核记录。海报默认下载，取消勾选则只绑定。JavBus 遇到验证页会尝试本机 Chrome/Edge，需已安装浏览器且站点可访问；仍失败会停止并保留 HTML 导入，不会无限重试。</p>
@@ -254,6 +261,41 @@ document.querySelectorAll('.video-fav').forEach(btn => btn.addEventListener('cli
   else tglToast('✗ ' + (j.message || '操作失败'), false);
 }));
 let scanWasRunning = {{ scanning | tojson }};
+let scanCompletionHandled = false;
+async function refreshMissingVideos() {
+  const response = await fetch('/api/video_missing');
+  const result = await response.json();
+  if (!result.ok) return;
+  document.getElementById('video-missing-count').textContent = result.total;
+  document.getElementById('video-missing-empty').hidden = result.total > 0;
+  const holder = document.getElementById('video-missing-list'); holder.replaceChildren();
+  for (const video of result.items) {
+    const row = document.createElement('div'); row.className = 'video-missing-row'; row.dataset.id = video.id;
+    const coverLink = document.createElement('a'); coverLink.href = `/video/${video.id}/info`;
+    const image = document.createElement('img'); image.src = `/video_cover/${video.id}`; image.alt = `${video.title} 保留封面`; image.loading = 'lazy'; coverLink.appendChild(image);
+    const body = document.createElement('div'); const title = document.createElement('a'); title.href = coverLink.href; title.textContent = video.title;
+    const detail = document.createElement('span'); detail.className = 'hint'; detail.textContent = `${video.library_name} · ${video.path}`;
+    body.append(title, detail); row.append(coverLink, body); holder.appendChild(row);
+  }
+  if (result.total) document.getElementById('video-missing-panel').open = true;
+}
+async function startVideoScan(allRoots = false) {
+  const button = allRoots ? document.getElementById('video-missing-sync') : document.getElementById('video-scan-start');
+  const force = !allRoots && document.getElementById('video-scan-force').checked;
+  button.disabled = true;
+  const body = new URLSearchParams({library: allRoots ? '-1' : {{ (selected_library_id if selected_library_id is not none else -1) | tojson }}});
+  if (force) body.set('force','1');
+  try {
+    const response = await fetch('/video_scan/start', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body});
+    const result = await response.json();
+    if (!result.ok) throw new Error(result.message || '扫描启动失败');
+    if (allRoots) document.getElementById('video-missing-feedback').textContent = '正在同步全部本地记录；可继续浏览，完成后自动刷新缺失列表';
+    scanWasRunning = true; scanCompletionHandled = false; pollVideoScan(true);
+  } catch (error) { tglToast('✗ ' + error.message, false); }
+  finally { button.disabled = false; }
+}
+document.getElementById('video-missing-sync').onclick = () => startVideoScan(true);
+document.getElementById('video-scan-start').onclick = () => startVideoScan(false);
 async function pollVideoScan(force = false) {
   if (!scanWasRunning && !force) return;
   const j = await (await fetch('/video_scan/status')).json();
@@ -262,17 +304,18 @@ async function pollVideoScan(force = false) {
   if (j.logs && j.logs.length) document.getElementById('video-scan-logs').textContent = j.logs.join('\n');
   document.getElementById('video-scan-start').disabled = j.running;
   document.getElementById('video-scan-stop').disabled = !j.running;
+  if (j.running) scanCompletionHandled = false;
+  if (!j.running && scanWasRunning && !scanCompletionHandled) {
+    scanCompletionHandled = true;
+    if (j.missing !== undefined) {
+      try {
+        await refreshMissingVideos();
+        document.getElementById('video-missing-feedback').textContent = `同步完成：新标缺失 ${j.missing} 部；共 ${document.getElementById('video-missing-count').textContent} 条缺失记录，个人数据与封面未删除`;
+      } catch (_) { tglToast('扫描已完成，但缺失列表刷新失败；请刷新页面核对', false); }
+    }
+  }
   scanWasRunning = !!j.running;
 }
-document.getElementById('video-scan-start').onclick = async () => {
-  const force = document.getElementById('video-scan-force').checked;
-  const body = new URLSearchParams({library:{{ (selected_library_id if selected_library_id is not none else -1) | tojson }}});
-  if (force) body.set('force','1');
-  const j = await (await fetch('/video_scan/start', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body})).json();
-  if (!j.ok) { tglToast('✗ ' + (j.message || '扫描启动失败'), false); return; }
-  scanWasRunning = true;
-  pollVideoScan(true);
-};
 document.getElementById('video-scan-stop').onclick = async () => {
   document.getElementById('video-scan-stop').disabled = true;
   await fetch('/video_scan/stop', {method:'POST'});

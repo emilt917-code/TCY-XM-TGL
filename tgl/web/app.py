@@ -789,6 +789,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                favorite=context["filters"].get("favorite") == "1",
                                watched=context["filters"].get("watched", ""), sort=context["filters"].get("sort", "title"),
                                scanning=_video_scan_runner.running, capabilities=capabilities(),
+                               missing_videos=vdb.missing_videos(), missing_count=vdb.missing_count(),
                                playlists=vdb.playlists(), smart_folders=vdb.smart_folders(),
                                preview_volume=int(settings.get("video_preview_volume") or 0), version=tgl.VERSION, author=tgl.AUTHOR,
                                scrape_providers=__import__("tgl.core.video_scrapers", fromlist=["PROVIDERS"]).PROVIDERS)
@@ -918,6 +919,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": "视频扫描已在进行"}), 400
         oplog.log("VIDEO-SCAN", f"启动视频扫描（{'全量' if force else '增量'}）")
         return jsonify({"ok": True})
+
+    @app.route("/api/video_missing")
+    def api_video_missing():
+        items = [{"id": video["id"], "title": video["title"], "path": video["path"],
+                  "library_name": video.get("library_name") or "未分区", "thumb_status": video.get("thumb_status"),
+                  "poster_status": video.get("poster_status")}
+                 for video in vdb.missing_videos()]
+        return jsonify({"ok": True, "total": vdb.missing_count(), "items": items})
 
     @app.route("/video_scan/stop", methods=["POST"])
     def video_scan_stop():
@@ -3722,11 +3731,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             "recent_played": recent_played,
             "ps_dist": ps_dist,
         }
+        from tgl.core.video_statistics import build_video_statistics
         return render_template("stats.html", stats=stats,
                                top_tags=top_tags, play_stats=play_stats,
                                top_engines=top_engines, tag_count=len(tags), ratings=ratings,
                                max_year_count=max(years.values()) if years else 1,
-                               years=sorted(years.items()), latest=latest, version=tgl.VERSION, author=tgl.AUTHOR)
+                               years=sorted(years.items()), latest=latest,
+                               video_stats=build_video_statistics(vdb.all(), vdb.all_bookmarks()),
+                               version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/api/cover/<int:game_id>", methods=["POST"])
     def api_cover(game_id: int):

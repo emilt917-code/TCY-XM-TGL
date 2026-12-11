@@ -110,7 +110,7 @@ def test_settings_sections_volume_and_legacy_roots_are_preserved(tmp_path, monke
     app.config["SETTINGS"].update(video_scan_roots=[str(tmp_path / "old-videos")])
     client = app.test_client()
     html = client.get("/settings").get_data(as_text=True)
-    assert html.index('id="settings-global"') < html.index('id="settings-game"') < html.index('id="settings-video"') < html.index('id="settings-image"')
+    assert html.index('id="settings-game"') < html.index('id="settings-game-operations"') < html.index('id="settings-video"') < html.index('id="settings-image"') < html.index('id="settings-global"')
     assert 'id="settings-preview-volume" name="video_preview_volume"' in html
     assert 'id="preview-volume-number"' not in html
     assert 'name="video_scan_roots"' not in html and "旧版兼容根目录" in html

@@ -4,23 +4,6 @@
 <h1>设置</h1>
 
 <form method="post" id="settings-form" enctype="multipart/form-data">
-<div class="glass page-card settings-library-section" id="settings-global">
-  <h2 class="sec"><span class="ic" data-icon="ph:gear-six"></span> 全局设置</h2>
-  <div class="settings">
-    <div class="field">
-      <span class="field-title">每页显示数量</span>
-      <input type="number" name="page_size" value="{{ s.page_size or 0 }}" min="0" step="10" placeholder="0">
-      <span class="hint">游戏库、视频库共用；图片库落地后也复用。0 = 全部展示。上下分页器都可跳页，分页不截断当前筛选结果的播放队列。</span>
-    </div>
-    <div class="field">
-      <span class="field-title">背景图</span>
-      {% if s.bg_custom %}<span class="hint">当前使用自定义背景：{{ s.bg_custom }}</span>{% endif %}
-      <input type="file" name="bg_file" accept=".jpg,.jpeg,.png,.webp">
-      <span class="hint">替换看板背景（jpg/png/webp，≤15MB）；不选直接保存 = 保持现状；勾选下方「恢复默认背景」则清空自定义图。当前默认：TGL 内置暗色图</span>
-      <label class="fenable"><input type="checkbox" name="bg_clear" value="1">恢复默认背景</label>
-    </div>
-  </div>
-</div>
 <div class="glass page-card settings-library-section" id="settings-game">
   <h2 class="sec"><span class="ic" data-icon="ph:game-controller"></span> 游戏库设置</h2>
   <div class="settings">
@@ -50,6 +33,36 @@
       <span class="hint">每行一个目录名，扫描时跳过</span>
     </div>
   </div>
+</div>
+<div class="glass page-card settings-library-section" id="settings-game-operations">
+  <h2 class="sec"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 游戏库抓取与缓存</h2>
+  <p class="hint">这里只放游戏平台元数据抓取和封面补抓。以后图片库如有独立资料源，按图片自己的数据模型单独实现，不混用游戏平台按钮。</p>
+  <div class="opsgroup">
+    <div class="opsgroup-title"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 批量抓取平台元数据</div>
+    <div class="opsrow" title="启动时记住本次平台勾选。DLsite/Steam 按已有番号抓取；VNDB 只自动绑定置信度 1.0 的精确标题匹配，其余跳过并留日志，到详情页人工选择。FANZA 因登录墙只支持详情页手动保存。">
+      <span class="opsgroup-label">抓取平台：</span>
+      <label class="fenable"><input type="checkbox" class="batch-platform" value="dlsite" {% if 'dlsite' in s.batch_platforms %}checked{% endif %}>DLsite</label>
+      <label class="fenable"><input type="checkbox" class="batch-platform" value="steam" {% if 'steam' in s.batch_platforms %}checked{% endif %}>Steam</label>
+      <label class="fenable"><input type="checkbox" class="batch-platform" value="vndb" {% if 'vndb' in s.batch_platforms %}checked{% endif %}>VNDB（仅精确匹配）</label>
+    </div>
+    <div class="opsrow">
+      <label class="fenable" title="勾选后忽略缓存并覆盖所选平台的已有元数据">
+        <input type="checkbox" id="batch-force">强制重抓
+      </label>
+      <label class="fenable" title="仅对 DLsite 生效：抓取成功顺带下载官方封面到 covers/（默认关防风控；用户上传/已有官方封面不覆盖，仅替换目录自动识别的图）">
+        <input type="checkbox" id="batch-cover">顺带下载封面
+      </label>
+      <button class="b-blue" id="btn-cover-fill" title="使用 DLsite/Steam/VNDB 已保存的 cover_url 补齐缺失或失效封面；不重新抓元数据、不清缓存、不覆盖有效或手工封面"><span class="ic" data-icon="ph:image"></span> 补齐缺失封面</button>
+      <button class="b-danger" id="btn-clear-cache" title="仅清空 DLsite 缓存/元数据及工具封面；Steam/VNDB 无需清缓存，勾选对应平台＋强制重抓即可"><span class="ic" data-icon="ph:broom"></span> 清空 DLsite 缓存</button>
+      <button class="b-green" id="btn-batch" title="按勾选平台抓取尚未获取的元数据，游戏×平台分别计进度；各平台独立限速，失败/跳过不阻塞其他项"><span class="ic" data-icon="ph:play-fill"></span> 开始批量抓取</button>
+      <button class="b-danger" id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
+      <span id="ops-status" class="mono">空闲</span>
+    </div>
+    <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
+    <p class="hint warn-hint"><span class="ic" data-icon="ph:warning"></span> 批量抓取为自动化访问，建议先小批量试跑。资料成功但无封面时，优先点「补齐缺失封面」，无需清空缓存；已有资料但需更新时，勾选对应平台＋「强制重抓」即绕过该平台缓存。清空 DLsite 缓存是更重的维护操作，不是 Steam/VNDB 封面修复前置条件。普通批量「顺带下载封面」仍仅 DLsite；VNDB 非精确匹配只跳过，不会自动绑定。</p>
+    <pre id="ops-logs" class="diag" style="max-height:260px">（暂无日志）</pre>
+  </div>
+
 </div>
 <div class="glass page-card settings-library-section" id="settings-video">
   <h2 class="sec"><span class="ic" data-icon="ph:video-camera"></span> 视频库设置</h2>
@@ -97,6 +110,23 @@
   <p class="hint">图片库垂直切片尚未开放。分页、快捷键与个人评分采用共用设置/组件；图片记录落地后使用同一套 0–5 星交互，不在这里伪造图片库扫描或评分入口。</p>
 </div>
 
+<div class="glass page-card settings-library-section" id="settings-global">
+  <h2 class="sec"><span class="ic" data-icon="ph:gear-six"></span> 全局设置</h2>
+  <div class="settings">
+    <div class="field">
+      <span class="field-title">每页显示数量</span>
+      <input type="number" name="page_size" value="{{ s.page_size or 0 }}" min="0" step="10" placeholder="0">
+      <span class="hint">游戏库、视频库共用；图片库落地后也复用。0 = 全部展示。上下分页器都可跳页，分页不截断当前筛选结果的播放队列。</span>
+    </div>
+    <div class="field">
+      <span class="field-title">背景图</span>
+      {% if s.bg_custom %}<span class="hint">当前使用自定义背景：{{ s.bg_custom }}</span>{% endif %}
+      <input type="file" name="bg_file" accept=".jpg,.jpeg,.png,.webp">
+      <span class="hint">替换看板背景（jpg/png/webp，≤15MB）；不选直接保存 = 保持现状；勾选下方「恢复默认背景」则清空自定义图。当前默认：TGL 内置暗色图</span>
+      <label class="fenable"><input type="checkbox" name="bg_clear" value="1">恢复默认背景</label>
+    </div>
+  </div>
+</div>
 <div class="glass page-card">
   <h2 class="sec"><span class="ic" data-icon="ph:monitor"></span> 运行状态 <button class="b-gray btn-sm" id="btn-dev-refresh" title="手动刷新工具运行状态（不自动轮询，省资源）" style="margin-left:auto;"><span class="ic" data-icon="ph:arrows-clockwise"></span> 刷新</button></h2>
   <div class="dev-grid" id="dev-grid">
@@ -123,33 +153,7 @@
 </div>
 
 <div class="glass page-card">
-  <h2 class="sec"><span class="ic" data-icon="ph:wrench"></span> 库操作</h2>
-
-  <div class="opsgroup">
-    <div class="opsgroup-title"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 批量抓取平台元数据</div>
-    <div class="opsrow" title="启动时记住本次平台勾选。DLsite/Steam 按已有番号抓取；VNDB 只自动绑定置信度 1.0 的精确标题匹配，其余跳过并留日志，到详情页人工选择。FANZA 因登录墙只支持详情页手动保存。">
-      <span class="opsgroup-label">抓取平台：</span>
-      <label class="fenable"><input type="checkbox" class="batch-platform" value="dlsite" {% if 'dlsite' in s.batch_platforms %}checked{% endif %}>DLsite</label>
-      <label class="fenable"><input type="checkbox" class="batch-platform" value="steam" {% if 'steam' in s.batch_platforms %}checked{% endif %}>Steam</label>
-      <label class="fenable"><input type="checkbox" class="batch-platform" value="vndb" {% if 'vndb' in s.batch_platforms %}checked{% endif %}>VNDB（仅精确匹配）</label>
-    </div>
-    <div class="opsrow">
-      <label class="fenable" title="勾选后忽略缓存并覆盖所选平台的已有元数据">
-        <input type="checkbox" id="batch-force">强制重抓
-      </label>
-      <label class="fenable" title="仅对 DLsite 生效：抓取成功顺带下载官方封面到 covers/（默认关防风控；用户上传/已有官方封面不覆盖，仅替换目录自动识别的图）">
-        <input type="checkbox" id="batch-cover">顺带下载封面
-      </label>
-      <button class="b-blue" id="btn-cover-fill" title="使用 DLsite/Steam/VNDB 已保存的 cover_url 补齐缺失或失效封面；不重新抓元数据、不清缓存、不覆盖有效或手工封面"><span class="ic" data-icon="ph:image"></span> 补齐缺失封面</button>
-      <button class="b-danger" id="btn-clear-cache" title="仅清空 DLsite 缓存/元数据及工具封面；Steam/VNDB 无需清缓存，勾选对应平台＋强制重抓即可"><span class="ic" data-icon="ph:broom"></span> 清空 DLsite 缓存</button>
-      <button class="b-green" id="btn-batch" title="按勾选平台抓取尚未获取的元数据，游戏×平台分别计进度；各平台独立限速，失败/跳过不阻塞其他项"><span class="ic" data-icon="ph:play-fill"></span> 开始批量抓取</button>
-      <button class="b-danger" id="btn-batch-stop" title="停止批量抓取（已抓取的保留，重跑自动续传）" disabled><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
-      <span id="ops-status" class="mono">空闲</span>
-    </div>
-    <div class="bar"><div id="ops-fill" class="fill" style="width:0"></div></div>
-    <p class="hint warn-hint"><span class="ic" data-icon="ph:warning"></span> 批量抓取为自动化访问，建议先小批量试跑。资料成功但无封面时，优先点「补齐缺失封面」，无需清空缓存；已有资料但需更新时，勾选对应平台＋「强制重抓」即绕过该平台缓存。清空 DLsite 缓存是更重的维护操作，不是 Steam/VNDB 封面修复前置条件。普通批量「顺带下载封面」仍仅 DLsite；VNDB 非精确匹配只跳过，不会自动绑定。</p>
-    <pre id="ops-logs" class="diag" style="max-height:260px">（暂无日志）</pre>
-  </div>
+  <h2 class="sec"><span class="ic" data-icon="ph:wrench"></span> 全局数据迁移与回收站</h2>
 
   <div class="opsgroup">
     <div class="opsgroup-title"><span class="ic" data-icon="ph:push-pin"></span> 操作结果（保留显示，不随轮询刷新）</div>

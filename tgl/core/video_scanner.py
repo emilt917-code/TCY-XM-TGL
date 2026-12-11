@@ -90,6 +90,7 @@ class VideoScanRunner:
         self._done = self._total = self._ok = self._failed = self._skipped = 0
         self._pbf_files = self._bookmarks = self._pbf_duplicates = 0
         self._subtitles = 0
+        self._missing = 0
         self._logs = []
 
     def _log(self, text):
@@ -104,6 +105,7 @@ class VideoScanRunner:
         self._done = self._total = self._ok = self._failed = self._skipped = 0
         self._pbf_files = self._bookmarks = self._pbf_duplicates = 0
         self._subtitles = 0
+        self._missing = 0
         self._logs = []
         self.running = True
         self.thread = threading.Thread(target=self._run, args=(force, roots, library_map), daemon=True)
@@ -197,6 +199,7 @@ class VideoScanRunner:
                               if os.path.normcase(os.path.realpath(p)).startswith(root_key)}
                     for real in active.keys() - seen_root:
                         self.db.mark_missing_by_path(active[real])
+                        self._missing += 1
             status = "cancelled" if self.cancel else "done"
             self.events.put({"type": status, "done": self._done, "total": self._total,
                              "ok": self._ok, "failed": self._failed, "skipped": self._skipped,
@@ -216,4 +219,4 @@ class VideoScanRunner:
                 "failed": self._failed, "skipped": self._skipped,
                 "pbf_files": self._pbf_files, "bookmarks": self._bookmarks,
                 "pbf_duplicates": self._pbf_duplicates, "subtitles": self._subtitles,
-                "logs": self._logs[-30:]}
+                "missing": self._missing, "logs": self._logs[-30:]}

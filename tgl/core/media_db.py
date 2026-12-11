@@ -864,6 +864,17 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
             self.conn._lock.release()
         return {"playlists": restored, "missing": missing}
 
+    def missing_videos(self, limit: int = 200) -> list[dict]:
+        rows = self.conn.execute(
+            "SELECT v.*,p.name AS playback_profile_name,l.name AS library_name FROM videos v "
+            "LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id LEFT JOIN video_libraries l ON l.id=v.library_id "
+            "WHERE v.status='missing' ORDER BY v.library_id,COALESCE(NULLIF(v.title_manual,''),v.title) COLLATE NOCASE LIMIT ?",
+            (max(1, min(int(limit), 1000)),)).fetchall()
+        return [self._dict(row) for row in rows]
+
+    def missing_count(self) -> int:
+        return int(self.conn.execute("SELECT COUNT(*) n FROM videos WHERE status='missing'").fetchone()["n"])
+
     def stats(self) -> dict:
         r = self.conn.execute("""SELECT COUNT(*) n,COALESCE(SUM(size_bytes),0) size,
             COALESCE(SUM(duration_seconds),0) duration,

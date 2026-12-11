@@ -1,8 +1,16 @@
 {% extends "base.html" %}
 {% block title %}统计{% endblock %}
 {% block content %}
-<div class="glass page-card">
-  <h2 class="sec">库总览</h2>
+<div class="glass page-card" id="stats-overview">
+  <h2 class="sec"><span class="ic" data-icon="ph:squares-four"></span> 三库总览</h2>
+  <div class="stat-grid">
+    <div class="stat-item"><div class="stat-num">{{ stats.total }}</div><div class="stat-label">游戏</div></div>
+    <div class="stat-item"><div class="stat-num">{{ video_stats.total }}</div><div class="stat-label">视频（在库）</div></div>
+    <div class="stat-item"><div class="stat-num" style="font-size:22px;">未实施</div><div class="stat-label">图片库</div></div>
+  </div>
+</div>
+<div class="glass page-card" id="stats-game">
+  <h2 class="sec"><span class="ic" data-icon="ph:game-controller"></span> 游戏库总览</h2>
   <div class="stat-grid">
     <div class="stat-item"><div class="stat-num">{{ stats.total }}</div><div class="stat-label">游戏总数</div></div>
     <div class="stat-item"><div class="stat-num">{{ (stats.total_bytes / 1073741824) | round(1) }}</div><div class="stat-label">总体积 GB</div></div>
@@ -128,6 +136,45 @@
       </div>
     </div>
   </details>
+</div>
+
+<div class="glass page-card" id="stats-video">
+  <h2 class="sec"><span class="ic" data-icon="ph:video-camera"></span> 视频库统计 <span class="sum-badge">只统计在库记录，缺失/已删不混入</span></h2>
+  <div class="stat-grid">
+    <div class="stat-item"><div class="stat-num">{{ video_stats.total }}</div><div class="stat-label">视频总数</div></div>
+    <div class="stat-item"><div class="stat-num">{{ (video_stats.total_bytes / 1073741824) | round(1) }}</div><div class="stat-label">总容量 GB</div></div>
+    <div class="stat-item"><div class="stat-num" style="font-size:22px;">{{ video_stats.total_duration | durationfmt }}</div><div class="stat-label">内容总时长</div></div>
+    <div class="stat-item"><div class="stat-num">{{ video_stats.favorites }}</div><div class="stat-label">收藏</div></div>
+    <div class="stat-item"><div class="stat-num">{{ video_stats.rated }}</div><div class="stat-label">已个人评分</div></div>
+    <div class="stat-item"><div class="stat-num">{{ video_stats.bookmarks }}</div><div class="stat-label">书签</div></div>
+    <div class="stat-item"><div class="stat-num">{{ video_stats.scraped }}</div><div class="stat-label">已绑定资料</div></div>
+  </div>
+  <div class="stat-grid">
+    <div class="stat-item"><div class="stat-num">{{ video_stats.total_plays }}</div><div class="stat-label">总播放次数</div></div>
+    <div class="stat-item"><div class="stat-num">{{ video_stats.watch.get('已看完',0) }}</div><div class="stat-label">已看完</div></div>
+    <div class="stat-item"><div class="stat-num">{{ video_stats.watch.get('在看',0) }}</div><div class="stat-label">在看</div></div>
+    <div class="stat-item"><div class="stat-num">{{ video_stats.watch.get('未看',0) }}</div><div class="stat-label">未看</div></div>
+  </div>
+
+  <details class="statsec" open><summary><span class="ic" data-icon="ph:monitor"></span> 分辨率与编码分布</summary><div class="statsec-body">
+    <div class="barlist"><h3>分辨率</h3>{% for label,n in video_stats.resolutions.most_common() %}<div class="barrow"><span class="barlabel">{{ label }}</span><div class="bartrack"><div class="barfill" style="width:{{ (n / (video_stats.total or 1) * 100) | round(1) }}%"></div></div><span class="barnum">{{ n }}</span></div>{% endfor %}</div>
+    <div class="barlist"><h3>视频编码</h3>{% for label,n in video_stats.codecs.most_common(8) %}<div class="barrow"><span class="barlabel">{{ label }}</span><div class="bartrack"><div class="barfill alt" style="width:{{ (n / (video_stats.total or 1) * 100) | round(1) }}%"></div></div><span class="barnum">{{ n }}</span></div>{% endfor %}</div>
+  </div></details>
+  <details class="statsec"><summary><span class="ic" data-icon="ph:books"></span> 分区分布</summary><div class="statsec-body"><div class="barlist">
+    {% for label,n in video_stats.libraries.most_common() %}<div class="barrow"><span class="barlabel">{{ label }}</span><div class="bartrack"><div class="barfill" style="width:{{ (n / (video_stats.total or 1) * 100) | round(1) }}%"></div></div><span class="barnum">{{ n }}</span></div>{% endfor %}
+  </div></div></details>
+  <details class="statsec"><summary><span class="ic" data-icon="ph:star-fill"></span> 个人评分分布</summary><div class="statsec-body"><div class="barlist">
+    {% for star in [5,4,3,2,1] %}{% set n=video_stats.ratings.get(star,0) %}<div class="barrow"><span class="barlabel">{{ star }} 星</span><div class="bartrack"><div class="barfill gold" style="width:{{ (n / (video_stats.rated or 1) * 100) | round(1) }}%"></div></div><span class="barnum">{{ n }}</span></div>{% endfor %}
+    <div class="barrow"><span class="barlabel">未评分</span><div class="bartrack"><div class="barfill dimf" style="width:{{ ((video_stats.total-video_stats.rated) / (video_stats.total or 1) * 100) | round(1) }}%"></div></div><span class="barnum">{{ video_stats.total-video_stats.rated }}</span></div>
+  </div></div></details>
+  <details class="statsec"><summary><span class="ic" data-icon="ph:clock-counter-clockwise"></span> 最常观看 / 最近观看</summary><div class="statsec-body">
+    <div class="barlist"><h3>最常观看 TOP5</h3>{% for video in video_stats.top_played %}<div class="barrow recent-row"><a class="barlabel stat-link" href="/video/{{ video.id }}/info">{{ video.title | truncate(28) }}</a><span class="barnum" style="margin-left:auto;">{{ video.play_seconds | durationfmt }} · {{ video.play_count }} 次</span></div>{% else %}<p class="hint">暂无观看记录</p>{% endfor %}</div>
+    <div class="barlist"><h3>最近观看</h3>{% for video in video_stats.recent %}<div class="barrow recent-row"><a class="barlabel stat-link" href="/video/{{ video.id }}/info">{{ video.title | truncate(28) }}</a><span class="barnum" style="margin-left:auto;">{{ video.last_played | timestampdate }}</span></div>{% else %}<p class="hint">暂无最近观看</p>{% endfor %}</div>
+  </div></details>
+</div>
+<div class="glass page-card" id="stats-image">
+  <h2 class="sec"><span class="ic" data-icon="ph:image"></span> 图片库统计</h2>
+  <p class="hint">图片库主体尚未实施，不以 0 值伪造统计。后续按方案展示图片数、相册/虚拟集合、格式、年代、容量、标签与评分；静态图/漫画/PDF 分开统计，不混用视频指标。</p>
 </div>
 
 <script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>

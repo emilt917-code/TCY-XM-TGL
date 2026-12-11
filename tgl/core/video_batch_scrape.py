@@ -9,6 +9,7 @@ import time
 import uuid
 
 from .video_scrapers import VideoScraperRegistry
+from .video_query import normalize_media_title, reusable_metadata, series_key, SERIES_PROVIDERS
 
 STATES = {"pending", "running", "ready", "review", "error", "cancelled"}
 HISTORY_LIMIT = 10
@@ -73,6 +74,9 @@ class VideoBatchScrapeRunner:
                 item.setdefault("applied_at", "")
                 item.setdefault("apply_status", "")
                 item.setdefault("apply_error", "")
+                video = self.vdb.get(int(item.get("video_id") or 0))
+                if video:
+                    item.setdefault("series_key", series_key(video, data.get("provider") or ""))
             return data
         except (OSError, ValueError):
             return _idle()
@@ -112,6 +116,32 @@ class VideoBatchScrapeRunner:
                 return data
             return next((item for item in data["history"] if item["id"] == batch_id), None)
 
+    def _reuse_bound(self, items, provider):
+        """只复用同系列已绑定资料，不跨作品。"""
+        if provider not in SERIES_PROVIDERS:
+            return
+        bound = {}
+        for video in self.vdb.all():
+            key = series_key(video, provider)
+            meta = reusable_metadata(video, provider)
+            if key and meta and key not in bound:
+                bound[key] = meta
+        for item in items:
+            meta = bound.get(item.get("series_key") or "")
+            if meta:
+                item.update(candidates=[meta], state="ready", confidence=98, reason="同系列已绑定资料复用")
+
+    @staticmethod
+    def _propagate_high_confidence(data, source):
+        key = source.get("series_key")
+        if not key or source.get("confidence", 0) < 95:
+            return
+        for item in data["items"]:
+            if item is source or item["state"] != "pending" or item.get("series_key") != key:
+                continue
+            item.update(candidates=source["candidates"], selected=0, state="ready",
+                        confidence=97, reason="同系列高置信候选复用")
+
     def start(self, provider: str, ids: list[int], apply_title: bool = False, download_poster: bool = True):
         with self._lock:
             if self._thread and self._thread.is_alive():
@@ -123,12 +153,17 @@ class VideoBatchScrapeRunner:
                 raise ValueError("没有可预览的视频")
             previous = self._read()
             token = uuid.uuid4().hex
+            items = []
+            for video in videos:
+                query = normalize_media_title(video["title"], provider, os.path.dirname(video["path"])) or video["title"]
+                items.append({"video_id": video["id"], "title": video["title"], "path": video["path"], "query": query,
+                              "series_key": series_key(video, provider), "state": "pending", "candidates": [],
+                              "selected": 0, "confidence": 0, "reason": "", "error": "",
+                              "applied_at": "", "apply_status": "", "apply_error": ""})
+            self._reuse_bound(items, provider)
             data = {"schema_version": 2, "id": uuid.uuid4().hex, "provider": provider, "status": "running",
                     "apply_title": bool(apply_title), "download_poster": bool(download_poster),
-                    "items": [{"video_id": v["id"], "title": v["title"], "path": v["path"], "query": v["title"],
-                               "state": "pending", "candidates": [], "selected": 0, "confidence": 0,
-                               "reason": "", "error": "", "applied_at": "", "apply_status": "", "apply_error": ""}
-                              for v in videos],
+                    "items": items,
                     "logs": [], "history": self._archive_current(previous),
                     "created_at": _now(), "updated_at": _now(), "run_token": token}
             self._log(data, f"创建 {len(videos)} 部预览")
@@ -194,6 +229,7 @@ class VideoBatchScrapeRunner:
                     if candidates:
                         item["confidence"], item["reason"] = match_confidence(query, candidates[0])
                         item["state"] = "ready" if item["confidence"] >= 95 else "review"
+                        self._propagate_high_confidence(data, item)
                     else:
                         item["state"] = "error"
                         item["error"] = "没有候选"
