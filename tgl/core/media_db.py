@@ -113,6 +113,16 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
         ):
             if name not in cols:
                 self.conn.execute(ddl)
+        # 存量回填（V04）：旧绑定的 TMDb/TVMaze 评分只存在 scrape_json 的 rating 键里，
+        # 新列全空导致站点评分排序无感；一次性回填，幂等（只回填 NULL 行）。
+        self.conn.execute("""UPDATE videos SET scrape_rating=json_extract(scrape_json,'$.rating'),
+            scrape_rating_scale=10.0, scrape_rating_votes=0, scrape_rating_source='tmdb'
+            WHERE scrape_rating IS NULL AND scrape_provider IN ('tmdb_movie','tmdb_tv')
+            AND json_valid(scrape_json) AND json_extract(scrape_json,'$.rating') IS NOT NULL""")
+        self.conn.execute("""UPDATE videos SET scrape_rating=json_extract(scrape_json,'$.rating'),
+            scrape_rating_scale=10.0, scrape_rating_votes=0, scrape_rating_source='tv_maze'
+            WHERE scrape_rating IS NULL AND scrape_provider='tv_maze'
+            AND json_valid(scrape_json) AND json_extract(scrape_json,'$.rating') IS NOT NULL""")
         self.conn.executescript("""
 CREATE TABLE IF NOT EXISTS video_playlists (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

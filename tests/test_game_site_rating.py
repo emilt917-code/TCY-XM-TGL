@@ -131,3 +131,44 @@ def test_site_rating_sort_and_filter(tmp_path):
     # 筛选：8 以上只剩 DLsite 归一 9.0
     filtered = client.get("/?sort=site_rating:desc&site_rating=8", follow_redirects=True).get_data(as_text=True)
     assert f"/game/{ids[0]}" in filtered and f"/game/{ids[1]}" not in filtered
+
+
+def test_dlsite_legacy_backfill_on_migration(tmp_path):
+    """存量 DLsite 评分回填：旧 dlsite_meta 只带 dl_rating 的记录，迁移后进 site_rating 列。"""
+    db, gid = _db(tmp_path)
+    # 模拟旧记录：只有 dlsite_meta JSON（无 rating_value 键），site_rating 为空
+    db._set(gid, dlsite_meta=json.dumps({"dl_rating": 4.68, "dl_rating_count": 1500}))
+    assert db.get_game(gid)["site_rating"] is None
+    db2 = GameDB(str(tmp_path / "games.db"))  # 重新打开触发迁移回填
+    row = db2.get_game(gid)
+    assert row["site_rating"] == 4.68 and row["site_rating_source"] == "dlsite"
+    assert row["site_rating_votes"] == 1500 and row["site_rating_scale"] == 5.0
+
+
+def test_steam_search_page_rating_fallback():
+    """appreviews 被劫持时走搜索页 tooltip 好评率（TCY 实机唯一可用路径）。"""
+    from tgl.core.fetchers.steam_fetcher import SteamFetcher
+    fetcher = SteamFetcher()
+
+    search_html = ('<a class="search_result_row" data-ds-appid="1091500">'
+                   '<span class="title">赛博朋克 2077</span>'
+                   '<span class="search_review_summary" data-tooltip-html="特别好评&lt;br&gt;此游戏的 3,777 篇用户评测中有 85% 为好评。"></span></a>')
+    calls = {"n": 0}
+
+    def fake_get(url, **kwargs):
+        calls["n"] += 1
+        if "appreviews" in url:
+            # 模拟实机劫持：302→HTML（requests 默认跟随后是商店首页 HTML）
+            resp = MagicMock(); resp.status_code = 200
+            resp.json.side_effect = ValueError("no json")
+            resp.text = "<html>store</html>"
+            return resp
+        resp = MagicMock(); resp.status_code = 200
+        resp.text = search_html
+        return resp
+
+    with patch("requests.get", side_effect=fake_get):
+        rating = fetcher._fetch_rating("1091500", "赛博朋克 2077")
+    assert calls["n"] == 2, "appreviews 失败后应再走搜索页"
+    assert rating["rating_value"] == 85.0 and rating["rating_votes"] == 3777
+    assert rating["rating_scale"] == 100.0 and rating["rating_source"] == "steam"

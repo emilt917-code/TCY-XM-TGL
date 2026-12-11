@@ -135,6 +135,13 @@ class GameDB:
                            ("site_rating_source", "ALTER TABLE games ADD COLUMN site_rating_source TEXT DEFAULT ''")):
             if _col not in cols:
                 self.conn.execute(_ddl)
+        # 存量回填（TCY 2026-12-11 实机反馈：排序没动静——旧抓取的 DLsite 评分只存在
+        # dlsite_meta JSON 里，新列全空）：一次性回填，幂等（只回填 NULL 行）。
+        self.conn.execute("""UPDATE games SET site_rating=json_extract(dlsite_meta,'$.dl_rating'),
+            site_rating_scale=5.0, site_rating_votes=COALESCE(json_extract(dlsite_meta,'$.dl_rating_count'),0),
+            site_rating_source='dlsite'
+            WHERE site_rating IS NULL AND json_valid(dlsite_meta)
+            AND json_extract(dlsite_meta,'$.dl_rating') IS NOT NULL""")
         # 自动主显示平台随可用数据校正；手动选择永不覆盖。旧版没有手动切换，
         # 因此历史 platform 默认 platform_manual=0，可修复曾被后抓平台覆盖的错误值。
         self._migrate_platform()

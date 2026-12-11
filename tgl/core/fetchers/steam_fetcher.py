@@ -9,6 +9,7 @@ import json
 import re
 
 import requests
+from urllib.parse import quote
 
 from . import BaseFetcher, FetchResult, FetcherRegistry
 
@@ -51,25 +52,61 @@ class SteamFetcher(BaseFetcher):
             meta["store_region"] = cc
             meta["requested_region"] = requested_cc
             meta["fetch_ts"] = int(__import__("time").time())
-            # 站点评分（V04 游戏库版）：Steam 好评率（0-100），失败静默留空不影响抓取
+            # 站点评分（V04 游戏库版）：优先官方 appreviews；被劫持/反爬 302 时
+            # 用搜索页 tooltip 好评率兜底（TCY 实机 2026-12-11：appreviews 全面 302，搜索页正常）。
+            # 两条路都失败则评分留空，不影响元数据抓取。
             try:
-                rev = requests.get(
-                    f"https://store.steampowered.com/appreviews/{appid}?json=1&language=schinese&purchase_type=all",
-                    proxies=proxies, timeout=20,
-                    headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
-                summary = (rev.json() or {}).get("query_summary") or {}
-                total = int(summary.get("total_reviews") or 0)
-                if total > 0:
-                    meta["rating_value"] = round(int(summary.get("total_positive") or 0) / total * 100, 1)
-                    meta["rating_scale"] = 100.0
-                    meta["rating_votes"] = total
-                    meta["rating_source"] = "steam"
+                rating = self._fetch_rating(appid, str(meta.get("title") or ""), proxies)
+                if rating:
+                    meta.update(rating)
             except Exception:
-                pass  # 评分接口失败不影响元数据抓取
+                pass
             return FetchResult(ok=True, platform=self.platform, code=code, meta=meta)
 
         return FetchResult(ok=False, platform=self.platform, code=code,
                          error="Steam 各区域均未返回有效数据（疑似无效或已下架）")
+
+    def _fetch_rating(self, appid: str, title: str, proxies=None) -> dict | None:
+        """返回 {rating_value, rating_scale, rating_votes, rating_source} 或 None。
+
+        路径 1：官方 appreviews JSON（需网络直通 Steam）。
+        路径 2：搜索页 data-tooltip-html 好评率（TCY 实机唯一可用路径；按游戏名搜索后
+        匹配 data-ds-appid 行，兼容中文「N 篇」与英文「N user reviews」格式）。"""
+        h = {"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"}
+        try:
+            rev = requests.get(
+                f"https://store.steampowered.com/appreviews/{appid}?json=1&language=schinese&purchase_type=all",
+                proxies=proxies, timeout=20, headers=h)
+            summary = (rev.json() or {}).get("query_summary") or {}
+            total = int(summary.get("total_reviews") or 0)
+            if total > 0:
+                return {"rating_value": round(int(summary.get("total_positive") or 0) / total * 100, 1),
+                        "rating_scale": 100.0, "rating_votes": total, "rating_source": "steam"}
+        except Exception:
+            pass
+        term = quote(title or appid)
+        try:
+            r = requests.get(f"https://store.steampowered.com/search/?term={term}&l=schinese",
+                             proxies=proxies, timeout=20, headers=h)
+            import html as _html
+            for chunk in re.split(r'<a class="search_result_row', r.text)[1:]:
+                m_id = re.search(r'data-ds-appid="([\d,]+)"', chunk)
+                m_tip = re.search(r'data-tooltip-html="([^"]+)"', chunk)
+                if not (m_id and m_tip):
+                    continue
+                if appid not in [x.strip() for x in m_id.group(1).split(",")]:
+                    continue
+                tip = _html.unescape(m_tip.group(1))
+                mp = re.search(r"(\d+)\s*%", tip)
+                if not mp:
+                    continue
+                mv = re.search(r"([\d,]+)\s*(?:篇|user reviews)", tip)
+                votes = int(mv.group(1).replace(",", "")) if mv else 0
+                return {"rating_value": float(mp.group(1)), "rating_scale": 100.0,
+                        "rating_votes": votes, "rating_source": "steam"}
+        except Exception:
+            pass
+        return None
 
     def parse(self, raw: str) -> dict:
         d = json.loads(raw)
