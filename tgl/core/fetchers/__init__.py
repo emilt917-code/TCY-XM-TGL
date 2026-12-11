@@ -13,6 +13,7 @@ import threading
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from ..paths import data_file
@@ -38,21 +39,24 @@ class BaseFetcher(ABC):
     def __init__(self):
         self._last_request = 0.0
         self._lock = threading.Lock()
-        self._cache_file = data_file(f"fetch_cache_{self.platform}.json")
+        # data_file 返回 str；此前直接调用 read_text/write_text 会被静默
+        # except 吞掉，导致缓存实际从未落盘。统一转为 Path。
+        self._cache_file = Path(data_file(f"fetch_cache_{self.platform}.json"))
         self._cache: dict[str, dict] = self._load_cache()
 
     def _load_cache(self) -> dict[str, dict]:
         try:
-            return json.loads(self._cache_file.read_text(encoding="utf-8"))
+            value = json.loads(self._cache_file.read_text(encoding="utf-8"))
+            return value if isinstance(value, dict) else {}
         except Exception:
             return {}
 
     def _save_cache(self):
         try:
-            self._cache_file.write_text(
-                json.dumps(self._cache, ensure_ascii=False, indent=1),
-                encoding="utf-8",
-            )
+            temporary = self._cache_file.with_name(self._cache_file.name + ".tmp")
+            temporary.write_text(json.dumps(self._cache, ensure_ascii=False, indent=1),
+                                 encoding="utf-8")
+            temporary.replace(self._cache_file)
         except Exception:
             pass
 
@@ -66,11 +70,13 @@ class BaseFetcher(ABC):
             self._last_request = time.monotonic()
 
     def _get_cached(self, code: str) -> dict | None:
-        return self._cache.get(code)
+        with self._lock:
+            return self._cache.get(code)
 
     def _set_cached(self, code: str, meta: dict):
-        self._cache[code] = meta
-        self._save_cache()
+        with self._lock:
+            self._cache[code] = meta
+            self._save_cache()
 
     @abstractmethod
     def fetch(self, code: str, **kwargs) -> FetchResult:
@@ -113,7 +119,14 @@ class BaseFetcher(ABC):
                 self._throttle()
                 result = self.fetch(code, **kwargs)
                 if result.ok:
-                    self._set_cached(cache_key, result.meta)
+                    # 空搜索结果是有效响应，但绝不能永久缓存：反爬页、
+                    # 登录页或站点结构变化曾导致空候选，网络恢复后必须能
+                    # 立即重新搜索。非空详情/候选仍按原策略永久缓存。
+                    empty_search = (isinstance(result.meta, dict)
+                                    and "candidates" in result.meta
+                                    and not result.meta["candidates"])
+                    if not empty_search:
+                        self._set_cached(cache_key, result.meta)
                     return result
                 last_error = result.error
                 # 特定错误不重试（如 404 作品不存在）

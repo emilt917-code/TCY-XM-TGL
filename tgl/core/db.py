@@ -525,9 +525,15 @@ class GameDB:
         out = []
         for r in rows:
             d = dict(r)
-            d["codes"] = json.loads(d["codes"])
-            d["tags"] = json.loads(d["tags"])
-            d["exe_candidates"] = json.loads(d["exe_candidates"])
+            # 单条历史/损坏记录不能把整个游戏墙拖成 500；坏字段按未采集
+            # 降级，其它字段与记录仍正常展示，重扫可重建自动字段。
+            for column, default, expected in (("codes", {}, dict), ("tags", [], list),
+                                               ("exe_candidates", [], list)):
+                try:
+                    value = json.loads(d.get(column) or "")
+                except (TypeError, ValueError):
+                    value = default
+                d[column] = value if isinstance(value, expected) else default
             # 有效下载日期：手写优先（date_scan 保留扫描原值）；A2 同款原则——人工数据不被扫描覆盖
             d["date_scan"] = d.get("date") or ""
             if d.get("date_manual"):
@@ -542,8 +548,9 @@ class GameDB:
             d["tags_scan"] = list(d["tags"] or [])   # 此处 tags 已解析为 list
             if d.get("tags_manual"):
                 try:
-                    d["tags"] = json.loads(d["tags_manual"])
-                except ValueError:
+                    manual_tags = json.loads(d["tags_manual"])
+                    d["tags"] = manual_tags if isinstance(manual_tags, list) else d["tags_scan"]
+                except (TypeError, ValueError):
                     d["tags"] = d["tags_scan"]
             out.append(d)
         return out

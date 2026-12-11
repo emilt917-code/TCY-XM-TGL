@@ -38,6 +38,25 @@ def _save(items: list):
     os.replace(tmp, _index_path())
 
 
+def _entry_path(tid: str) -> str:
+    """回收站条目路径：只接受单层目录名，禁止绝对路径和 ``..`` 穿越。
+
+    ``purge`` 的 tid 来自 HTTP 表单，不能像普通内部 ID 一样直接拼进
+    ``rmtree``。视频回收站已有同类校验；这里同时拒绝两种路径分隔符，
+    保证 Windows 与 POSIX 行为一致。
+    """
+    value = str(tid or "")
+    if (not value or value in {".", ".."} or os.path.isabs(value)
+            or "/" in value or "\\" in value or value != os.path.basename(value)
+            or value in {"index.json", "video.json"} or value.endswith("_video")):
+        raise ValueError("游戏回收站项无效")
+    root = os.path.realpath(_dir())
+    path = os.path.realpath(os.path.join(root, value))
+    if os.path.dirname(path) != root:
+        raise ValueError("游戏回收站项越界")
+    return path
+
+
 def _source_intact(trash_tid: str) -> bool:
     """orphan 半成品的源目录是否还完整（TCY 2026-12-05 实机：跨盘 copy 半途，
     源目录游戏仍在，可回收站只有碎片）。从 running_deletes.json 反查 target 判断。
@@ -111,17 +130,21 @@ def restore(tid: str, db) -> str:
 def purge(tid: str):
     """彻底删除单项（真正不可恢复）。"""
     items = _load()
-    path = os.path.join(_dir(), tid)
+    path = _entry_path(tid)
     if os.path.isdir(path):
         shutil.rmtree(path, ignore_errors=True)
     _save([x for x in items if x["id"] != tid])
 
 
 def purge_all() -> int:
-    """清空回收站，返回清理项数。"""
-    items = _load()
+    """清空游戏回收站（含中断产生的 orphan 目录），返回清理项数。
+
+    视频条目有独立 manifest 和数据库级联，必须由 video_trash.purge_all
+    处理，这里明确跳过，不能按普通目录 rmtree。
+    """
+    items = list_items()
     for it in items:
-        path = os.path.join(_dir(), it["id"])
+        path = _entry_path(it["id"])
         if os.path.isdir(path):
             shutil.rmtree(path, ignore_errors=True)
     _save([])

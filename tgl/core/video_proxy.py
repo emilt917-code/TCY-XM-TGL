@@ -32,6 +32,7 @@ class VideoProxyRunner:
         self._lock = threading.RLock()
         self._thread = None
         self._process = None
+        self._current_video_id = None
         self._cancel = set()
 
     @staticmethod
@@ -93,6 +94,7 @@ class VideoProxyRunner:
             data = {"status": "running", "error": "", **self._identity(video), "created_at": time.time()}
             self._write(manifest, data)
             self._cancel.discard(video_id)
+            self._current_video_id = video_id
             self._thread = threading.Thread(target=self._run, args=(video_id, video["path"], output, manifest, temp),
                                             daemon=True, name=f"tgl-video-proxy-{video_id}")
             self._thread.start()
@@ -132,6 +134,7 @@ class VideoProxyRunner:
             data["error"] = "已取消，原始视频未修改" if cancelled else error
             self._write(manifest, data)
             self._process = None
+            self._current_video_id = None
             self._cancel.discard(video_id)
 
     def cancel(self, video_id):
@@ -139,6 +142,12 @@ class VideoProxyRunner:
             self._cancel.add(video_id)
             if self._process and self._process.poll() is None:
                 self._process.terminate()
+
+    def cancel_all(self):
+        """退出前停止当前转码；原始视频不变，临时产物按既有状态机收尾。"""
+        with self._lock:
+            if self._thread and self._thread.is_alive() and self._current_video_id is not None:
+                self.cancel(self._current_video_id)
 
     def media_path(self, video_id):
         video = self.vdb.get(video_id)

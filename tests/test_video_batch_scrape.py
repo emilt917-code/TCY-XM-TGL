@@ -240,7 +240,9 @@ def test_apply_background_progress_and_failure_continues(tmp_path, monkeypatch):
         return FetchResult(ok=True, platform=provider, code=ident, meta=candidate(ident))
 
     with patch.object(VideoScraperRegistry, "details", classmethod(fake_details)), \
-         patch("tgl.web.app.download_video_poster", return_value=("empty", "无图", "")):
+         patch("tgl.web.app.download_video_poster", return_value=("empty", "无图", "")), \
+         patch.object(AutoJavScraper, "rating_completion", lambda self, code, meta: meta):
+        # 本测试目标是后台进度/失败继续，不让 JavDB 评分补全变成真实联网测试。
         started = client.post("/api/video_batch_scrape/apply_start", json={"video_ids": [1, 2]})
         assert started.status_code == 200 and started.get_json()["count"] == 2
         assert runner.status()["applying"]

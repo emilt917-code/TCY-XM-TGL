@@ -3,6 +3,9 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
+import threading
+import time
 
 DEFAULTS = {
     "scan_root": "",        # 单根（旧版兼容；scan_roots 优先）
@@ -13,6 +16,9 @@ DEFAULTS = {
     "mtool_path": "",
     "port": 8081,
     "dlsite_cookie": "",
+    "tmdb_api_key": "",
+    "javdb_base_url": "https://javdb.com",
+    "proxy": "",                # JavDB 等显式联网抓取代理；支持省略 http://
     "batch_platforms": ["dlsite"],  # 批量抓取平台（启动时记住上次勾选；FANZA 仅手动）
     "library_platforms": [],        # 顶部平台库范围：[]=总库；多选并集；none=未识别（独立普通筛选）
     "active_library": "game",       # 当前媒体库：game/video（image 后续）
@@ -30,23 +36,67 @@ class Settings:
     def __init__(self, path: str):
         self.path = path
         self.data = dict(DEFAULTS)
+        self._lock = threading.RLock()
+        self.load_warning = ""
         self.load()
 
+    @staticmethod
+    def _read_dict(path: str) -> dict:
+        with open(path, encoding="utf-8") as f:
+            value = json.load(f)
+        if not isinstance(value, dict):
+            raise ValueError("设置文件顶层必须是 JSON 对象")
+        return value
+
     def load(self):
-        if os.path.exists(self.path):
+        with self._lock:
+            if not os.path.exists(self.path):
+                return
             try:
-                with open(self.path, encoding="utf-8") as f:
-                    self.data.update(json.load(f))
-            except (OSError, ValueError):
+                self.data.update(self._read_dict(self.path))
+                return
+            except (OSError, ValueError, TypeError) as exc:
+                main_error = exc
+            # 原子替换前的最后一份好设置可兜底；不能让一次断电把扫描根、
+            # cookie 等全部静默重置。备份不可用时保留坏文件供人工恢复。
+            backup = self.path + ".bak"
+            try:
+                recovered = self._read_dict(backup)
+            except (OSError, ValueError, TypeError):
+                recovered = None
+            if recovered is not None:
+                self.data.update(recovered)
+                self.load_warning = "设置文件损坏，已从最近备份恢复；原损坏文件已保留。"
+            else:
+                self.load_warning = f"设置文件无法读取（{main_error}），已暂时使用默认值；原文件已保留，请人工核对。"
+            try:
+                quarantine = self.path + ".corrupt-" + time.strftime("%Y%m%d-%H%M%S")
+                os.replace(self.path, quarantine)
+            except OSError:
                 pass
 
     def save(self):
-        with open(self.path, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, ensure_ascii=False, indent=1)
+        with self._lock:
+            directory = os.path.dirname(os.path.abspath(self.path))
+            os.makedirs(directory, exist_ok=True)
+            temporary = self.path + ".tmp"
+            with open(temporary, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, ensure_ascii=False, indent=1)
+                f.flush()
+                os.fsync(f.fileno())
+            # 仅备份当前可解析的旧文件，避免把损坏内容循环复制成“备份”。
+            try:
+                self._read_dict(self.path)
+                shutil.copy2(self.path, self.path + ".bak")
+            except (OSError, ValueError, TypeError):
+                pass
+            os.replace(temporary, self.path)
 
     def get(self, key: str):
-        return self.data.get(key, DEFAULTS.get(key))
+        with self._lock:
+            return self.data.get(key, DEFAULTS.get(key))
 
     def update(self, **fields):
-        self.data.update(fields)
-        self.save()
+        with self._lock:
+            self.data.update(fields)
+            self.save()

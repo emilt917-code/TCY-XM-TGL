@@ -2,6 +2,7 @@
 {% block title %}设置{% endblock %}
 {% block content %}
 <h1>设置</h1>
+{% if settings_warning %}<div class="glass page-card warn" role="alert">{{ settings_warning }}</div>{% endif %}
 
 <form method="post" id="settings-form" enctype="multipart/form-data">
 <div class="glass page-card settings-library-section" id="settings-game">

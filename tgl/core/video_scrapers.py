@@ -83,6 +83,7 @@ class TmdbScraper(VideoScraper):
     min_interval = .35
 
     def __init__(self, media_type="movie", settings=None):
+        self.platform = f"tmdb_{media_type}"
         super().__init__()
         self.media_type = media_type
         self.provider_name = f"tmdb_{media_type}"
@@ -140,6 +141,8 @@ class TmdbScraper(VideoScraper):
 
 
 class TvMazeScraper(VideoScraper):
+    platform = "tv_maze"
+
     min_interval = .5
 
     def _convert(self, show):
@@ -165,6 +168,8 @@ class TvMazeScraper(VideoScraper):
 
 
 class AniListScraper(VideoScraper):
+    platform = "anilist"
+
     min_interval = 1.0
     endpoint = "https://graphql.anilist.co"
     fields = "id title{romaji english native} startDate{year month day} coverImage{large} genres averageScore description(asHtml:false) siteUrl studios(isMain:true){nodes{name}}"
@@ -202,6 +207,7 @@ class AniListScraper(VideoScraper):
 
 
 class JavDbScraper(VideoScraper):
+    platform = "javdb"
     min_interval = 3.0
     # 403 类连续失败熔断：避免批量时每部都白打一次请求（TCY 实机 javdb 常态 403）。
     BREAK_THRESHOLD = 3
@@ -219,8 +225,22 @@ class JavDbScraper(VideoScraper):
             raise ValueError("JavDB 域名只能是站点根地址")
 
     def _proxy_dict(self):
-        proxy = (self.settings.get("proxy") if self.settings else "") or ""
+        proxy = str((self.settings.get("proxy") if self.settings else "") or "").strip()
+        if proxy and "://" not in proxy:
+            proxy = "http://" + proxy   # 设置页允许填 127.0.0.1:6696
         return {"http": proxy, "https": proxy} if proxy else None
+
+    @staticmethod
+    def _is_login_page(raw, final_url=""):
+        """JavDB 对部分数据中心出口 302 到登录页，不能误报成“无候选”。"""
+        return "/login" in str(final_url or "") or (
+            'name="username"' in raw and 'name="password"' in raw and "login" in raw.lower())
+
+    def _failure(self, message):
+        JavDbScraper._fail_streak += 1
+        if JavDbScraper._fail_streak >= JavDbScraper.BREAK_THRESHOLD:
+            JavDbScraper._blocked_until = time.time() + JavDbScraper.BREAK_COOLDOWN
+        return ValueError(message)
 
     def _curl_cffi_get(self, url):
         """curl_cffi 模拟真实浏览器 TLS 指纹（TCY 2026-12-11 批准，wheel 2MB）；
@@ -228,7 +248,9 @@ class JavDbScraper(VideoScraper):
         try:
             from curl_cffi import requests as curl_requests
         except ImportError:
+            self._last_curl_error = "curl_cffi 未安装"
             return None
+        self._last_curl_error = ""
         # 实机网络对 javdb 间歇 reset/超时（单次成功率约 75%），内部重试 3 次大幅提升稳定性
         for attempt in range(3):
             try:
@@ -238,30 +260,47 @@ class JavDbScraper(VideoScraper):
                                       proxies=self._proxy_dict(),
                                       headers={"Accept-Language": "zh-CN,zh;q=0.9"})
                 if r.status_code == 200 and "Just a moment" not in r.text:
+                    if self._is_login_page(r.text, getattr(r, "url", "")):
+                        self._last_curl_error = "当前出口被 JavDB 跳转登录页"
+                        break
                     JavDbScraper._fail_streak = 0
                     return r.text
+                self._last_curl_error = f"HTTP {r.status_code} / Cloudflare 挑战页"
                 time.sleep(2)
-            except Exception:
+            except Exception as exc:
+                self._last_curl_error = f"{type(exc).__name__}: {str(exc)[:160]}"
                 time.sleep(2)
         return None
 
     def _request(self, url):
         if time.time() < JavDbScraper._blocked_until:
             raise ValueError("JavDB 已熔断（连续多次失败），本轮跳过；稍后自动恢复")
-        response = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
+        try:
+            response = requests.get(url, timeout=20, proxies=self._proxy_dict(),
+                                    headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
+        except requests.RequestException as exc:
+            # 直连 reset/超时也是 curl_cffi 的适用场景；旧代码只有收到
+            # 403 响应才走指纹回退，网络异常会错误地直接拉起 Chrome。
+            fingerprint = self._curl_cffi_get(url)
+            if fingerprint and "Just a moment" not in fingerprint:
+                return fingerprint
+            raise self._failure(
+                f"JavDB 请求失败：{str(exc)[:160]}；curl_cffi 回退也失败："
+                f"{self._last_curl_error or '未返回页面'}") from exc
         is_challenge = response.status_code in (401, 403, 503) or "Just a moment" in response.text
         if is_challenge:
             # TLS 指纹被 CF 拦（403 或 200 挑战页）→ curl_cffi 指纹模拟 → 浏览器兜底（三级回退）
             fingerprint = self._curl_cffi_get(url)
             if fingerprint and "Just a moment" not in fingerprint:
                 return fingerprint
-            JavDbScraper._fail_streak += 1
-            if JavDbScraper._fail_streak >= JavDbScraper.BREAK_THRESHOLD:
-                JavDbScraper._blocked_until = time.time() + JavDbScraper.BREAK_COOLDOWN
-            raise ValueError(f"JavDB 返回 HTTP {response.status_code}（可能有地区或反爬限制），不自动换镜像绕过")
+            raise self._failure(
+                f"JavDB 返回 HTTP {response.status_code}；curl_cffi："
+                f"{self._last_curl_error or '未返回可用页面'}（不自动换镜像绕过）")
         JavDbScraper._fail_streak = 0
         response.raise_for_status()
         response.encoding = "utf-8"
+        if self._is_login_page(response.text, getattr(response, "url", "")):
+            raise self._failure("JavDB 当前出口跳转登录页，搜索需要登录态；请更换代理出口或粘贴详情页 HTML 离线绑定")
         return response.text
 
     def _request_with_browser_fallback(self, url):
@@ -280,6 +319,9 @@ class JavDbScraper(VideoScraper):
                 raise ValueError(f"{http_error}；浏览器自动获取也失败：{browser_error}") from browser_error
             if "Just a moment" in raw or "cf-challenge" in raw:
                 raise ValueError("浏览器自动获取也遇到 Cloudflare 验证页")
+            if self._is_login_page(raw, url):
+                raise ValueError("JavDB 当前出口要求登录；请更换代理出口或粘贴详情页 HTML 离线绑定")
+            JavDbScraper._fail_streak = 0
             return raw
 
     @staticmethod
@@ -371,14 +413,16 @@ class JavDbScraper(VideoScraper):
 
 
 class JavBusScraper(JavDbScraper):
+    platform = "javbus"
     min_interval = 2.0
 
-    def __init__(self, base_url="https://www.javbus.com", browser_path=""):
-        super().__init__(base_url)
+    def __init__(self, base_url="https://www.javbus.com", browser_path="", settings=None):
+        super().__init__(base_url, settings)
         self.browser_path = str(browser_path or "").strip()
 
     def _http_request(self, url):
-        response = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
+        response = requests.get(url, timeout=20, proxies=self._proxy_dict(),
+                                headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
         if response.status_code in (401, 403, 503):
             raise ValueError(f"JavBus 返回 HTTP {response.status_code}，不自动绕过验证")
         response.raise_for_status()
@@ -493,12 +537,13 @@ class JavBusScraper(JavDbScraper):
 class AutoJavScraper(VideoScraper):
     """JAV 自动聚合（TCY 2026-12-11 拍板）：JavBus 主源，JavDB 补候选与评分；
     用户只需关心批量/单独刮削与要不要封面，不用分辨源。"""
+    platform = "auto_jav"
     min_interval = 2.0
 
     def __init__(self, settings=None):
         super().__init__()
         self.settings = settings
-        self._javbus = JavBusScraper()
+        self._javbus = JavBusScraper(settings=settings)
         self._javdb = JavDbScraper(settings.get("javdb_base_url") if settings else "https://javdb.com", settings)
 
     def search(self, query):
@@ -576,7 +621,7 @@ class VideoScraperRegistry:
         if provider == "javdb":
             return JavDbScraper(settings.get("javdb_base_url") if settings else "https://javdb.com", settings)
         if provider == "javbus":
-            return JavBusScraper()
+            return JavBusScraper(settings=settings)
         if provider == "auto_jav":
             return AutoJavScraper(settings)
         raise ValueError("未知视频数据源")

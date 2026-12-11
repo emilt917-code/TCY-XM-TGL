@@ -1,0 +1,4 @@
+# Development/build only. Runtime dependencies stay in requirements.txt.
+-r requirements.txt
+pyinstaller
+pytest

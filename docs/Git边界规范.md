@@ -7,7 +7,7 @@
 
 ### ✅ 该入库（项目源码资产）
 - 源代码：`tgl/`、`*.py`、`*.html`、`*.css`、`*.js`、静态资源（icons/图片）
-- 构建配置：`TGL.spec`（PyInstaller 打包配置，**入库以复现构建**）、`build_win.bat`、`requirements.txt`
+- 构建配置：`TGL.spec`（PyInstaller 打包配置，**入库以复现构建**）、`build_win.bat`、`requirements.txt`、`requirements-dev.txt`
 - 项目文档：`README.md`、`CHANGELOG.md`、`docs/Issues.md`、`docs/基建同步清单.md`、本文件
 - 协作规范：`LICENSE`、`.gitignore`
 

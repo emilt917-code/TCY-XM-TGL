@@ -61,7 +61,7 @@ class ScanRunner:
             whitelist = ["MTool", "SpoilerAL", "ntlea", "游戏转区",
                          "RPGVXAce", "crass", ".accelerate", "存档修改器"]
             whitelist += self.settings.get("whitelist_extra") or []
-            extra = whitelist + (self.settings.get("whitelist_extra") or [])
+            extra = whitelist
             seen: set[str] = set()
             done = 0
             skipped = 0

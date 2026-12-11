@@ -13,7 +13,7 @@ python --version
 if not exist .venv (
     python -m venv .venv
 )
-.venv\Scripts\python -m pip install -i https://mirrors.aliyun.com/pypi/simple/ -r requirements.txt
+.venv\Scripts\python -m pip install -i https://mirrors.aliyun.com/pypi/simple/ -r requirements-dev.txt
 taskkill /f /im TGL.exe >nul 2>nul
 REM Media binaries bundled: prepare official x64 assets if missing; abort on failure (no fake complete package).
 if not exist vendor\mpv.exe goto prepare_media

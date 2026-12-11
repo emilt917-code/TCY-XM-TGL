@@ -1,7 +1,7 @@
 """TGL Flask 应用工厂与路由。"""
 from __future__ import annotations
 import sqlite3
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import json
 import os
@@ -429,6 +429,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     # ------------------------------------------------ 安全：POST 来源校验（S1+B1 缓解）
     @app.before_request
     def _check_origin():
+        # 本机服务只接受本机 Host。否则 DNS rebinding 下攻击页面的 Host/Origin
+        # 会同时变成攻击者域名，仅比较 Origin==Host 等于没有校验。
+        local_names = {"127.0.0.1", "localhost", "::1"}
+        # 只认本机 hostname；端口以当前监听为准，不跟设置里的旧端口绑定，
+        # 否则导入另一台机器的备份后会把当前本机页面也拒掉。
+        if urlsplit(f"//{request.host}").hostname not in local_names:
+            return jsonify({"ok": False, "message": "非本机 Host 请求被拒绝"}), 403
         if request.method != "POST":
             return None
         # B1（2026-12-05）：Sec-Fetch-Site 优先——现代浏览器必带，
@@ -439,10 +446,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         origin = request.headers.get("Origin")
         if not origin:
             return None   # 无 Origin 且 Sec-Fetch-Site 同源/缺失：传统提交/非浏览器放行
-        port = int(settings.get("port") or 8081)
-        allowed = {f"http://127.0.0.1:{port}", f"http://localhost:{port}",
-                   f"http://{request.host}"}
-        if origin.rstrip("/") not in allowed:
+        parsed_origin = urlsplit(origin)
+        if parsed_origin.scheme != "http" or parsed_origin.hostname not in local_names:
             return jsonify({"ok": False, "message": "来源被拒绝"}), 403
         return None
 
@@ -525,14 +530,16 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         play_status_sel = [p for p in request.args.getlist("play_status") if p]
         # 顶部平台库是独立范围，不属于普通筛选；旧 ?platform= 链接兼容映射一次。
         scope_allowed = {"dlsite", "steam", "fanza", "vndb", "none"}
+        library_platforms = [p for p in (settings.get("library_platforms") or [])
+                             if p in scope_allowed]
+        # 旧 ?platform= 链接只对本次请求生效。GET 必须保持只读，不能因打开
+        # 旧书签/空参数而覆盖用户在设置里保存的平台库范围。
         if "platform" in request.args:
             legacy = request.args.get("platform", "").strip()
             if not legacy:
-                settings.update(library_platforms=[])
+                library_platforms = []
             elif legacy in scope_allowed:
-                settings.update(library_platforms=[legacy])
-        library_platforms = [p for p in (settings.get("library_platforms") or [])
-                             if p in scope_allowed]
+                library_platforms = [legacy]
         if "none" in library_platforms and len(library_platforms) > 1:
             library_platforms = ["none"]
         rating_min = request.args.get("rating", "", type=str).strip()
@@ -2232,7 +2239,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                scanning=_scan_runner.running,
                                recovery_queue=recovery_mod.load_queue(),
                                trash_items=trash_mod.list_items(),
-                               video_trash_items=video_trash.list_items())
+                               video_trash_items=video_trash.list_items(),
+                               settings_warning=settings.load_warning)
 
     @app.route("/api/media_shortcuts", methods=["POST"])
     def api_media_shortcuts():
@@ -2310,7 +2318,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         # TCY 2026-12-05：日志显示对象名而非纯数字 tid（purge 后 index 删掉取不到，先取）
         it = next((x for x in trash_mod.list_items() if x["id"] == tid), None)
         name = (it.get("folder_name") or it.get("orig_path") or tid) if it else tid
-        trash_mod.purge(tid)
+        try:
+            trash_mod.purge(tid)
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
         oplog.log("TRASH", f"彻底删除回收站项：{name}")
         return jsonify({"ok": True, "message": "已彻底删除（不可恢复）"})
 
@@ -2700,11 +2711,21 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/shutdown", methods=["POST"])
     def api_shutdown():
-        func = request.environ.get("werkzeug.server.shutdown")
-        threading.Timer(0.5, lambda: os._exit(0)).start()
-        if func:
-            func()
-        return jsonify({"ok": True, "message": "TGL 正在退出"})
+        latest_delete = _delete_runner.latest()
+        if latest_delete and latest_delete.get("state") in {"pending", "running"}:
+            return jsonify({"ok": False,
+                            "message": "删除任务正在移动文件，请等待完成后再退出，避免跨盘复制中断"}), 409
+        # Werkzeug 已移除 request.environ 的 shutdown 回调。先通知可取消
+        # 任务收尾，再退出本机进程；硬退出只作为最后的进程退出手段。
+        _scan_runner.stop()
+        _video_scan_runner.stop()
+        video_batch_scraper.stop()
+        if _batch_runner:
+            _batch_runner.stop()
+        video_proxy_runner.cancel_all()
+        oplog.log("SHUTDOWN", "已请求扫描/批量任务/代理转码停止，服务即将退出")
+        threading.Timer(1.5, lambda: os._exit(0)).start()
+        return jsonify({"ok": True, "message": "TGL 正在退出；后台任务已收到停止请求"})
 
     @app.route("/api/cover_from_dlsite/<int:game_id>", methods=["POST"])
     def api_cover_from_dlsite(game_id: int):
@@ -3453,22 +3474,86 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         import zipfile
         path = data_file(_FULL_EXPORT)
         legacy = data_file(_FULL_EXPORT_JSON)
+        cover_members = []
         if os.path.isfile(path):
             with zipfile.ZipFile(path) as z:
-                for m in z.namelist():   # 防 zip-slip：只收根下 JSON 与 covers/ 图像
-                    norm = os.path.normpath(m)
+                infos = z.infolist()
+                json_info = None
+                total_cover_bytes = 0
+                for info in infos:
+                    # zip 固定使用 /，恶意包也可能写 \\；先统一再判断，
+                    # 只收根下 JSON 与 covers/ 单层图片，绝不 extractall。
+                    norm = os.path.normpath(info.filename.replace("\\", "/")).replace("\\", "/")
                     if norm.startswith("..") or os.path.isabs(norm):
+                        return jsonify({"ok": False, "message": "zip 内含非法路径，已拒绝"}), 400
+                    if info.is_dir() and norm.rstrip("/") == "covers":
+                        continue
+                    if norm == _FULL_EXPORT_JSON and not info.is_dir():
+                        json_info = info
+                        continue
+                    base = os.path.basename(norm)
+                    ext = os.path.splitext(base)[1].lower()
+                    if (not norm.startswith("covers/") or norm != f"covers/{base}"
+                            or ext not in covers.IMAGE_EXTS or info.is_dir()
+                            or ((info.external_attr >> 16) & 0o170000) == 0o120000):
                         return jsonify({"ok": False,
-                                        "message": "zip 内含非法路径，已拒绝"}), 400
-                z.extractall(data_file("."))
-            src = legacy
+                                        "message": f"zip 含非导出成员，已拒绝：{info.filename[:120]}"}), 400
+                    total_cover_bytes += info.file_size
+                    if info.file_size > 25 * 1024 * 1024 or total_cover_bytes > 2 * 1024 ** 3:
+                        return jsonify({"ok": False, "message": "zip 封面体积超过安全上限"}), 400
+                    cover_members.append((info, base))
+                if json_info is None:
+                    return jsonify({"ok": False, "message": "zip 缺少全量导出 JSON"}), 400
+                if json_info.file_size > 64 * 1024 * 1024:
+                    return jsonify({"ok": False, "message": "全量导出 JSON 超过 64MB 上限"}), 400
+                try:
+                    payload = _json.loads(z.read(json_info).decode("utf-8"))
+                except (UnicodeError, ValueError) as exc:
+                    return jsonify({"ok": False, "message": f"导出 JSON 无法解析：{exc}"}), 400
         elif os.path.isfile(legacy):
-            src = legacy
+            try:
+                with open(legacy, encoding="utf-8") as f:
+                    payload = _json.load(f)
+            except (OSError, ValueError) as exc:
+                return jsonify({"ok": False, "message": f"导出 JSON 无法解析：{exc}"}), 400
         else:
             return jsonify({"ok": False,
                             "message": "工具目录没有 TGL全量导出.zip，请先导出"}), 400
-        with open(src, encoding="utf-8") as f:
-            payload = _json.load(f)
+        if not isinstance(payload, dict):
+            return jsonify({"ok": False, "message": "全量导出顶层必须是 JSON 对象"}), 400
+
+        # 覆盖任何数据前保留最近一份可恢复现场。数据库用 SQLite 在线
+        # backup，避免直接复制到一半写中的 db；同名封面也一起备份。
+        import shutil as _shutil
+        backup_root = data_file("import_full_backup")
+        staging = backup_root + ".tmp"
+        _shutil.rmtree(staging, ignore_errors=True)
+        os.makedirs(staging, exist_ok=True)
+        with db.conn._lock:
+            db.conn._conn.commit()
+            backup_conn = sqlite3.connect(os.path.join(staging, "tgl.db"))
+            try:
+                db.conn._conn.backup(backup_conn)
+            finally:
+                backup_conn.close()
+        if os.path.isfile(settings.path):
+            _shutil.copy2(settings.path, os.path.join(staging, "tgl_settings.json"))
+        for _info, base in cover_members:
+            current = data_file(os.path.join("covers", base))
+            if os.path.isfile(current):
+                os.makedirs(os.path.join(staging, "covers"), exist_ok=True)
+                _shutil.copy2(current, os.path.join(staging, "covers", base))
+        _shutil.rmtree(backup_root, ignore_errors=True)
+        os.replace(staging, backup_root)
+        if cover_members:
+            with zipfile.ZipFile(path) as z:
+                for info, base in cover_members:
+                    target = data_file(os.path.join("covers", base))
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
+                    temporary = target + ".tmp"
+                    with z.open(info) as source, open(temporary, "wb") as out:
+                        _shutil.copyfileobj(source, out, 1024 * 1024)
+                    os.replace(temporary, target)
         st = payload.get("settings") or {}
         if st:
             settings.update(**{k: v for k, v in st.items()
@@ -3581,6 +3666,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             msg += " + 全局设置（含扫描根目录/白名单/MTool/cookie）"
         if missing or video_missing:
             msg += f"（游戏 {len(missing)} 款、视频 {video_missing} 部在本库未找到，多为不同机器的库）"
+        msg += "；导入前数据库/设置/同名封面已备份到 import_full_backup"
         return jsonify({"ok": True, "message": msg})
 
     @app.route("/api/clear_fetch_cache", methods=["POST"])

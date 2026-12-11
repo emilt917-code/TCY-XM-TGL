@@ -116,9 +116,11 @@ Flask + Jinja2 + 原生 JS + Chart.js + SQLite。打包：PyInstaller。
 ## 开发
 
 ```powershell
+python -m pip install -r requirements-dev.txt  # 开发/测试/打包依赖；运行只需 requirements.txt
 python run.py            # 开发运行 http://127.0.0.1:8081
 .venv\Scripts\python check.py   # 功能完整性校验（11 项，改码后必须全绿）
 pytest tests/ -q                # 单元测试
+python scripts/trim_icon_set.py # 新增图标后重建随包子集；完整源表在 scripts/，不进 exe
 prepare_media_win.ps1    # 准备官方 x64 mpv/FFmpeg/FFprobe 到 vendor，记录来源与 SHA256
 build_win.bat            # 检查媒体缺件 → Windows 打包 → dist\TGL.exe
 ```

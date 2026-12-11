@@ -1,7 +1,5 @@
 flask
 requests
-pyinstaller
-pytest
 pillow
 psutil
 curl_cffi  # JavDB rating fetch: browser TLS fingerprint to pass Cloudflare (2MB wheel, approved by TCY 2026-12-11)

@@ -55,5 +55,10 @@ def test_scope_none_api_persistence_and_legacy_mapping(tmp_path):
     html = c.get("/wall").get_data(as_text=True)
     assert "无平台游戏" in html and "双平台游戏" not in html
     assert c.post("/api/library_platforms", json={"platforms": ["none", "steam"]}).status_code == 400
-    assert c.get("/wall?platform=steam").status_code == 200
-    assert Settings(st.path).get("library_platforms") == ["steam"]
+    legacy_html = c.get("/wall?platform=steam").get_data(as_text=True)
+    assert "Steam独立游戏" in legacy_html and "无平台游戏" not in legacy_html
+    # 旧链接只影响本次 GET，不再偷偷覆盖已保存的平台范围。
+    assert Settings(st.path).get("library_platforms") == ["none"]
+    empty_html = c.get("/wall?platform=").get_data(as_text=True)
+    assert "无平台游戏" in empty_html and "Steam独立游戏" in empty_html
+    assert Settings(st.path).get("library_platforms") == ["none"]
