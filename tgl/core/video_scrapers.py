@@ -230,7 +230,9 @@ class JavDbScraper(VideoScraper):
         except ImportError:
             return None
         try:
-            r = curl_requests.get(url, impersonate="chrome", timeout=20,
+            # 实机实验（TCY-PC26 2026-12-11）：JavDB 的 CF 拦 Chrome 系指纹（chrome/edge 全 403），
+            # Firefox/Safari 系指纹放行（200+完整候选）——用 safari184。
+            r = curl_requests.get(url, impersonate="safari184", timeout=20,
                                   proxies=self._proxy_dict(),
                                   headers={"Accept-Language": "zh-CN,zh;q=0.9"})
             if r.status_code == 200:
