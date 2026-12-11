@@ -324,7 +324,7 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/video_player.html", "scrape-download-poster", "单部刮削海报默认下载与取消"),
     ("tgl/core/video_batch_scrape.py", "download_poster", "批量海报默认下载与取消"),
     ("tgl/core/video_batch_scrape.py", "def resume", "批量预览断点续跑与旧线程隔离"),
-    ("tgl/web/templates/videos.html", "syncBatchScrapePolling(!!data.running)", "刷新后恢复批量预览轮询"),
+    ("tgl/web/templates/videos.html", "syncBatchScrapePolling(!!data.running || data.status === 'applying')", "刷新后恢复批量预览/应用轮询"),
     ("tgl/web/templates/videos.html", "tgl_video_wall_ui_v1", "视频墙面板选项与勾选连续性"),
     ("tgl/core/series.py", "def parse_episode_title", "仅明确 SxxEyy 的系列分集识别"),
     ("tgl/core/media_db.py", "def set_series", "系列分集手写覆盖层"),

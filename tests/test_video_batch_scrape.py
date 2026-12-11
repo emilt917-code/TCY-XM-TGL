@@ -216,3 +216,59 @@ def test_pending_items_block_apply_even_if_status_interrupted(tmp_path, monkeypa
         runner._thread.join(3)
         blocked = app.test_client().post("/api/video_batch_scrape/apply", json={"video_ids": [1]}).get_json()
     assert blocked["ok"] is False and "续跑" in blocked["message"]
+
+
+def test_apply_background_progress_and_failure_continues(tmp_path, monkeypatch):
+    """应用改为后台逐项：一部失败不中断整批，进度可从 status 读取。"""
+    app = _app(tmp_path, monkeypatch)
+    client = app.test_client()
+    vdb = app.config["VIDEO_DB"]
+    runner = app.config["VIDEO_BATCH_SCRAPER"]
+    with patch.object(VideoScraperRegistry, "search", classmethod(lambda cls, provider, query, settings=None: FetchResult(ok=True, platform=provider, code=query, meta={"candidates": [candidate()]}))):
+        assert runner.start("javbus", [1, 2])
+        runner._thread.join(3)
+    calls = {"n": 0}
+
+    def fake_details(cls, provider, ident, settings=None):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return FetchResult(ok=False, platform=provider, code=ident, error="模拟详情失败")
+        return FetchResult(ok=True, platform=provider, code=ident, meta=candidate(ident))
+
+    with patch.object(VideoScraperRegistry, "details", classmethod(fake_details)), \
+         patch("tgl.web.app.download_video_poster", return_value=("empty", "无图", "")):
+        started = client.post("/api/video_batch_scrape/apply_start", json={"video_ids": [1, 2]})
+        assert started.status_code == 200 and started.get_json()["count"] == 2
+        assert runner.status()["applying"]
+        runner._thread.join(3)
+        status = runner.status()
+        assert status["status"] == "ready" and not status["applying"]
+        states = {i["video_id"]: i["apply_status"] for i in status["items"]}
+        assert states[1] == "error" and states[2] == "applied"
+        assert "模拟详情失败" in next(i for i in status["items"] if i["video_id"] == 1)["apply_error"]
+        assert not vdb.get(1)["scrape_provider"] and vdb.get(2)["scrape_provider"] == "javbus"
+    # 失败项可单独重试，不再被首轮失败拖垮
+    with patch.object(VideoScraperRegistry, "details", classmethod(lambda cls, provider, ident, settings=None: FetchResult(ok=True, platform=provider, code=ident, meta=candidate(ident)))), \
+         patch("tgl.web.app.download_video_poster", return_value=("empty", "无图", "")):
+        assert client.post("/api/video_batch_scrape/apply_start", json={"video_ids": [1]}).get_json()["count"] == 1
+        runner._thread.join(3)
+        states = {i["video_id"]: i["apply_status"] for i in runner.status()["items"]}
+        assert states[1] == "applied" and vdb.get(1)["scrape_provider"] == "javbus"
+
+
+def test_apply_process_interrupt_marks_result_unknown(tmp_path, monkeypatch):
+    """应用阶段进程中断：不自动重放，标记结果未知等人工核对。"""
+    app = _app(tmp_path, monkeypatch)
+    runner = app.config["VIDEO_BATCH_SCRAPER"]
+    data = {"schema_version": 2, "id": "b1", "provider": "javbus", "status": "applying", "apply_title": False,
+            "download_poster": True,
+            "items": [{"video_id": 1, "title": "t", "path": "p", "query": "t", "series_key": "", "state": "ready",
+                       "candidates": [candidate()], "selected": 0, "confidence": 100, "reason": "", "error": "",
+                       "applied_at": "", "apply_status": "applying", "apply_error": ""}],
+            "logs": [], "history": [], "created_at": "", "updated_at": "", "run_token": "x"}
+    runner._write(data)
+    recovered = VideoBatchScrapeRunner(app.config["VIDEO_DB"], app.config["SETTINGS"],
+                                       lambda name: str(tmp_path / "tool" / name))._read()
+    assert recovered["status"] == "interrupted"
+    assert recovered["items"][0]["apply_status"] == ""
+    assert "结果未知" in recovered["items"][0]["apply_error"]

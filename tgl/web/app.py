@@ -998,6 +998,24 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except (ValueError, TypeError) as e:
             return jsonify({"ok": False, "message": str(e)}), 400
 
+    @app.route("/api/video_batch_scrape/apply_start", methods=["POST"])
+    def api_video_batch_scrape_apply_start():
+        """后台逐项应用，前端轮询 /status 拿进度（TCY 2026-12-11：应用要有进度闭环）。"""
+        data = request.get_json(silent=True) or {}
+        try:
+            ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))[:200]
+            from tgl.core.video_scrapers import VideoScraperRegistry
+            def apply_selected(video_id, provider, candidate, apply_title, download_poster):
+                detail = VideoScraperRegistry.details(provider, candidate["id"], settings)
+                if not detail.ok:
+                    raise ValueError(f"#{video_id} 详情获取失败：{detail.error}")
+                _bind_scrape(video_id, provider, detail.meta, apply_title, download_poster=download_poster)
+            count = video_batch_scraper.apply_start(ids, apply_selected)
+            oplog.log("VIDEO-BATCH-SCRAPE", f"启动后台应用 {count} 部候选")
+            return jsonify({"ok": True, "count": count, "message": f"已开始后台应用 {count} 部，进度见下方状态"})
+        except (ValueError, TypeError) as e:
+            return jsonify({"ok": False, "message": str(e)}), 400
+
     @app.route("/api/video_batch_scrape/apply", methods=["POST"])
     def api_video_batch_scrape_apply():
         data = request.get_json(silent=True) or {}

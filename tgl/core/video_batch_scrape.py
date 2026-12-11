@@ -56,6 +56,18 @@ class VideoBatchScrapeRunner:
             data["run_token"] = ""
             self._log(data, "检测到进程中断；已保留候选，等待人工续跑")
             self._write(data)
+        elif data.get("status") == "applying":
+            # 应用阶段中断：绑定结果不确定，不自动重放，标为结果未知等人工核对。
+            unknown = 0
+            for item in data["items"]:
+                if item.get("apply_status") == "applying":
+                    item["apply_status"] = ""
+                    item["apply_error"] = "进程中断，绑定结果未知，请人工核对后重试"
+                    unknown += 1
+            data["status"] = "interrupted"
+            data["run_token"] = ""
+            self._log(data, f"检测到进程中断；{unknown} 部应用结果未知，等待人工核对")
+            self._write(data)
 
     def _read(self):
         try:
@@ -248,12 +260,17 @@ class VideoBatchScrapeRunner:
             counts = {state: sum(item["state"] == state for item in data["items"]) for state in STATES}
             history = [self._history_summary(item) for item in data.get("history", [])]
             return {**data, "history": history, "running": bool(self._thread and self._thread.is_alive()),
+                    "applying": data.get("status") == "applying",
                     "counts": counts, "applied": sum(bool(item.get("applied_at")) for item in data["items"])}
 
     def stop(self):
         with self._lock:
             self._cancel = True
             data = self._read()
+            if data.get("status") == "applying":
+                self._log(data, "人工停止应用；当前项完成后剩余项跳过，可重新勾选重试")
+                self._write(data)
+                return
             changed = 0
             for item in data["items"]:
                 if item["state"] in {"pending", "running"}:
@@ -275,32 +292,86 @@ class VideoBatchScrapeRunner:
             self._write(data)
 
     def apply(self, ids: list[int], binder):
+        """兼容入口：启动后台应用并等待结束，返回当前批次已应用总数。"""
+        self.apply_start(ids, binder)
+        if self._thread:
+            self._thread.join(timeout=600)
+        data = self._read()
+        return sum(bool(item.get("applied_at")) for item in data["items"])
+
+    def apply_start(self, ids: list[int], binder) -> int:
+        """后台逐项应用：进度写入 items.apply_status（applying/applied/error），前端轮询闭环。
+        单项失败不再中断整批，失败项保留 apply_error 供人工核对重试。"""
         with self._lock:
+            if self._thread and self._thread.is_alive():
+                raise ValueError("预览/应用仍在进行，请等待结束")
             data = self._read()
             # interrupted 时后台线程已不在；只要没有待跑项就允许审核应用，避免中断后死角。
             if data["status"] not in {"ready", "interrupted"}:
                 raise ValueError("请先等待全部预览结束")
             if any(item["state"] in {"pending", "running"} for item in data["items"]):
-                raise ValueError("仍有无完成项，请先续跑或停止预览")
+                raise ValueError("仍有未完成项，请先续跑或停止预览")
             targets = [item for item in data["items"] if item["video_id"] in ids
                        and item["state"] in {"ready", "review"} and not item.get("applied_at")]
             if not targets:
                 raise ValueError("没有可应用的候选")
-            count = 0
+            token = uuid.uuid4().hex
+            data["status"] = "applying"
+            data["run_token"] = token
             for item in targets:
-                try:
-                    binder(item["video_id"], data["provider"], item["candidates"][item["selected"]],
-                           data["apply_title"], data.get("download_poster", True))
-                except Exception as e:
-                    item["apply_status"] = "error"
-                    item["apply_error"] = str(e)[:300]
-                    self._log(data, f"#{item['video_id']} 应用失败：{item['apply_error']}")
-                    self._write(data)
-                    raise
-                item["applied_at"] = _now()
-                item["apply_status"] = "applied"
+                item["apply_status"] = "applying"
                 item["apply_error"] = ""
-                count += 1
-                self._log(data, f"#{item['video_id']} 已明确应用候选 {item['selected'] + 1}")
+            self._log(data, f"开始后台应用 {len(targets)} 部候选")
+            self._write(data)
+            self._binder = binder
+            self._cancel = False
+            self._thread = threading.Thread(target=self._apply_run,
+                                            args=(data["id"], token, [item["video_id"] for item in targets]),
+                                            daemon=True, name="tgl-video-scrape-apply")
+            self._thread.start()
+            return len(targets)
+
+    def _apply_run(self, batch_id, run_token, ordered_ids):
+        applied = 0
+        failed = 0
+        for video_id in ordered_ids:
+            with self._lock:
+                data = self._read()
+                if data.get("id") != batch_id or data.get("run_token") != run_token or self._cancel:
+                    return
+                item = next((x for x in data["items"] if x["video_id"] == video_id), None)
+            if item is None:
+                continue
+            try:
+                self._binder(item["video_id"], data["provider"], item["candidates"][item["selected"]],
+                             data["apply_title"], data.get("download_poster", True))
+            except Exception as e:
+                failed += 1
+                with self._lock:
+                    data = self._read()
+                    if data.get("id") == batch_id and data.get("run_token") == run_token and not self._cancel:
+                        target = next((x for x in data["items"] if x["video_id"] == video_id), None)
+                        if target:
+                            target["apply_status"] = "error"
+                            target["apply_error"] = str(e)[:300]
+                            self._log(data, f"#{video_id} 应用失败：{target['apply_error']}（其余项继续）")
+                            self._write(data)
+                continue
+            applied += 1
+            with self._lock:
+                data = self._read()
+                if data.get("id") == batch_id and data.get("run_token") == run_token and not self._cancel:
+                    target = next((x for x in data["items"] if x["video_id"] == video_id), None)
+                    if target:
+                        target["applied_at"] = _now()
+                        target["apply_status"] = "applied"
+                        target["apply_error"] = ""
+                        self._log(data, f"#{video_id} 已明确应用候选 {target['selected'] + 1}")
+                        self._write(data)
+        with self._lock:
+            data = self._read()
+            if data.get("id") == batch_id and data.get("run_token") == run_token:
+                data["status"] = "ready"
+                data["run_token"] = ""
+                self._log(data, f"应用结束：成功 {applied} 部，失败 {failed} 部；失败项可勾选重试")
                 self._write(data)
-            return count
