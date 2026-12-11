@@ -1485,12 +1485,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         folder = os.path.dirname(path)
         try:
             if sys.platform == "win32":
-                os.startfile(folder)  # noqa: S606 — 只打开当前视频的所在目录
+                subprocess.Popen(["explorer.exe", f"/select,{path}"],  # noqa: S606 — 固定系统 Explorer + 当前库内文件
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             elif sys.platform == "darwin":
-                subprocess.Popen(["open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                subprocess.Popen(["open", "-R", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
                 subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-            return jsonify({"ok": True, "message": "已调用系统文件管理器打开视频所在目录", "path": folder})
+            message = "已调用系统文件管理器打开目录" + ("（Linux 是否选中文件由桌面环境决定）" if not sys.platform.startswith(("win", "darwin")) else "并选中当前视频")
+            return jsonify({"ok": True, "message": message, "path": path})
         except OSError as exc:
             return jsonify({"ok": False, "message": f"打开目录失败：{exc}"}), 500
 

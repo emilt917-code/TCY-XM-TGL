@@ -27,8 +27,8 @@
       </div>
       <button class="mini" id="btn-set-image-dir" style="margin-top:4px;">保存图片目录</button>
     </div>
-    <details class="imgbasket">
-      <summary><span class="basket-title">{% if g.screenshot_dir and not g.image_dir_manual %}Steam 截图{% else %}本目录图片{% endif %}（{{ images | length }} 张）</span><br><span class="hint basket-sub">单击放大 · 双击设为封面{% if g.image_dir_manual %} · 自定义目录{% endif %}</span></summary>
+    <details class="imgbasket" open>
+      <summary><span class="basket-title">{% if g.screenshot_dir and not g.image_dir_manual %}Steam 截图{% else %}本目录图片{% endif %}（{{ images | length }} 张）</span><br><span class="hint basket-sub">默认展开 · 单击放大，左右按钮/←/→切换 · 双击设为封面{% if g.image_dir_manual %} · 自定义目录{% endif %}</span></summary>
       <div class="imggrid">
     {% for img in image_entries %}
       <img class="pick {% if img.path == g.cover_path %}cur{% endif %}"
@@ -587,7 +587,10 @@ document.querySelectorAll('.pick').forEach(img => {
   let clickTimer = null;
   img.onclick = () => {
     if (clickTimer) clearTimeout(clickTimer);
-    clickTimer = setTimeout(() => { tglLightbox(img.src); clickTimer = null; }, 260);
+    clickTimer = setTimeout(() => {
+      tglLightbox(img.src, [...document.querySelectorAll('.pick')].map(item => item.src));
+      clickTimer = null;
+    }, 260);
   };
   img.ondblclick = async (e) => {
     e.preventDefault();

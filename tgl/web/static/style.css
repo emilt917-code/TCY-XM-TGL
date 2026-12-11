@@ -794,6 +794,24 @@ details.fsub > summary.flabel:hover { color: var(--accent); }
   transform: scale(.96); transition: transform .18s;
 }
 #tgl-lightbox.show img { transform: scale(1); }
+#tgl-lightbox .lb-nav {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 2;
+  width: 48px; height: 64px; border: 0; border-radius: 12px;
+  background: rgba(0,0,0,.55); color: #fff; cursor: pointer;
+  display: grid; place-items: center; font-size: 30px;
+}
+#tgl-lightbox .lb-nav[hidden] { display: none; }
+#tgl-lightbox .lb-prev { left: max(12px, 2vw); }
+#tgl-lightbox .lb-next { right: max(12px, 2vw); }
+#tgl-lightbox .lb-counter {
+  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%);
+  padding: 4px 10px; border-radius: 10px; background: rgba(0,0,0,.6); color: #fff;
+}
+@media (max-width: 480px) {
+  #tgl-lightbox .lb-nav { width: 42px; height: 56px; }
+  #tgl-lightbox .lb-prev { left: 6px; }
+  #tgl-lightbox .lb-next { right: 6px; }
+}
 
 /* ── Iconify 图标（MG 看板同款）── */
 .ic { display: inline-flex; vertical-align: middle; width: 1em; height: 1em; color: inherit; }

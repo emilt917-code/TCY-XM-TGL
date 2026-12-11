@@ -71,7 +71,13 @@ class BaseFetcher(ABC):
 
     def _get_cached(self, code: str) -> dict | None:
         with self._lock:
-            return self._cache.get(code)
+            cached = self._cache.get(code)
+            # 旧版本曾把空候选永久写缓存，不能只阻止新写入而继续读旧毒数据。
+            if (isinstance(cached, dict) and "candidates" in cached
+                    and not cached["candidates"]):
+                self._cache.pop(code, None)
+                return None
+            return cached
 
     def _set_cached(self, code: str, meta: dict):
         with self._lock:

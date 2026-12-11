@@ -97,11 +97,16 @@ def test_open_video_folder_and_player_navigation(tmp_path, monkeypatch):
         response = client.post(f"/api/video_open_folder/{vid}")
         assert response.status_code == 200
         popen.assert_called_once()
+        assert "-R" in popen.call_args.args[0]  # macOS Finder 直接选中文件
     (tmp_path / "folder" / "a.mp4").unlink()
     assert client.post(f"/api/video_open_folder/{vid}").status_code == 400
     player = client.get(f"/video/{vid}").get_data(as_text=True)
     assert "返回视频信息" in player and "返回视频库</a>" not in player
-    assert 'id="main-video"' in player and "autoplay" in player
+    assert 'id="main-video"' in player and "allowAutoPlayback" in player
+    assert "location.hash !== '#video-scraper'" in player
+    assert 'id="main-video" src="/media/video/%s"' % vid in player
+    # 资料设置模式由 JS 控制不自动播放；普通入口仍调用既有自动播放链。
+    assert "if (autoPlayAttempted || mpvActive || !allowAutoPlayback) return;" in player
     assert "?? ascending[0]" in player and "?? ascending[ascending.length - 1]" in player
 
 

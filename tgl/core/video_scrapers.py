@@ -233,8 +233,12 @@ class JavDbScraper(VideoScraper):
     @staticmethod
     def _is_login_page(raw, final_url=""):
         """JavDB 对部分数据中心出口 302 到登录页，不能误报成“无候选”。"""
-        return "/login" in str(final_url or "") or (
-            'name="username"' in raw and 'name="password"' in raw and "login" in raw.lower())
+        if "/login" in str(final_url or ""):
+            return True
+        # 正常搜索/详情页也内嵌 username/password 登录表单；有作品链接
+        # 时绝不能按登录墙拒绝。只有无候选的纯登录表单才据此判定。
+        return ('name="username"' in raw and 'name="password"' in raw
+                and 'action="/login"' in raw and 'href="/v/' not in raw)
 
     def _failure(self, message):
         JavDbScraper._fail_streak += 1
