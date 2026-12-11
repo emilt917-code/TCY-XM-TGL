@@ -20,7 +20,9 @@ def test_wall_has_single_scroll_owner_and_waits_for_lazy_height(tmp_path):
     assert "tgl_wall_scroll" not in wall
     assert "performance.now() + 6000" in wall
     assert "window.addEventListener('pagehide', save)" in wall
+    assert "window.addEventListener('pointerdown', cancelRestore" in wall
     assert "window.addEventListener('wheel', cancelRestore" in wall
+    assert "if (event.persisted) { saved = readSaved(); restore(); }" in wall
 
 
 def test_game_gallery_defaults_open_and_passes_all_sources(tmp_path):
@@ -57,5 +59,20 @@ def test_open_folder_windows_selects_exact_file(tmp_path):
         response = app.test_client().post(f"/api/video_open_folder/{vid}")
         assert response.status_code == 200
         command = popen.call_args.args[0]
-        assert command[0] == "explorer.exe" and command[1] == f"/select,{os.path.realpath(media)}"
+        assert command == f'explorer.exe /select,"{os.path.realpath(media)}"'
         assert response.get_json()["path"] == os.path.realpath(media)
+
+
+def test_open_folder_windows_falls_back_to_folder_on_launch_error(tmp_path):
+    app = _app(tmp_path)
+    media = tmp_path / "a.mp4"
+    media.write_bytes(b"video")
+    vid = app.config["VIDEO_DB"].upsert(VideoEntry(
+        path=str(media), folder_name=media.parent.name, title="A", size_bytes=5, file_mtime=1))
+    with patch("tgl.web.app.sys.platform", "win32"), \
+            patch("subprocess.Popen", side_effect=OSError("Unavailable")), \
+            patch("tgl.web.app.os.startfile", create=True) as startfile:
+        response = app.test_client().post(f"/api/video_open_folder/{vid}")
+        assert response.status_code == 200
+        startfile.assert_called_once_with(os.path.realpath(media.parent))
+        assert response.get_json()["path"] == os.path.realpath(media.parent)

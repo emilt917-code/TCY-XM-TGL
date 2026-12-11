@@ -140,7 +140,10 @@
     if (!/^\/(wall|videos|images)(?:$|\?)/.test(location.pathname + location.search)) return;
     const key = `tgl:scroll:${location.pathname}${location.search}`;
     let saved = 0, restoring = true, scheduled = false, restoreFrame = 0;
-    try { saved = Number(localStorage.getItem(key) || 0); } catch (_) {}
+    function readSaved() {
+      try { return Number(localStorage.getItem(key) || 0); } catch (_) { return 0; }
+    }
+    saved = readSaved();
     if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
     function save() {
       if (restoring) return;
@@ -169,9 +172,12 @@
       restoreFrame = requestAnimationFrame(attempt);
       window.addEventListener('load', attempt, {once:true});
     }
-    // 用户主动滚动才取消恢复；点详情链接不算主动滚动，pagehide 也不会
-    // 再把尚未恢复完成的中间 Y 覆盖掉。
+    // 用户主动滚动/导航才取消恢复；没有用户接管时，pagehide 不会
+    // 把尚未恢复完成的中间 Y 覆盖掉。
     const cancelRestore = () => { restoring = false; cancelAnimationFrame(restoreFrame); };
+    // 点击详情也必须先结束恢复：这样 pagehide 保存的是点击时实际看到的
+    // 位置，即使用户刚拖过滚动条，也不会保留进入页面前的旧目标。
+    window.addEventListener('pointerdown', cancelRestore, {passive:true, capture:true});
     window.addEventListener('wheel', cancelRestore, {passive:true});
     window.addEventListener('touchmove', cancelRestore, {passive:true});
     window.addEventListener('keydown', cancelRestore);
@@ -181,7 +187,11 @@
       requestAnimationFrame(() => { scheduled = false; save(); });
     }, {passive:true});
     window.addEventListener('pagehide', save);
-    window.addEventListener('pageshow', event => { if (event.persisted) restore(); });
+    window.addEventListener('pageshow', event => {
+      // BFCache 恢复的是同一 JS 上下文，saved 可能仍是首次载入时的 b；
+      // 重读 pagehide 刚写入的 c，不能把浏览器保留的 c 再滚回 b。
+      if (event.persisted) { saved = readSaved(); restore(); }
+    });
     restore();
   })();
   </script>

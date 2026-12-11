@@ -1485,8 +1485,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         folder = os.path.dirname(path)
         try:
             if sys.platform == "win32":
-                subprocess.Popen(["explorer.exe", f"/select,{path}"],  # noqa: S606 — 固定系统 Explorer + 当前库内文件
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    # Explorer 对命令行有自己的解析规则；使用它兼容的完整字符串，
+                    # 不让 list2cmdline 把整个 /select,路径 当成普通带空格参数。
+                    subprocess.Popen(f'explorer.exe /select,"{path}"',  # noqa: S606 — 固定系统 Explorer + 当前库内文件
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError:
+                    os.startfile(folder)  # noqa: S606 — 选中调用不可用时只回退所在目录
+                    return jsonify({"ok": True, "message": "选中文件调用失败，已回退打开视频所在目录", "path": folder})
             elif sys.platform == "darwin":
                 subprocess.Popen(["open", "-R", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             else:
