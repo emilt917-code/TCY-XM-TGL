@@ -205,7 +205,7 @@ class JavDbScraper(VideoScraper):
     min_interval = 3.0
     # 403 类连续失败熔断：避免批量时每部都白打一次请求（TCY 实机 javdb 常态 403）。
     BREAK_THRESHOLD = 3
-    BREAK_COOLDOWN = 600.0
+    BREAK_COOLDOWN = 180.0  # 网络波动窗口通常 1-3 分钟即恢复（2026-12-11 实机：连不上→3分钟后恢复）
     _fail_streak = 0
     _blocked_until = 0.0
 
