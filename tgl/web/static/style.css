@@ -1058,10 +1058,13 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
 
 /* 独立视频信息页：资料与播放配置分层，桌面/窄屏/竖屏共用同一内容顺序。 */
 .video-info-back { display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:8px 0 14px; }
-.video-info-hero { position:relative;isolation:isolate;overflow:hidden;border:1px solid var(--border);border-radius:18px;background:rgba(17,18,29,.9);box-shadow:0 20px 60px #0004; }
-.video-info-hero.has-open-menu { overflow:visible;z-index:40; }
-.video-info-hero::before { content:'';position:absolute;inset:-35px;z-index:-2;background:linear-gradient(90deg,#11121ef5 15%,#11121edb 60%,#11121eb0),var(--info-backdrop) center/cover;filter:blur(18px);opacity:.72; }
-.video-info-hero::after { content:'';position:absolute;inset:0;z-index:-1;background:linear-gradient(0deg,#11121e80,transparent 70%);pointer-events:none; }
+.video-info-hero { position:relative;isolation:isolate;border:1px solid var(--border);border-radius:18px;background:rgba(17,18,29,.9);box-shadow:0 20px 60px #0004; }
+/* V04 修复（TCY 2026-12-11 实机截图）：旧实现 has-open-menu 放开 hero overflow 时，
+   ::before 背景图（inset:-35px+blur）从卡片四周溢出。现改为独立裁剪层承载背景——
+   背景严格收敛卡片圆角内，下拉菜单照常伸出卡片，两者解耦。 */
+.video-info-hero-clip { position:absolute;inset:0;overflow:hidden;border-radius:inherit;isolation:isolate;z-index:-1;pointer-events:none; }
+.video-info-hero-backdrop { position:absolute;inset:-35px;background:linear-gradient(90deg,#11121ef5 15%,#11121edb 60%,#11121eb0),var(--info-backdrop) center/cover;filter:blur(18px);opacity:.72; }
+.video-info-hero-clip::after { content:'';position:absolute;inset:0;background:linear-gradient(0deg,#11121e80,transparent 70%); }
 .video-info-primary { display:grid;grid-template-columns:230px minmax(0,1fr);gap:32px;align-items:center;padding:36px;min-height:400px; }
 .video-info-poster { display:block;width:100%;aspect-ratio:2/3;padding:0;border:1px solid #ffffff2b;border-radius:10px;background:#0c0d14;overflow:hidden;cursor:zoom-in;box-shadow:0 14px 35px #0007; }
 .video-info-poster img { display:block;width:100%;height:100%;object-fit:contain; }
@@ -1168,7 +1171,7 @@ button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible { 
   .video-delete-dialog { padding:18px 15px; }
 }
 @media (max-width:380px) { .video-info-primary { grid-template-columns:90px minmax(0,1fr);gap:11px;padding:14px 10px; } .video-info-summary h1 { font-size:20px; } }
-@media (prefers-reduced-motion:reduce) { .video-info-hero::before { filter:none; } }
+@media (prefers-reduced-motion:reduce) { .video-info-hero-backdrop { filter:none; } }
 
 /* 库主题作用域：普通操作跟随库色；旧 b-blue/b-green 类仅作兼容别名。 */
 body { --library-accent:var(--game-accent);--library-accent-rgb:79,195,247;--library-accent-bright:#81d4fa;--library-accent-contrast:#e4f6ff;--library-on-accent:#102430; }

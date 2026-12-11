@@ -8,6 +8,7 @@
 </div>
 <p class="hint">Esc=返回视频墙；从播放页按 Esc 会先回到本信息页，再按一次才回视频墙。</p>
 <article class="video-info-hero" style="--info-backdrop:url('/video_cover/{{ v.id }}')" id="video-info" data-vid="{{ v.id }}">
+  <div class="video-info-hero-clip"><div class="video-info-hero-backdrop"></div></div>
   <div class="video-info-primary">
     <button class="video-info-poster" id="video-info-poster" type="button" title="放大海报/缩略图；点击空白或 Esc 关闭">
       <img src="/video_info_cover/{{ v.id }}" alt="{{ v.title }} 竖版海报或视频中点缩略图">
@@ -119,7 +120,6 @@
   }, {once:true}));
   const vid = Number(root.dataset.vid);
   const more = document.getElementById('video-info-more');
-  more.addEventListener('toggle', () => document.querySelector('.video-info-hero').classList.toggle('has-open-menu', more.open));
   const deleteDialog = document.getElementById('video-delete-dialog');
   deleteDialog.addEventListener('click', event => {
     if (event.target !== deleteDialog || deleteConfirm.disabled) return;
