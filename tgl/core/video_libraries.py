@@ -5,13 +5,13 @@ import json
 import os
 
 DEFAULT_VIDEO_LIBRARIES = (
-    (1, "JAV", "javbus", "title"),
+    (1, "JAV", "auto_jav", "title"),
     (2, "电影", "tmdb_movie", "year"),
     (3, "剧集", "tmdb_tv", "episode"),
     (4, "动画", "anilist", "episode"),
     (5, "其他", "", "title"),
 )
-LIBRARY_SORTS = {"title", "episode", "duration", "size", "recent", "rating", "year", "studio", "scraped_at"}
+LIBRARY_SORTS = {"title", "episode", "duration", "size", "recent", "rating", "scrape_rating", "year", "studio", "scraped_at"}
 
 
 def normalize_roots(value) -> list[str]:

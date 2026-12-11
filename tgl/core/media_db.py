@@ -92,6 +92,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_video_bookmarks_pbf
             ("scrape_provider", "ALTER TABLE videos ADD COLUMN scrape_provider TEXT NOT NULL DEFAULT ''"),
             ("scrape_id", "ALTER TABLE videos ADD COLUMN scrape_id TEXT NOT NULL DEFAULT ''"),
             ("scrape_json", "ALTER TABLE videos ADD COLUMN scrape_json TEXT NOT NULL DEFAULT '{}'"),
+            ("scrape_rating", "ALTER TABLE videos ADD COLUMN scrape_rating REAL"),          # 站点评分原值（JavDB 5 星制/IMDb 10 分制），NULL=未评分
+            ("scrape_rating_scale", "ALTER TABLE videos ADD COLUMN scrape_rating_scale REAL"),
+            ("scrape_rating_votes", "ALTER TABLE videos ADD COLUMN scrape_rating_votes INTEGER"),
+            ("scrape_rating_source", "ALTER TABLE videos ADD COLUMN scrape_rating_source TEXT NOT NULL DEFAULT ''"),
             ("scraped_at", "ALTER TABLE videos ADD COLUMN scraped_at REAL NOT NULL DEFAULT 0"),
             ("series_title", "ALTER TABLE videos ADD COLUMN series_title TEXT NOT NULL DEFAULT ''"),
             ("season", "ALTER TABLE videos ADD COLUMN season TEXT NOT NULL DEFAULT ''"),
@@ -158,6 +162,8 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
         self.conn.executemany(
             "INSERT OR IGNORE INTO video_libraries(id,name,default_provider,default_sort,created_at,updated_at) VALUES(?,?,?,?,?,?)",
             [(i, name, provider, sort, time.time(), time.time()) for i, name, provider, sort in DEFAULT_VIDEO_LIBRARIES])
+        # V04（TCY 2026-12-11 拍板）：存量 JAV 库默认源 javbus → auto_jav（自动合并），用户仍可在库管理改回
+        self.conn.execute("UPDATE video_libraries SET default_provider='auto_jav',updated_at=? WHERE id=1 AND default_provider='javbus'", (time.time(),))
         self.conn.commit()
 
     def upsert(self, entry, library_id: int = 0) -> int:
@@ -334,6 +340,7 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
                  "size": "size_bytes DESC",
                  "recent": "COALESCE(last_played,0) DESC",
                  "rating": "rating DESC,COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE",
+                 "scrape_rating": "CASE WHEN scrape_rating IS NULL THEN -1 ELSE scrape_rating*CASE COALESCE(scrape_rating_scale,10) WHEN 5 THEN 2 ELSE 1 END END DESC,COALESCE(scrape_rating_votes,0) DESC",
                  "year": f"CASE WHEN {_json_text('year')}='' THEN 1 ELSE 0 END,{_json_text('year')} DESC",
                  "studio": f"CASE WHEN {_json_text('studio')}='' THEN 1 ELSE 0 END,{_json_text('studio')} COLLATE NOCASE",
                  "episode": "CASE WHEN COALESCE(NULLIF(series_title_manual,''),series_title)='' THEN 1 ELSE 0 END,COALESCE(NULLIF(series_title_manual,''),series_title) COLLATE NOCASE,CASE WHEN COALESCE(NULLIF(season_manual,''),season)='' THEN 1 ELSE 0 END,CAST(COALESCE(NULLIF(season_manual,''),season) AS INTEGER),CASE WHEN COALESCE(NULLIF(episode_manual,''),episode)='' THEN 1 ELSE 0 END,CAST(COALESCE(NULLIF(episode_manual,''),episode) AS INTEGER)",
@@ -659,6 +666,14 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
         else:
             self.conn.execute("UPDATE videos SET scrape_provider=?,scrape_id=?,scrape_json=?,scraped_at=?,updated_at=? WHERE id=?",
                               (provider, str(meta["id"]), raw, time.time(), time.time(), video_id))
+        # 站点评分列：新候选一律先清空，再由携带 rating_* 键的 meta（或评分补全步骤）回填。
+        rv = meta.get("rating_value")
+        if rv is not None:
+            self.conn.execute("UPDATE videos SET scrape_rating=?,scrape_rating_scale=?,scrape_rating_votes=?,scrape_rating_source=? WHERE id=?",
+                              (float(rv), float(meta.get("rating_scale") or 10), int(meta.get("rating_votes") or 0),
+                               str(meta.get("rating_source") or ""), video_id))
+        else:
+            self.conn.execute("UPDATE videos SET scrape_rating=NULL,scrape_rating_scale=NULL,scrape_rating_votes=NULL,scrape_rating_source='' WHERE id=?", (video_id,))
         self.conn.commit()
         if provider == "nfo" or any(key in meta for key in ("series_title", "season", "episode")):
             self.refresh_series(video_id, meta)

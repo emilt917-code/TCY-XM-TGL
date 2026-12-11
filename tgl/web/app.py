@@ -938,6 +938,29 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return jsonify(_video_scan_runner.status())
 
     def _bind_scrape(video_id: int, provider: str, meta: dict, apply_title: bool, download_poster: bool = True) -> dict:
+        from tgl.core import imdb_ratings
+        from tgl.core.video_scrapers import VideoScraperRegistry
+        meta = dict(meta or {})
+        # V04 评分融合（TCY 2026-12-11 拍板）：JavBus 主源绑定后用 JavDB 补评分（失败/熔断静默留空）；
+        # TMDB 绑定用 IMDb 官方数据集查分，无记录时回退 TMDb 自带评分（来源标注区分）。
+        if provider in ("javbus", "auto_jav") and meta.get("rating_value") is None:
+            try:
+                meta = VideoScraperRegistry.get("auto_jav", settings).rating_completion(meta.get("original_title") or "", meta)
+            except (ValueError, TypeError):
+                pass
+        if provider in ("tmdb_movie", "tmdb_tv") and meta.get("imdb_id"):
+            hits = imdb_ratings.lookup_many(data_file("imdb_title.ratings.tsv.gz"), [str(meta["imdb_id"])])
+            hit = hits.get(str(meta["imdb_id"]))
+            if hit:
+                meta.setdefault("rating_value", hit[0])
+                meta["rating_scale"] = 10.0
+                meta.setdefault("rating_votes", hit[1])
+                meta["rating_source"] = "imdb"
+            elif meta.get("rating"):
+                meta.setdefault("rating_value", meta.get("rating"))
+                meta["rating_scale"] = 10.0
+                meta.setdefault("rating_votes", 0)
+                meta["rating_source"] = "tmdb"
         vdb.save_scrape(video_id, provider, meta, apply_title=apply_title)
         if not download_poster:
             return {"poster_status": "disabled", "poster_message": "按选项未下载海报，保留现有缩略图"}

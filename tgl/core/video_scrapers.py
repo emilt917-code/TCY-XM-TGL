@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import re
+import time
 from urllib.parse import urlencode, urljoin, quote
 
 import requests
@@ -10,6 +11,7 @@ import requests
 from .fetchers import BaseFetcher, FetchResult
 
 PROVIDERS = {
+    "auto_jav": "JAV 自动（JavBus 主源 + JavDB 补全）",
     "tmdb_movie": "TMDB 电影（需 API key）",
     "tmdb_tv": "TMDB 剧集（需 API key）",
     "tv_maze": "TVmaze 剧集（免 key）",
@@ -133,6 +135,7 @@ class TmdbScraper(VideoScraper):
                     "thumb_url": "https://image.tmdb.org/t/p/w185" + profile if profile else ""}
         data["credits"] = [person(x) for x in cast[:15] if x.get("name")]
         data["credits"] += [person(x, True) for x in crew if x.get("name") and x.get("job") == "Director"]
+        data["imdb_id"] = str(raw.get("imdb_id") or "")  # V04：供 IMDb 官方数据集查分
         return FetchResult(ok=True, platform=self.provider_name, code=str(ident), meta=data)
 
 
@@ -200,6 +203,11 @@ class AniListScraper(VideoScraper):
 
 class JavDbScraper(VideoScraper):
     min_interval = 3.0
+    # 403 类连续失败熔断：避免批量时每部都白打一次请求（TCY 实机 javdb 常态 403）。
+    BREAK_THRESHOLD = 3
+    BREAK_COOLDOWN = 600.0
+    _fail_streak = 0
+    _blocked_until = 0.0
 
     def __init__(self, base_url="https://javdb.com"):
         super().__init__()
@@ -210,12 +218,54 @@ class JavDbScraper(VideoScraper):
             raise ValueError("JavDB 域名只能是站点根地址")
 
     def _request(self, url):
+        if time.time() < JavDbScraper._blocked_until:
+            raise ValueError("JavDB 已熔断（连续多次失败），本轮跳过；稍后自动恢复")
         response = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
         if response.status_code in (401, 403, 503):
+            JavDbScraper._fail_streak += 1
+            if JavDbScraper._fail_streak >= JavDbScraper.BREAK_THRESHOLD:
+                JavDbScraper._blocked_until = time.time() + JavDbScraper.BREAK_COOLDOWN
             raise ValueError(f"JavDB 返回 HTTP {response.status_code}（可能有地区或反爬限制），不自动换镜像绕过")
+        JavDbScraper._fail_streak = 0
         response.raise_for_status()
         response.encoding = "utf-8"
         return response.text
+
+    def _request_with_browser_fallback(self, url):
+        """403/验证页兜底：真实 Chrome 指纹通常能过 Cloudflare（TCY 实机 javdb 常态 403 的应对）。
+        熔断激活时不兑底——兑底会掉进真浏览器绕过熔断，也拖慢批量。"""
+        if time.time() < JavDbScraper._blocked_until:
+            raise ValueError("JavDB 已熔断（连续多次失败），本轮跳过；稍后自动恢复")
+        try:
+            return self._request(url)
+        except (requests.RequestException, ValueError) as http_error:
+            from .browser_html import fetch_browser_html
+            from .paths import data_file
+            try:
+                raw = fetch_browser_html(url, data_file("browser_profiles/javdb"), browser_path="")
+            except ValueError as browser_error:
+                raise ValueError(f"{http_error}；浏览器自动获取也失败：{browser_error}") from browser_error
+            if "Just a moment" in raw or "cf-challenge" in raw:
+                raise ValueError("浏览器自动获取也遇到 Cloudflare 验证页")
+            return raw
+
+    @staticmethod
+    def _parse_rating(raw):
+        """JavDB 详情页评分：`…</span>&nbsp;4.18分, 由507人評價`（繁/简体兼容）；无评分返回空 dict。"""
+        m = re.search(r"([\d.]+)\s*分\s*,\s*由\s*([\d,]+)\s*人[評评][价價]", raw) or re.search(r"([\d.]+)\s*分", raw)
+        if not m:
+            return {}
+        try:
+            value = float(m.group(1))
+        except ValueError:
+            return {}
+        votes = 0
+        if m.lastindex and m.lastindex >= 2:
+            try:
+                votes = int(m.group(2).replace(",", ""))
+            except ValueError:
+                votes = 0
+        return {"rating_value": value, "rating_scale": 5.0, "rating_votes": votes, "rating_source": "javdb"}
 
     def _candidate(self, ident, title, poster="", source=""):
         code = ""
@@ -227,7 +277,7 @@ class JavDbScraper(VideoScraper):
 
     def search(self, query):
         query = str(query or "").strip()
-        raw = self._request(self.base_url + "/search?" + urlencode({"q": query, "f": "all"}))
+        raw = self._request_with_browser_fallback(self.base_url + "/search?" + urlencode({"q": query, "f": "all"}))
         return self.parse_search_html(query, raw)
 
     def parse_search_html(self, query, raw):
@@ -252,7 +302,7 @@ class JavDbScraper(VideoScraper):
         if not re.fullmatch(r"/v/[A-Za-z0-9_-]+", str(ident)):
             return FetchResult(ok=False, platform="javdb", code=str(ident), error="JavDB 候选链接无效")
         url = self.base_url + str(ident)
-        raw = self._request(url)
+        raw = self._request_with_browser_fallback(url)
         title_match = re.search(r'<meta\s+property="og:title"\s+content="([^"]+)"', raw, re.I) or re.search(r"<h2[^>]*>(.*?)</h2>", raw, re.S | re.I)
         image_match = re.search(r'<meta\s+property="og:image"\s+content="([^"]+)"', raw, re.I)
         title = html.unescape(title_match.group(1) if title_match else "").strip()
@@ -260,6 +310,7 @@ class JavDbScraper(VideoScraper):
         if not title:
             raise ValueError("JavDB 详情页未解析到标题，页面结构可能已变化")
         meta = self._candidate(ident, title, html.unescape(image_match.group(1)) if image_match else "", url)
+        meta.update(self._parse_rating(raw))
         date = re.search(r'(\d{4}-\d{2}-\d{2})', raw)
         if date:
             meta["release_date"] = meta["year"] = date.group(1)[:4]
@@ -280,6 +331,7 @@ class JavDbScraper(VideoScraper):
         if date:
             meta["year"] = date.group(1)[:4]
             meta["release_date"] = date.group(1)
+        meta.update(self._parse_rating(raw))
         return meta
 
 
@@ -403,6 +455,78 @@ class JavBusScraper(JavDbScraper):
                            meta=self.import_detail_html(ident, self._request(self.base_url + "/" + quote(str(ident)))))
 
 
+class AutoJavScraper(VideoScraper):
+    """JAV 自动聚合（TCY 2026-12-11 拍板）：JavBus 主源，JavDB 补候选与评分；
+    用户只需关心批量/单独刮削与要不要封面，不用分辨源。"""
+    min_interval = 2.0
+
+    def __init__(self, settings=None):
+        super().__init__()
+        self.settings = settings
+        self._javbus = JavBusScraper()
+        self._javdb = JavDbScraper(settings.get("javdb_base_url") if settings else "https://javdb.com")
+
+    def search(self, query):
+        code = extract_unique_jav_code(query) or str(query or "").strip()
+        errors = []
+        candidates = []
+        try:
+            r = self._javbus.fetch_with_retry(code, max_retries=2)
+            if r.ok:
+                candidates.extend(r.meta.get("candidates", []))
+            else:
+                errors.append(f"JavBus：{r.error or '无候选'}")
+        except (ValueError, TypeError) as e:
+            errors.append(f"JavBus：{e}")
+        try:
+            r = self._javdb.fetch_with_retry(code, max_retries=1)
+            if r.ok:
+                existing = {re.sub(r"[-_ ]", "", c.get("original_title") or "").casefold() for c in candidates}
+                for c in r.meta.get("candidates", []):
+                    key = re.sub(r"[-_ ]", "", c.get("original_title") or "").casefold()
+                    if key and key in existing:
+                        continue
+                    candidates.append(c)
+            else:
+                errors.append(f"JavDB：{r.error or '无候选'}")
+        except (ValueError, TypeError) as e:
+            errors.append(f"JavDB：{e}")
+        if not candidates:
+            raise ValueError("；".join(errors) or "两个源都没有候选")
+        normalized = re.sub(r"[-_ ]", "", code).casefold()
+        candidates.sort(key=lambda c: re.sub(r"[-_ ]", "", c.get("original_title") or "").casefold() != normalized)
+        return FetchResult(ok=True, platform="auto_jav", code=code, meta={"candidates": candidates[:10]})
+
+    def details(self, ident):
+        ident = str(ident or "")
+        if re.fullmatch(r"/v/[A-Za-z0-9_-]+", ident):
+            return self._javdb.fetch_with_retry(ident, detail=True, max_retries=1)
+        return self._javbus.fetch_with_retry(ident, detail=True, max_retries=2)
+
+    def rating_completion(self, code, meta):
+        """JavBus 候选绑定后补 JavDB 评分；失败静默（评分留空不阻塞绑定）。"""
+        meta = dict(meta or {})
+        if meta.get("rating_value") is not None:
+            return meta
+        normalized = re.sub(r"[-_ ]", "", str(code or "")).casefold()
+        if not normalized:
+            return meta
+        try:
+            r = self._javdb.fetch_with_retry(str(code), max_retries=1)
+            if not r.ok:
+                return meta
+            for c in r.meta.get("candidates", []):
+                if re.sub(r"[-_ ]", "", c.get("original_title") or "").casefold() == normalized:
+                    d = self._javdb.fetch_with_retry(c["id"], detail=True, max_retries=1)
+                    if d.ok and d.meta.get("rating_value") is not None:
+                        for key in ("rating_value", "rating_scale", "rating_votes", "rating_source"):
+                            meta[key] = d.meta[key]
+                    break
+        except (ValueError, TypeError):
+            pass
+        return meta
+
+
 class VideoScraperRegistry:
     @staticmethod
     def get(provider, settings=None):
@@ -418,6 +542,8 @@ class VideoScraperRegistry:
             return JavDbScraper(settings.get("javdb_base_url") if settings else "https://javdb.com")
         if provider == "javbus":
             return JavBusScraper()
+        if provider == "auto_jav":
+            return AutoJavScraper(settings)
         raise ValueError("未知视频数据源")
 
     @classmethod

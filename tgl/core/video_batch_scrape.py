@@ -158,7 +158,7 @@ class VideoBatchScrapeRunner:
         with self._lock:
             if self._thread and self._thread.is_alive():
                 return False
-            if provider not in {"javbus", "javdb", "tmdb_movie", "tmdb_tv", "tv_maze", "anilist"}:
+            if provider not in {"javbus", "javdb", "tmdb_movie", "tmdb_tv", "tv_maze", "anilist", "auto_jav"}:
                 raise ValueError("不支持的数据源")
             videos = [v for i in ids if (v := self.vdb.get(int(i)))]
             if not videos:
