@@ -333,8 +333,9 @@ textarea { width: 100%; max-width: 640px; }
 /* TCY 2026-12-11 对齐修复：卡片等高时标签行沉底，跨卡片信息行对齐 */
 .card .tags { margin-top: auto; }
 .card .rating { color: var(--library-accent); font-size: 13px; }
-.card .title { font-size: 14px; margin: 4px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .title { font-size: 14px; margin: 4px 0; color: var(--text); overflow-wrap: anywhere; }  /* TCY 2026-12-11：标题完整显示不截断，白色 */
 
+.card .meta { color: var(--muted); font-size: 11px; margin-top: auto; padding-top: 6px; }
 .card .meta .site-rating { color: var(--library-accent); font-weight: 600; cursor: help; }
 .card .tags { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
 .card .tags span, .tags .tag {
