@@ -209,19 +209,46 @@ class JavDbScraper(VideoScraper):
     _fail_streak = 0
     _blocked_until = 0.0
 
-    def __init__(self, base_url="https://javdb.com"):
+    def __init__(self, base_url="https://javdb.com", settings=None):
         super().__init__()
         self.base_url = str(base_url or "https://javdb.com").rstrip("/")
+        self.settings = settings
         if not self.base_url.startswith(("https://", "http://")):
             raise ValueError("JavDB 域名必须以 http(s):// 开头")
         if any(x in self.base_url for x in ("?", "#", "\n", "\r")):
             raise ValueError("JavDB 域名只能是站点根地址")
+
+    def _proxy_dict(self):
+        proxy = (self.settings.get("proxy") if self.settings else "") or ""
+        return {"http": proxy, "https": proxy} if proxy else None
+
+    def _curl_cffi_get(self, url):
+        """curl_cffi 模拟真实浏览器 TLS 指纹（TCY 2026-12-11 批准，wheel 2MB）；
+        JavDB 官方封禁 Python 类 TLS 指纹（JavSP #581），这是社区标准解法。"""
+        try:
+            from curl_cffi import requests as curl_requests
+        except ImportError:
+            return None
+        try:
+            r = curl_requests.get(url, impersonate="chrome", timeout=20,
+                                  proxies=self._proxy_dict(),
+                                  headers={"Accept-Language": "zh-CN,zh;q=0.9"})
+            if r.status_code == 200:
+                JavDbScraper._fail_streak = 0
+                return r.text
+            return None
+        except Exception:
+            return None
 
     def _request(self, url):
         if time.time() < JavDbScraper._blocked_until:
             raise ValueError("JavDB 已熔断（连续多次失败），本轮跳过；稍后自动恢复")
         response = requests.get(url, timeout=20, headers={"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)"})
         if response.status_code in (401, 403, 503):
+            # TLS 指纹被 CF 拦 → curl_cffi 指纹模拟 → 浏览器兜底（三级回退）
+            fingerprint = self._curl_cffi_get(url)
+            if fingerprint and "Just a moment" not in fingerprint:
+                return fingerprint
             JavDbScraper._fail_streak += 1
             if JavDbScraper._fail_streak >= JavDbScraper.BREAK_THRESHOLD:
                 JavDbScraper._blocked_until = time.time() + JavDbScraper.BREAK_COOLDOWN
@@ -252,7 +279,9 @@ class JavDbScraper(VideoScraper):
     @staticmethod
     def _parse_rating(raw):
         """JavDB 详情页评分：`…</span>&nbsp;4.18分, 由507人評價`（繁/简体兼容）；无评分返回空 dict。"""
-        m = re.search(r"([\d.]+)\s*分\s*,\s*由\s*([\d,]+)\s*人[評评][价價]", raw) or re.search(r"([\d.]+)\s*分", raw)
+        m = re.search(r"([\d.]+)\s*分\s*,\s*由\s*([\d,]+)\s*人[評评][价價]", raw) \
+            or re.search(r"([\d.]+)\s*,\s*by\s*([\d,]+)\s*users", raw) \
+            or re.search(r"([\d.]+)\s*分", raw)
         if not m:
             return {}
         try:
@@ -464,7 +493,7 @@ class AutoJavScraper(VideoScraper):
         super().__init__()
         self.settings = settings
         self._javbus = JavBusScraper()
-        self._javdb = JavDbScraper(settings.get("javdb_base_url") if settings else "https://javdb.com")
+        self._javdb = JavDbScraper(settings.get("javdb_base_url") if settings else "https://javdb.com", settings)
 
     def search(self, query):
         code = extract_unique_jav_code(query) or str(query or "").strip()
@@ -539,7 +568,7 @@ class VideoScraperRegistry:
         if provider == "anilist":
             return AniListScraper()
         if provider == "javdb":
-            return JavDbScraper(settings.get("javdb_base_url") if settings else "https://javdb.com")
+            return JavDbScraper(settings.get("javdb_base_url") if settings else "https://javdb.com", settings)
         if provider == "javbus":
             return JavBusScraper()
         if provider == "auto_jav":

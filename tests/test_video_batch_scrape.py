@@ -1,9 +1,10 @@
 from unittest.mock import patch
 import threading
+import time
 
 from tgl.core.fetchers import FetchResult
 from tgl.core.video_batch_scrape import VideoBatchScrapeRunner, match_confidence
-from tgl.core.video_scrapers import VideoScraperRegistry
+from tgl.core.video_scrapers import AutoJavScraper, VideoScraperRegistry
 from tgl.core.video_scanner import VideoEntry
 from tgl.web.app import create_app
 
@@ -41,6 +42,7 @@ def test_batch_preview_select_apply_and_persistence(tmp_path, monkeypatch):
     restored = VideoBatchScrapeRunner(vdb, app.config["SETTINGS"], lambda name: runner.path.rsplit("/", 1)[0] + "/" + name)._read()
     assert len(restored["items"]) == 2
     with patch.object(VideoScraperRegistry, "details", classmethod(lambda cls, provider, ident, settings=None: FetchResult(ok=True, platform=provider, code=ident, meta=candidate(ident)))), \
+         patch.object(AutoJavScraper, "rating_completion", lambda self, code, meta: meta), \
          patch("tgl.web.app.download_video_poster", return_value=("empty", "无图", "")):
         result = app.test_client().post("/api/video_batch_scrape/apply", json={"video_ids": [2]}).get_json()
     assert result["ok"] and result["count"] == 1
@@ -127,6 +129,7 @@ def test_batch_history_archive_applied_items_and_no_duplicate_apply(tmp_path, mo
         runner._thread.join(10)
     first_id = runner.status()["id"]
     with patch.object(VideoScraperRegistry, "details", classmethod(lambda cls, provider, ident, settings=None: FetchResult(ok=True, platform=provider, code=ident, meta=candidate(ident)))), \
+         patch.object(AutoJavScraper, "rating_completion", lambda self, code, meta: meta), \
          patch("tgl.web.app.download_video_poster", return_value=("empty", "无图", "")):
         assert app.test_client().post("/api/video_batch_scrape/apply", json={"video_ids": [1]}).get_json()["count"] == 1
     assert runner.status()["applied"] == 1 and runner.status()["items"][0]["applied_at"]
@@ -184,6 +187,7 @@ def test_interrupted_all_completed_batch_can_still_be_applied(tmp_path, monkeypa
 
     # 没有待跑项时，中断状态不得挡住审核应用（否则 apply/resume 都走不通）
     with patch.object(VideoScraperRegistry, "details", classmethod(lambda cls, provider, ident, settings=None: FetchResult(ok=True, platform=provider, code=ident, meta=candidate(ident)))), \
+         patch.object(AutoJavScraper, "rating_completion", lambda self, code, meta: meta), \
          patch("tgl.web.app.download_video_poster", return_value=("empty", "无图", "")):
         result = app.test_client().post("/api/video_batch_scrape/apply", json={"video_ids": [1]}).get_json()
     assert result["ok"] and result["count"] == 1
@@ -240,7 +244,12 @@ def test_apply_background_progress_and_failure_continues(tmp_path, monkeypatch):
         started = client.post("/api/video_batch_scrape/apply_start", json={"video_ids": [1, 2]})
         assert started.status_code == 200 and started.get_json()["count"] == 2
         assert runner.status()["applying"]
-        runner._thread.join(10)
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            status = runner.status()
+            if status["status"] == "ready" and not status["applying"]:
+                break
+            time.sleep(0.2)
         status = runner.status()
         assert status["status"] == "ready" and not status["applying"]
         states = {i["video_id"]: i["apply_status"] for i in status["items"]}
@@ -249,6 +258,7 @@ def test_apply_background_progress_and_failure_continues(tmp_path, monkeypatch):
         assert not vdb.get(1)["scrape_provider"] and vdb.get(2)["scrape_provider"] == "javbus"
     # 失败项可单独重试，不再被首轮失败拖垮
     with patch.object(VideoScraperRegistry, "details", classmethod(lambda cls, provider, ident, settings=None: FetchResult(ok=True, platform=provider, code=ident, meta=candidate(ident)))), \
+         patch.object(AutoJavScraper, "rating_completion", lambda self, code, meta: meta), \
          patch("tgl.web.app.download_video_poster", return_value=("empty", "无图", "")):
         assert client.post("/api/video_batch_scrape/apply_start", json={"video_ids": [1]}).get_json()["count"] == 1
         runner._thread.join(10)
