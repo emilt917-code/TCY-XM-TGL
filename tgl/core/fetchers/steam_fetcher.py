@@ -89,10 +89,10 @@ class SteamFetcher(BaseFetcher):
             r = requests.get(f"https://store.steampowered.com/search/?term={term}&l=schinese",
                              proxies=proxies, timeout=20, headers=h)
             import html as _html
-            for chunk in re.split(r'<a class="search_result_row', r.text)[1:]:
-                m_id = re.search(r'data-ds-appid="([\d,]+)"', chunk)
-                m_tip = re.search(r'data-tooltip-html="([^"]+)"', chunk)
-                if not (m_id and m_tip):
+            for m_id in re.finditer(r'data-ds-appid="([\d,]+)"', r.text):
+                seg = r.text[m_id.end():m_id.end() + 2000]
+                m_tip = re.search(r'data-tooltip-html="([^"]+)"', seg)
+                if not m_tip:
                     continue
                 if appid not in [x.strip() for x in m_id.group(1).split(",")]:
                     continue
