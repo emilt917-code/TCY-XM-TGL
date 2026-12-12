@@ -357,6 +357,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/video_player.html", "Esc=返回信息页", "播放页Esc逐级返回信息页"),
     ("tgl/web/app.py", 'filters["library"] = str(configured["id"] if configured else 0)', "默认墙明确分区或未满区"),
     ("tgl/web/static/style.css", "bottom:7px;background:rgba(0,0,0,.75);color:var(--library-accent)", "视频时长收藏评分进度统一库主题"),
+    ("tgl/web/app.py", "def api_settings_update", "设置单字段即时保存且不清空其它字段"),
+    ("tgl/web/templates/settings.html", "tgl-settings-save-interrupted", "设置写请求刷新中断只提示人工核对"),
+    ("tgl/core/settings.py", "previous = {key: self.data.get(key, missing) for key in fields}", "设置写盘失败回滚内存假成功状态"),
 ]
 
 

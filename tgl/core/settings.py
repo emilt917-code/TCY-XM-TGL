@@ -98,5 +98,17 @@ class Settings:
 
     def update(self, **fields):
         with self._lock:
+            missing = object()
+            previous = {key: self.data.get(key, missing) for key in fields}
             self.data.update(fields)
-            self.save()
+            try:
+                self.save()
+            except Exception:
+                # 写盘失败不能把「内存里已生效、磁盘里未保存」的假成功状态
+                # 留给即时保存调用方；恢复旧值后由路由返回可重试错误。
+                for key, value in previous.items():
+                    if value is missing:
+                        self.data.pop(key, None)
+                    else:
+                        self.data[key] = value
+                raise

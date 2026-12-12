@@ -373,6 +373,18 @@ textarea { width: 100%; max-width: 640px; }
   font-weight: 600; padding: 8px 24px;
 }
 .save-msg { color: var(--accent2); }
+.settings-save-state {
+  position:fixed;right:18px;bottom:18px;z-index:8500;display:flex;align-items:center;gap:10px;
+  max-width:min(560px,calc(100vw - 36px));padding:10px 14px;border:1px solid var(--line);
+  border-radius:10px;background:var(--card-bg);box-shadow:0 8px 28px rgba(0,0,0,.38);color:var(--accent2);
+}
+.settings-save-state[data-state=saving] { color:var(--text); }
+.settings-save-state[data-state=error] { color:#ff9b9b;border-color:#a94c55; }
+.settings-save-state[hidden] { display:none!important; }
+.settings-save-state .save-msg { color:inherit; }
+.settings-save-state button[hidden],#shortcut-retry[hidden] { display:none!important; }
+.settings input[aria-invalid=true],.settings textarea[aria-invalid=true],.shortcut-input[aria-invalid=true] { border-color:#d85c68!important; }
+.autosave-help { max-width:960px;margin-top:-4px; }
 .foot-note { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); }
 
 .launchbox { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
@@ -949,6 +961,7 @@ button.b-danger { border-left-color: #b71c1c; }
 .video-playlist h2 { margin-top:0; }
 .video-playlist select { flex:1;min-width:0; }
 @media(max-width:700px) {
+  .settings-save-state { left:12px;right:12px;bottom:12px;max-width:none;flex-wrap:wrap;padding:9px 12px; }
   .shortcut-grid { grid-template-columns:minmax(0,1fr); }
   .shortcut-row { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px; }
   .shortcut-row > span { grid-column:1 / -1;min-width:0;overflow-wrap:anywhere; }

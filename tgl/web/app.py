@@ -6,6 +6,7 @@ from urllib.parse import urlencode, urlsplit
 import json
 import os
 import sys
+import tempfile
 import time
 
 from flask import Flask, Response, jsonify, redirect, render_template, request, send_file, url_for
@@ -2249,6 +2250,114 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                trash_items=trash_mod.list_items(),
                                video_trash_items=video_trash.list_items(),
                                settings_warning=settings.load_warning)
+
+    @app.route("/api/settings/update", methods=["POST"])
+    def api_settings_update():
+        """即时保存一个逻辑字段；未提交的其它字段保持原值。"""
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            return jsonify({"ok": False, "message": "设置请求格式无效"}), 400
+        field = data.get("field")
+        value = data.get("value")
+
+        def text():
+            if not isinstance(value, str):
+                raise ValueError("设置值必须是文本")
+            return value.strip()
+
+        def lines():
+            if isinstance(value, str):
+                return [line.strip() for line in value.splitlines() if line.strip()]
+            if isinstance(value, list) and all(isinstance(line, str) for line in value):
+                return [line.strip() for line in value if line.strip()]
+            raise ValueError("目录/名单设置必须是逐行文本")
+
+        def integer(minimum, maximum=None):
+            if isinstance(value, bool):
+                raise ValueError("数值设置无效")
+            try:
+                normalized = int(value)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("数值设置必须是整数") from exc
+            if str(value).strip() != str(normalized) and not isinstance(value, int):
+                raise ValueError("数值设置必须是整数")
+            if normalized < minimum or (maximum is not None and normalized > maximum):
+                interval = f"{minimum}–{maximum}" if maximum is not None else f"不小于 {minimum}"
+                raise ValueError(f"数值设置必须在{interval}范围内")
+            return normalized
+
+        try:
+            if field in {"scan_roots", "steam_client_roots", "whitelist_extra"}:
+                normalized = lines()
+            elif field == "mtool_path":
+                normalized = text()
+            elif field in {"dlsite_cookie", "tmdb_api_key", "proxy"}:
+                normalized = text()
+            elif field == "mpv_path":
+                normalized = text() or "mpv"
+            elif field == "javdb_base_url":
+                normalized = text() or "https://javdb.com"
+            elif field == "page_size":
+                normalized = integer(0)
+            elif field == "video_preview_volume":
+                normalized = integer(0, 100)
+            elif field == "video_seek_seconds":
+                if not isinstance(value, dict):
+                    raise ValueError("跳转秒数格式无效")
+                normalized = validated_seek_seconds(value)
+            elif field == "batch_platforms":
+                if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+                    raise ValueError("抓取平台格式无效")
+                normalized = list(dict.fromkeys(value))
+                invalid = set(normalized) - {"dlsite", "steam", "vndb"}
+                if invalid:
+                    raise ValueError("包含不支持的抓取平台")
+            else:
+                return jsonify({"ok": False, "message": "不支持即时保存该字段"}), 400
+            settings.update(**{field: normalized})
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+        except OSError:
+            return jsonify({"ok": False, "message": "设置写入失败，请检查工具目录权限；修改尚未确认"}), 500
+        oplog.log("SETTINGS-AUTO", f"单字段已保存：{field}")
+        return jsonify({"ok": True, "field": field, "value": normalized,
+                        "message": "设置已保存"})
+
+    @app.route("/api/settings/background", methods=["POST"])
+    def api_settings_background():
+        """背景独立即时保存，避免普通字段请求重复上传文件。"""
+        try:
+            if request.form.get("clear") == "1":
+                settings.update(bg_custom="")
+                return jsonify({"ok": True, "value": "", "message": "已恢复默认背景"})
+            upload = request.files.get("bg_file")
+            if not upload or not upload.filename:
+                return jsonify({"ok": False, "message": "请先选择背景图"}), 400
+            ext = os.path.splitext(upload.filename)[1].lower()
+            if ext not in (".jpg", ".jpeg", ".png", ".webp"):
+                return jsonify({"ok": False, "message": "背景图仅支持 jpg/png/webp"}), 400
+            blob = upload.read(15 * 1024 * 1024 + 1)
+            if len(blob) > 15 * 1024 * 1024:
+                return jsonify({"ok": False, "message": "背景图超过 15MB 上限"}), 400
+            bg_path = data_file("bg" + ext)
+            os.makedirs(os.path.dirname(bg_path), exist_ok=True)
+            temporary = None
+            try:
+                with tempfile.NamedTemporaryFile(dir=os.path.dirname(bg_path), prefix=".bg-",
+                                                 suffix=ext, delete=False) as out:
+                    temporary = out.name
+                    out.write(blob)
+                    out.flush()
+                    os.fsync(out.fileno())
+                os.replace(temporary, bg_path)
+            finally:
+                if temporary and os.path.exists(temporary):
+                    os.unlink(temporary)
+            settings.update(bg_custom=bg_path)
+        except OSError:
+            return jsonify({"ok": False, "message": "背景写入失败，请检查工具目录权限；修改尚未确认"}), 500
+        oplog.log("SETTINGS-AUTO", "背景图已更新")
+        return jsonify({"ok": True, "message": "背景已保存，刷新后生效"})
 
     @app.route("/api/media_shortcuts", methods=["POST"])
     def api_media_shortcuts():
