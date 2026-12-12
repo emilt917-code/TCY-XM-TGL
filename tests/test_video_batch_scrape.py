@@ -1,4 +1,5 @@
 from unittest.mock import patch
+from pathlib import Path
 import threading
 import time
 
@@ -39,7 +40,7 @@ def test_batch_preview_select_apply_and_persistence(tmp_path, monkeypatch):
     assert not runner._thread.is_alive()
     assert runner.status()["counts"]["ready"] == 1 and runner.status()["counts"]["review"] == 1
     assert not vdb.get(1)["scrape_provider"] and not vdb.get(2)["scrape_provider"]
-    restored = VideoBatchScrapeRunner(vdb, app.config["SETTINGS"], lambda name: runner.path.rsplit("/", 1)[0] + "/" + name)._read()
+    restored = VideoBatchScrapeRunner(vdb, app.config["SETTINGS"], lambda name: str(Path(runner.path).parent / name))._read()
     assert len(restored["items"]) == 2
     with patch.object(VideoScraperRegistry, "details", classmethod(lambda cls, provider, ident, settings=None: FetchResult(ok=True, platform=provider, code=ident, meta=candidate(ident)))), \
          patch.object(AutoJavScraper, "rating_completion", lambda self, code, meta: meta), \
@@ -100,7 +101,7 @@ def test_resume_after_process_interruption_only_requests_unfinished(tmp_path, mo
         assert before["items"][0]["state"] == "ready" and before["items"][1]["state"] == "running"
         # 模拟原进程消失：旧线程稍后放行，但 run_token 已变化，不得回写。
         restored = VideoBatchScrapeRunner(app.config["VIDEO_DB"], app.config["SETTINGS"],
-                                          lambda name: runner.path.rsplit("/", 1)[0] + "/" + name)
+                                          lambda name: str(Path(runner.path).parent / name))
         interrupted = restored._read()
         assert interrupted["status"] == "interrupted"
         assert interrupted["items"][0]["candidates"] and interrupted["items"][1]["state"] == "pending"
@@ -228,11 +229,11 @@ def test_apply_background_progress_and_failure_continues(tmp_path, monkeypatch):
     client = app.test_client()
     vdb = app.config["VIDEO_DB"]
     runner = app.config["VIDEO_BATCH_SCRAPER"]
+    first_id, second_id = [row["id"] for row in vdb.conn.execute("SELECT id FROM videos ORDER BY id").fetchall()]
     with patch.object(VideoScraperRegistry, "search", classmethod(lambda cls, provider, query, settings=None: FetchResult(ok=True, platform=provider, code=query, meta={"candidates": [candidate()]}))):
-        assert runner.start("javbus", [1, 2])
+        assert runner.start("javbus", [first_id, second_id])
         runner._thread.join(10)
     calls = {"n": 0}
-
     def fake_details(cls, provider, ident, settings=None):
         calls["n"] += 1
         if calls["n"] == 1:
@@ -243,7 +244,7 @@ def test_apply_background_progress_and_failure_continues(tmp_path, monkeypatch):
          patch("tgl.web.app.download_video_poster", return_value=("empty", "无图", "")), \
          patch.object(AutoJavScraper, "rating_completion", lambda self, code, meta: meta):
         # 本测试目标是后台进度/失败继续，不让 JavDB 评分补全变成真实联网测试。
-        started = client.post("/api/video_batch_scrape/apply_start", json={"video_ids": [1, 2]})
+        started = client.post("/api/video_batch_scrape/apply_start", json={"video_ids": [first_id, second_id]})
         assert started.status_code == 200 and started.get_json()["count"] == 2
         assert runner.status()["applying"]
         deadline = time.time() + 30
@@ -255,17 +256,17 @@ def test_apply_background_progress_and_failure_continues(tmp_path, monkeypatch):
         status = runner.status()
         assert status["status"] == "ready" and not status["applying"]
         states = {i["video_id"]: i["apply_status"] for i in status["items"]}
-        assert states[1] == "error" and states[2] == "applied", [(i["video_id"], i["apply_status"], i["apply_error"]) for i in status["items"]]
-        assert "模拟详情失败" in next(i for i in status["items"] if i["video_id"] == 1)["apply_error"]
-        assert not vdb.get(1)["scrape_provider"] and vdb.get(2)["scrape_provider"] == "javbus"
+        assert states[first_id] == "error" and states[second_id] == "applied", [(i["video_id"], i["apply_status"], i["apply_error"]) for i in status["items"]]
+        assert "模拟详情失败" in next(i for i in status["items"] if i["video_id"] == first_id)["apply_error"]
+        assert not vdb.get(first_id)["scrape_provider"] and vdb.get(second_id)["scrape_provider"] == "javbus"
     # 失败项可单独重试，不再被首轮失败拖垮
     with patch.object(VideoScraperRegistry, "details", classmethod(lambda cls, provider, ident, settings=None: FetchResult(ok=True, platform=provider, code=ident, meta=candidate(ident)))), \
          patch.object(AutoJavScraper, "rating_completion", lambda self, code, meta: meta), \
          patch("tgl.web.app.download_video_poster", return_value=("empty", "无图", "")):
-        assert client.post("/api/video_batch_scrape/apply_start", json={"video_ids": [1]}).get_json()["count"] == 1
+        assert client.post("/api/video_batch_scrape/apply_start", json={"video_ids": [first_id]}).get_json()["count"] == 1
         runner._thread.join(10)
         states = {i["video_id"]: i["apply_status"] for i in runner.status()["items"]}
-        assert states[1] == "applied" and vdb.get(1)["scrape_provider"] == "javbus"
+        assert states[first_id] == "applied" and vdb.get(first_id)["scrape_provider"] == "javbus"
 
 
 def test_apply_process_interrupt_marks_result_unknown(tmp_path, monkeypatch):

@@ -1,5 +1,6 @@
 """2026-12-11 日常操作反馈：分区、评分、人物、导航与设置分区回归。"""
 import json
+import sys
 from unittest.mock import patch
 
 from tgl.core.settings import Settings
@@ -97,7 +98,11 @@ def test_open_video_folder_and_player_navigation(tmp_path, monkeypatch):
         response = client.post(f"/api/video_open_folder/{vid}")
         assert response.status_code == 200
         popen.assert_called_once()
-        assert "-R" in popen.call_args.args[0]  # macOS Finder 直接选中文件
+        command = popen.call_args.args[0]
+        if sys.platform == "win32":
+            assert command.startswith('explorer.exe /select,')
+        else:
+            assert command[:2] == ["open", "-R"]  # macOS Finder 直接选中文件
     (tmp_path / "folder" / "a.mp4").unlink()
     assert client.post(f"/api/video_open_folder/{vid}").status_code == 400
     player = client.get(f"/video/{vid}").get_data(as_text=True)

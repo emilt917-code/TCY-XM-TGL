@@ -133,7 +133,7 @@ def test_nfo_rejects_dtd_size_missing_and_symlink(tmp_path, monkeypatch):
     nfo = tmp_path / "movie.nfo"
     nfo.write_text('<!DOCTYPE movie [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><movie><title>&xxe;</title></movie>')
     assert c.post(f"/api/video_nfo/{vid}", json={"action": "import"}).status_code == 400
-    nfo.write_text("<movie><title>合法</title></movie>")
+    nfo.write_text("<movie><title>合法</title></movie>", encoding="utf-8")
     assert c.post(f"/api/video_nfo/{vid}", json={"action": "import"}).get_json()["ok"]
     nfo.write_bytes(b"x" * (1024 * 1024 + 1))
     assert c.post(f"/api/video_nfo/{vid}", json={"action": "import"}).status_code == 400
