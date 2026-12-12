@@ -10,8 +10,8 @@ set -euo pipefail
 VER="${1:?用法: release_to_pan.sh <版本号> [分享天数]}"
 PERIOD="${2:-0}"
 REPO="emilt917-code/TCY-XM-TGL"
-SID="tgl-release-$VER-$(date +%s)"
-COMMON=(--agentname "小秘" --session-id "$SID")
+SID="$(date +%s)-$(python3 -c 'import secrets; print(secrets.token_hex(3))')"
+COMMON=(--agentname "小秘" --session-id "$SID" --auth-flow cli --skill-name baidu-drive --skill-version "1.7.8")
 
 echo "── 1/4 下载 Release zip ──"
 TMP="$(mktemp -d)"
