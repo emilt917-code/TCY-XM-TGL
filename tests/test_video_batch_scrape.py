@@ -255,7 +255,7 @@ def test_apply_background_progress_and_failure_continues(tmp_path, monkeypatch):
         status = runner.status()
         assert status["status"] == "ready" and not status["applying"]
         states = {i["video_id"]: i["apply_status"] for i in status["items"]}
-        assert states[1] == "error" and states[2] == "applied"
+        assert states[1] == "error" and states[2] == "applied", [(i["video_id"], i["apply_status"], i["apply_error"]) for i in status["items"]]
         assert "模拟详情失败" in next(i for i in status["items"] if i["video_id"] == 1)["apply_error"]
         assert not vdb.get(1)["scrape_provider"] and vdb.get(2)["scrape_provider"] == "javbus"
     # 失败项可单独重试，不再被首轮失败拖垮

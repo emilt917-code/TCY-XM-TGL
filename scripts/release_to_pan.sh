@@ -31,5 +31,4 @@ bdpan share "/apps/bdpan/TCY-XM-TGL/TGL-v$VER.zip" --period "$PERIOD" "${COMMON[
   --session-input "TGL 发布流程-分享 $VER" --json | grep -E '"link"|"pwd"|"period"|"error"'
 
 echo "── 完成：把上面的 link + pwd 贴进论坛帖 ──"
-echo "⚠️ 提醒：提取码是系统自动生成的，网盘网页端「我的分享」里把提取码改成 TCYY 再发帖"
 rm -rf "$TMP"

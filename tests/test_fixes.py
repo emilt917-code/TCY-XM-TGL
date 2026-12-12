@@ -523,12 +523,20 @@ def test_single_instance_probe(tmp_path):
 
     class FakeTGL(BaseHTTPRequestHandler):
         def do_GET(self):
-            body = b"<title>TGL \xe2\x80\x94 TCY's Game Library</title>"
+            body = b"<title>TGL \xe2\x80\x94 TCY's General Library</title>"
             self.send_response(200)
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
         def log_message(self, *a): pass
+
+    class FakeLegacyTGL(FakeTGL):
+        def do_GET(self):
+            body = b"<title>TGL \xe2\x80\x94 TCY's Game Library</title>"
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
 
     class FakeOther(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -553,6 +561,12 @@ def test_single_instance_probe(tmp_path):
     assert _port_in_use(p1) is True
     assert _looks_like_tgl(p1) is True
     s1.shutdown(); s1.server_close()
+
+    # 旧品牌实例也必须识别，避免新版启动时误开第二实例。
+    legacy = HTTPServer(("127.0.0.1", 0), FakeLegacyTGL)
+    legacy_thread = threading.Thread(target=legacy.serve_forever, daemon=True); legacy_thread.start()
+    assert _looks_like_tgl(legacy.server_address[1]) is True
+    legacy.shutdown(); legacy.server_close()
 
     # 非 TGL 占用：在用 + 特征不命中（应弹消息框而不是开浏览器）
     s2 = HTTPServer(("127.0.0.1", 0), FakeOther)

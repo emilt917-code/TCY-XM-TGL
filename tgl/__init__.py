@@ -1,3 +1,3 @@
-"""TGL — TCY's Game Library."""
-VERSION = "0.3.0.2"
+"""TGL — TCY's General Library."""
+VERSION = "0.4.0.0"
 AUTHOR = "TCY-XM"

@@ -4133,7 +4133,8 @@ def _looks_like_tgl(port: int) -> bool:
         with urllib.request.urlopen(
                 f"http://127.0.0.1:{int(port)}/", timeout=1.5) as r:
             head = r.read(4096).decode("utf-8", "replace")
-        return "TGL" in head and "TCY's Game Library" in head
+        # 兼容新旧品牌：旧版 Game Library 正在运行时也要能聚焦，而非误开第二实例。
+        return "TGL" in head and ("TCY's General Library" in head or "TCY's Game Library" in head)
     except Exception:
         return False
 
