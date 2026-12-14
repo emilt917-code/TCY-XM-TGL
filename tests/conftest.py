@@ -13,3 +13,10 @@ def _reset_javdb_breaker():
     yield
     JavDbScraper._fail_streak = 0
     JavDbScraper._blocked_until = 0.0
+
+
+@pytest.fixture(autouse=True)
+def _isolated_tgl_data_dir(tmp_path, monkeypatch):
+    """每个用例独占工具数据目录，避免并行测试争用导出包和运行状态。"""
+    monkeypatch.setenv("TGL_DATA_DIR", str(tmp_path / "tgl-data"))
+    yield
