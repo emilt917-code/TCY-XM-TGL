@@ -224,11 +224,11 @@ CREATE INDEX IF NOT EXISTS idx_videos_library ON videos(library_id);
         return d
 
     def get(self, video_id: int) -> dict | None:
-        row = self.conn.execute("SELECT v.*,p.name AS playback_profile_name,l.name AS library_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id LEFT JOIN video_libraries l ON l.id=v.library_id WHERE v.id=?", (video_id,)).fetchone()
+        row = self.conn.fetchone("SELECT v.*,p.name AS playback_profile_name,l.name AS library_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id LEFT JOIN video_libraries l ON l.id=v.library_id WHERE v.id=?", (video_id,))
         return self._dict(row) if row else None
 
     def get_by_path(self, path: str) -> dict | None:
-        row = self.conn.execute("SELECT v.*,p.name AS playback_profile_name,l.name AS library_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id LEFT JOIN video_libraries l ON l.id=v.library_id WHERE v.path=?", (path,)).fetchone()
+        row = self.conn.fetchone("SELECT v.*,p.name AS playback_profile_name,l.name AS library_name FROM videos v LEFT JOIN playback_profiles p ON p.id=v.playback_profile_id LEFT JOIN video_libraries l ON l.id=v.library_id WHERE v.path=?", (path,))
         return self._dict(row) if row else None
 
     @staticmethod

@@ -57,6 +57,16 @@ class _LockedConn:
         with self._lock:
             return self._conn.executemany(sql, params)
 
+    def fetchone(self, sql, params=()):
+        """单查询与取行同一临界区，避免共享连接的游标竞争。"""
+        with self._lock:
+            return self._conn.execute(sql, params).fetchone()
+
+    def fetchall(self, sql, params=()):
+        """查询与完整结果读取同一临界区。"""
+        with self._lock:
+            return self._conn.execute(sql, params).fetchall()
+
     def commit(self):
         with self._lock:
             self._conn.commit()
