@@ -31,7 +31,7 @@ def test_home_wall_legacy_query_and_library_highlight(tmp_path, monkeypatch):
     c = app.test_client()
     home = c.get("/").get_data(as_text=True)
     assert 'id="home-title"' in home and 'href="/wall"' in home and f'/video/{vid}' not in home
-    assert "图片库尚未实施" in home
+    assert 'href="/images"' in home and "图片库尚未实施" not in home
     wall = c.get("/wall").get_data(as_text=True)
     assert "游戏甲" in wall and "library-game active" in wall
     assert c.get("/?q=游戏甲", follow_redirects=True).get_data(as_text=True) == c.get("/wall?q=游戏甲").get_data(as_text=True)

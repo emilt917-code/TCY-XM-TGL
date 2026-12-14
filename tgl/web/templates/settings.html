@@ -113,7 +113,7 @@
 </div>
 <div class="glass page-card settings-library-section" id="shortcut-settings">
   <h2 class="sec"><span class="ic" data-icon="ph:keyboard"></span> 播放器快捷键</h2>
-  <p class="hint">每个动作可设主/副两个键；点击输入框后按组合键，或在副键框按鼠标中键，录入后立即自动检查冲突并保存。默认 ←/→、Ctrl+←/→、Shift+←/→ 为三档跳转，Esc 返回媒体墙，P/B=书签，Ctrl+PgUp/PgDn=上/下一媒体（备用 Alt+PgUp/PgDn），Enter/鼠标中键=全屏；Escape 在录入框只取消录入。播放器控件获得焦点时也由页面统一捕获；输入框编辑时不截获。图片播放器复用同一注册表。</p>
+  <p class="hint">每个动作可设主/副两个键；点击输入框后按组合键，或在副键框按鼠标中键，录入后立即自动检查冲突并保存。默认 ←/→、Ctrl+←/→、Shift+←/→ 为三档跳转，Esc 返回媒体墙，P/B=书签，Ctrl+PgUp/PgDn=上/下一媒体（备用 Alt+PgUp/PgDn），Enter/鼠标中键=全屏；Escape 在录入框只取消录入。播放器控件获得焦点时也由页面统一捕获；输入框编辑时不截获。图片库 A 的灯箱仅使用本页左右/返回键；后续图片阅读器如支持播放控制，应复用同一注册表。</p>
   <div class="shortcut-grid">
   {% for action, label in shortcut_actions.items() %}<div class="shortcut-row"><span>{{ label }}</span><label>主键<input type="text" readonly class="shortcut-input" data-action="{{ action }}" data-slot="0" value="{{ shortcuts[action][0] }}" title="点击后按键盘组合键"></label><label>副键<input type="text" readonly class="shortcut-input" data-action="{{ action }}" data-slot="1" value="{{ shortcuts[action][1] if shortcuts[action]|length > 1 else '' }}" placeholder="未设置" title="可选第二快捷键；此处可按鼠标中键，清空后保存即删除副键"></label></div>
   {% endfor %}
@@ -122,7 +122,12 @@
 </div>
 <div class="glass page-card settings-library-section" id="settings-image">
   <h2 class="sec"><span class="ic" data-icon="ph:image"></span> 图片库设置</h2>
-  <p class="hint">图片库垂直切片尚未开放。分页、快捷键与个人评分采用共用设置/组件；图片记录落地后使用同一套 0–5 星交互，不在这里伪造图片库扫描或评分入口。</p>
+  <p class="hint">只读递归扫描 JPG/JPEG/PNG/WebP/GIF，不处理漫画、CBZ、PDF 或 DjVu。所有索引、缩略图和扫描状态只写工具目录；修改图片根后请手动重新扫描。</p>
+  <div class="settings">
+    <div class="field"><span class="field-title">图片扫描根（每行一个）</span><textarea name="image_scan_roots" rows="5" placeholder="D:\Photos&#10;D:\Pictures\GIF">{{ (s.image_scan_roots or [])|join('\n') }}</textarea><span class="hint">扫描会读取原图尺寸与 EXIF；不写原图、不改目录时间。目录不可读时保留其旧记录，不误标为已删除。</span></div>
+    <div class="field"><span class="field-title">每页图片数</span><input type="number" name="image_page_size" min="12" max="500" step="12" value="{{ s.image_page_size }}"><span class="hint">12–500，默认 60。图片墙的筛选和页码会随详情页保留。</span></div>
+    <div class="field"><span class="field-title">缩略图缓存上限（MiB）</span><input type="number" name="image_thumb_cache_limit_mb" min="256" max="1048576" step="256" value="{{ s.image_thumb_cache_limit_mb }}"><span class="hint">默认 2048 MiB；超出时优先清理最久未用的可重建缩略图，近 5 分钟使用和当前生成优先保留。只删工具目录 image_thumbs。</span></div>
+  </div>
 </div>
 
 <div class="glass page-card settings-library-section" id="settings-global">
@@ -131,7 +136,7 @@
     <div class="field">
       <span class="field-title">每页显示数量</span>
       <input type="number" name="page_size" value="{{ s.page_size or 0 }}" min="0" step="10" placeholder="0">
-      <span class="hint">游戏库、视频库共用；图片库落地后也复用。0 = 全部展示。上下分页器都可跳页，分页不截断当前筛选结果的播放队列。</span>
+      <span class="hint">游戏库、视频库共用；图片库使用上方独立分页设置。0 = 全部展示。上下分页器都可跳页，分页不截断当前筛选结果的播放队列。</span>
     </div>
     <div class="field">
       <span class="field-title">背景图</span>

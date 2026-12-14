@@ -25,6 +25,23 @@ def validated_video_proxy_cache_limit(value) -> int:
     return normalized
 
 
+DEFAULT_IMAGE_THUMB_CACHE_LIMIT_MB = 2048
+
+
+def validated_image_thumb_cache_limit(value) -> int:
+    if isinstance(value, bool):
+        raise ValueError("图片缩略图缓存上限必须是整数")
+    try:
+        normalized = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("图片缩略图缓存上限必须是整数") from exc
+    if str(value).strip() != str(normalized) and not isinstance(value, int):
+        raise ValueError("图片缩略图缓存上限必须是整数")
+    if normalized < 0 or normalized > 1048576:
+        raise ValueError("图片缩略图缓存上限必须在 0–1048576 MiB 范围内")
+    return normalized
+
+
 DEFAULTS = {
     "scan_root": "",        # 单根（旧版兼容；scan_roots 优先）
     "scan_roots": [],       # 多扫描根目录（TCY 2026-11-30：正版库等特殊目录单独收录）
@@ -46,6 +63,9 @@ DEFAULTS = {
     "video_preview_volume": 0,      # 墙内预览默认静音，用户可开启 0-100
     "video_seek_seconds": {"short": 2, "medium": 5, "long": 10},  # 普通/Ctrl/Shift 方向键
     "video_proxy_cache_limit_mb": DEFAULT_VIDEO_PROXY_CACHE_LIMIT_MB,  # 可重建代理缓存；0=不限制
+    "image_scan_roots": [],             # 图片库 A 只读扫描根
+    "image_page_size": 60,              # 图片墙分页，避免一次加载全库
+    "image_thumb_cache_limit_mb": DEFAULT_IMAGE_THUMB_CACHE_LIMIT_MB,
     "mpv_path": "mpv",              # 完整播放器路径（未安装不阻塞扫描/预览）
     "cover_exts": [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"],
 }

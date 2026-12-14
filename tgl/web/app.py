@@ -5,6 +5,7 @@ from urllib.parse import urlencode, urlsplit
 
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -39,7 +40,10 @@ from tgl.core import parser as parser_mod
 from tgl.core.scan_runner import ScanRunner
 from tgl.core.delete_runner import DeleteRunner
 from tgl.core.scanner import scan_scope_warning
-from tgl.core.settings import Settings, validated_video_proxy_cache_limit
+from tgl.core.settings import Settings, validated_video_proxy_cache_limit, validated_image_thumb_cache_limit
+from tgl.core.image_db import ImageDB
+from tgl.core.image_scanner import ImageScanRunner
+from tgl.core.image_thumbs import ImageThumbRunner
 
 _scan_runner: ScanRunner | None = None
 
@@ -296,6 +300,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     from tgl.core.video_trash import recover_interrupted
     recover_interrupted()
     video_proxy_runner = VideoProxyRunner(vdb, data_file, settings)
+    idb = ImageDB(db.conn)
+    image_scan_runner = ImageScanRunner(idb, settings, data_file)
+    image_thumb_runner = ImageThumbRunner(idb, settings, data_file)
+    app.config["IMAGE_DB"] = idb
+    app.config["IMAGE_SCAN_RUNNER"] = image_scan_runner
+    app.config["IMAGE_THUMB_RUNNER"] = image_thumb_runner
     ensure_thumbnail_cache_version(settings, vdb)
     app.config["VIDEO_BATCH_SCRAPER"] = video_batch_scraper
     app.config["VIDEO_PROXY_RUNNER"] = video_proxy_runner
@@ -305,7 +315,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         custom = settings.get("bg_custom") or ""
         # 只有当前库页面高亮；统计/日志/版本/设置不延续上次库的高亮。
         page_library = {"index": "game", "game_page": "game",
-                        "videos_page": "video", "video_page": "video", "video_info_page": "video"}.get(request.endpoint, "")
+                        "videos_page": "video", "video_page": "video", "video_info_page": "video",
+                        "images_page": "image", "image_page": "image"}.get(request.endpoint, "")
         ctx = {"active_library": page_library}
         if custom and os.path.isfile(custom):
             ctx.update({"bg_url": "/bg-image", "bg_ver": int(os.path.getmtime(custom))})
@@ -733,16 +744,167 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                version=tgl.VERSION, author=tgl.AUTHOR,
                                scanning=_scan_runner.running)
 
+    # ------------------------------------------------ 图片库 A（静态图/动图垂直切片）
+    def _image_filters(params):
+        result = {key: params.get(key, "").strip() for key in
+                  ("q", "format", "orientation", "year", "rating", "favorite")}
+        if result["format"].lower() not in {"", "jpg", "jpeg", "png", "webp", "gif"}:
+            result["format"] = ""
+        else:
+            result["format"] = result["format"].lower()
+        if result["orientation"] not in {"", "landscape", "portrait", "square", "unknown"}:
+            result["orientation"] = ""
+        if result["year"] and not re.fullmatch(r"\d{4}", result["year"]):
+            result["year"] = ""
+        if result["rating"]:
+            try:
+                value = int(result["rating"])
+                result["rating"] = str(value) if 1 <= value <= 5 else ""
+            except ValueError:
+                result["rating"] = ""
+        result["favorite"] = "1" if result["favorite"] == "1" else ""
+        return result
+
+    def _image_query(filters, page):
+        values = {key: value for key, value in filters.items() if value}
+        if page > 1:
+            values["page"] = page
+        return urlencode(values)
+
+    @app.route("/images")
+    def images_page():
+        filters = _image_filters(request.args)
+        try:
+            page = max(1, int(request.args.get("page", 1)))
+        except ValueError:
+            page = 1
+        per_page = max(12, min(500, int(settings.get("image_page_size") or 60)))
+        items, total = idb.list(filters, page=page, per_page=per_page)
+        pages = max(1, (total + per_page - 1) // per_page)
+        if page > pages and total:
+            return redirect(url_for("images_page", **filters, page=pages))
+        return render_template("images.html", items=items, total=total, pages=pages, page=page,
+                               filters=filters, facets=idb.facets(), scan=image_scan_runner.status(),
+                               roots=settings.get("image_scan_roots") or [],
+                               query_string=_image_query(filters, page),
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/image/<int:image_id>")
+    def image_page(image_id):
+        image = idb.get(image_id)
+        if not image or image.get("status") == "deleted":
+            return redirect(url_for("images_page"))
+        filters = _image_filters(request.args)
+        try:
+            current_page = max(1, int(request.args.get("page", 1)))
+        except ValueError:
+            current_page = 1
+        per_page = max(12, min(500, int(settings.get("image_page_size") or 60)))
+        items, total = idb.list(filters, page=current_page, per_page=per_page)
+        pages = max(1, (total + per_page - 1) // per_page)
+        ids = [item["id"] for item in items]
+        previous_link = next_link = ""
+        if image_id in ids:
+            index = ids.index(image_id)
+            if index:
+                previous_link = url_for("image_page", image_id=ids[index - 1], **filters, page=current_page)
+            elif current_page > 1:
+                previous_items, _ = idb.list(filters, page=current_page - 1, per_page=per_page)
+                if previous_items:
+                    previous_link = url_for("image_page", image_id=previous_items[-1]["id"], **filters, page=current_page - 1)
+            if index + 1 < len(ids):
+                next_link = url_for("image_page", image_id=ids[index + 1], **filters, page=current_page)
+            elif current_page < pages:
+                next_items, _ = idb.list(filters, page=current_page + 1, per_page=per_page)
+                if next_items:
+                    next_link = url_for("image_page", image_id=next_items[0]["id"], **filters, page=current_page + 1)
+        return render_template("image_detail.html", image=image, previous_link=previous_link, next_link=next_link,
+                               back=_image_query(filters, current_page),
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
+    def _image_source(image):
+        if not image:
+            return ""
+        path = os.path.realpath(image["path"])
+        if not os.path.isfile(path):
+            return ""
+        roots = settings.get("image_scan_roots") or []
+        return path if any(pathguard.path_within(path, root) for root in roots) else ""
+
+    @app.route("/image/<int:image_id>/file")
+    def image_file(image_id):
+        import mimetypes
+        path = _image_source(idb.get(image_id))
+        if not path:
+            return Response("图片不存在或不在扫描根内", status=404)
+        return send_file(path, mimetype=mimetypes.guess_type(path)[0] or "application/octet-stream")
+
+    @app.route("/image_cover/<int:image_id>")
+    def image_cover(image_id):
+        image = idb.get(image_id)
+        if not image:
+            return Response(placeholder_svg("图片不存在"), mimetype="image/svg+xml", status=404)
+        path = os.path.realpath(image.get("thumb_path") or "")
+        if image.get("thumb_status") == "ok" and pathguard.path_within(path, image_thumb_runner.root) and os.path.isfile(path):
+            idb.touch_thumbnail(image_id)
+            return send_file(path, mimetype="image/jpeg")
+        if _image_source(image):
+            image_thumb_runner.ensure(image_id)
+        return Response(placeholder_svg("缩略图生成中"), mimetype="image/svg+xml", status=202)
+
+    @app.route("/image_scan/start", methods=["POST"])
+    def image_scan_start():
+        try:
+            started = image_scan_runner.start(force=bool(request.form.get("force")))
+            if not started:
+                return jsonify({"ok": False, "message": "图片扫描已在进行"}), 400
+            oplog.log("IMAGE-SCAN", "启动图片只读扫描")
+            return jsonify({"ok": True, "status": image_scan_runner.status()})
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/image_scan/stop", methods=["POST"])
+    def image_scan_stop():
+        image_scan_runner.stop()
+        return jsonify({"ok": True})
+
+    @app.route("/image_scan/status")
+    def image_scan_status():
+        return jsonify(image_scan_runner.status())
+
+    @app.route("/api/image_personal/<int:image_id>", methods=["POST"])
+    @app.route("/image/<int:image_id>/meta", methods=["POST"])
+    def api_image_personal(image_id):
+        data = request.get_json(silent=True) or {}
+        field = data.get("field")
+        value = data.get("value")
+        try:
+            if field is None:
+                image = idb.set_personal(image_id, title_manual=data.get("title", ""),
+                                         rating=data.get("rating", 0), favorite=data.get("favorite", False),
+                                         notes=data.get("notes", ""))
+            elif field in {"title_manual", "rating", "favorite", "notes"}:
+                image = idb.set_personal(image_id, **{field: value})
+            else:
+                raise ValueError("不支持的图片字段")
+            oplog.log("IMAGE-PERSONAL", f"#{image_id} 更新 {field}")
+            return jsonify({"ok": True, "image": image, "message": "已保存"})
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/image_thumb_cache")
+    def api_image_thumb_cache():
+        return jsonify({"ok": True, **image_thumb_runner.cache_stats()})
+
     # ------------------------------------------------ 视频库（独立 videos 表，P0 垂直切片）
     @app.route("/library/<library>")
     def switch_library(library: str):
-        if library == "image":
-            return jsonify({"ok": False, "message": "图片库将在视频库之后实施"}), 501
-        if library not in ("game", "video"):
+        if library not in ("game", "video", "image"):
             return jsonify({"ok": False, "message": "未知媒体库"}), 400
         settings.update(active_library=library)
         oplog.log("LIBRARY", f"切换媒体库：{library}")
-        return redirect(url_for("index") if library == "game" else url_for("videos_page"))
+        destinations = {"game": "index", "video": "videos_page", "image": "images_page"}
+        return redirect(url_for(destinations[library]))
 
     def _video_query(params, paginate: bool = False):
         from tgl.core.video_collections import filter_folder, folder_tree, unique_roots
@@ -2210,8 +2372,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             try:
                 proxy_cache_limit = validated_video_proxy_cache_limit(
                     request.form.get("video_proxy_cache_limit_mb", settings.get("video_proxy_cache_limit_mb")))
+                image_page_size = max(12, min(500, int(request.form.get("image_page_size", settings.get("image_page_size") or 60))))
+                image_cache_limit = validated_image_thumb_cache_limit(
+                    request.form.get("image_thumb_cache_limit_mb", settings.get("image_thumb_cache_limit_mb")))
             except ValueError as exc:
                 return jsonify({"ok": False, "message": str(exc)}), 400
+            image_roots = [line.strip() for line in request.form.get("image_scan_roots", "").splitlines() if line.strip()]
             current_seek = validated_seek_seconds(settings.get("video_seek_seconds"))
             try:
                 seek_seconds = validated_seek_seconds({
@@ -2225,6 +2391,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 steam_client_roots=steam_roots,
                 video_preview_volume=preview_volume,
                 video_proxy_cache_limit_mb=proxy_cache_limit,
+                image_scan_roots=image_roots,
+                image_page_size=image_page_size,
+                image_thumb_cache_limit_mb=image_cache_limit,
                 video_seek_seconds=seek_seconds,
                 mpv_path=request.form.get("mpv_path", "").strip() or "mpv",
                 tmdb_api_key=request.form.get("tmdb_api_key", "").strip(),
@@ -2242,6 +2411,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                  if w.strip()],
             )
             video_proxy_runner.enforce_capacity()
+            image_thumb_runner.enforce_capacity()
             return redirect(url_for("settings_page", saved=1))
         bg_custom = settings.get("bg_custom") or ""
         roots_show = (settings.get("scan_roots")
@@ -2298,7 +2468,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return normalized
 
         try:
-            if field in {"scan_roots", "steam_client_roots", "whitelist_extra"}:
+            if field in {"scan_roots", "steam_client_roots", "whitelist_extra", "image_scan_roots"}:
                 normalized = lines()
             elif field == "mtool_path":
                 normalized = text()
@@ -2310,6 +2480,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 normalized = text() or "https://javdb.com"
             elif field == "page_size":
                 normalized = integer(0)
+            elif field == "image_page_size":
+                normalized = integer(12, 500)
+            elif field == "image_thumb_cache_limit_mb":
+                normalized = validated_image_thumb_cache_limit(value)
             elif field == "video_proxy_cache_limit_mb":
                 normalized = validated_video_proxy_cache_limit(value)
             elif field == "video_preview_volume":
@@ -2330,6 +2504,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             settings.update(**{field: normalized})
             if field == "video_proxy_cache_limit_mb":
                 video_proxy_runner.enforce_capacity()
+            elif field == "image_thumb_cache_limit_mb":
+                image_thumb_runner.enforce_capacity()
         except ValueError as exc:
             return jsonify({"ok": False, "message": str(exc)}), 400
         except OSError:
@@ -2339,6 +2515,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     "message": "设置已保存"}
         if field == "video_proxy_cache_limit_mb":
             response["cache"] = video_proxy_runner.cache_stats()
+        elif field == "image_thumb_cache_limit_mb":
+            response["cache"] = image_thumb_runner.cache_stats()
         return jsonify(response)
 
     @app.route("/api/settings/background", methods=["POST"])
@@ -2854,6 +3032,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         # 任务收尾，再退出本机进程；硬退出只作为最后的进程退出手段。
         _scan_runner.stop()
         _video_scan_runner.stop()
+        image_scan_runner.stop()
         video_batch_scraper.stop()
         if _batch_runner:
             _batch_runner.stop()
@@ -3566,11 +3745,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                        for p in vdb.playlists()],
                    "playback_profiles": vdb.playback_profiles(),
                    "video_smart_folders": vdb.smart_folders(),
+                   "images": idb.export_personal(),
                    "settings": {k: settings.get(k) for k in
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts", "active_library", "video_scan_roots",
                                  "video_preview_volume", "mpv_path", "library_platforms",
-                                 "steam_client_roots", "media_shortcuts", "video_seek_seconds", "batch_platforms") + cred_keys
+                                 "steam_client_roots", "media_shortcuts", "video_seek_seconds", "batch_platforms",
+                                 "page_size", "video_proxy_cache_limit_mb",
+                                 "image_scan_roots", "image_page_size", "image_thumb_cache_limit_mb") + cred_keys
                                 if settings.get(k) is not None}}
         cover_bundles: dict[str, str] = {}   # basename -> 绝对路径（zip 收录）
         for g in db.list_games():
@@ -3599,7 +3781,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         n_cover = len(cover_bundles)
         oplog.log("FULL-EXPORT", f"导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部 + 书签 {len(payload['video_bookmarks'])} 条 + {n_cover} 张封面 → {path}")
         return jsonify({"ok": True,
-                        "message": f"已导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部个人数据 + {n_cover} 张封面 → {path}"})
+                        "message": f"已导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部 + 图片 {len(payload['images'])} 张个人数据 + {n_cover} 张封面 → {path}"})
 
     @app.route("/api/import_full", methods=["POST"])
     def api_import_full():
@@ -3696,7 +3878,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                         "port", "dlsite_cookie", "proxy", "cover_exts",
                                         "active_library", "video_scan_roots", "video_preview_volume",
                                         "mpv_path", "library_platforms", "steam_client_roots",
-                                        "media_shortcuts", "video_seek_seconds", "batch_platforms")})
+                                        "media_shortcuts", "video_seek_seconds", "batch_platforms",
+                                        "page_size", "video_proxy_cache_limit_mb",
+                                        "image_scan_roots", "image_page_size", "image_thumb_cache_limit_mb")})
         by_path = {g["path"]: g for g in db.list_games()}
         # A3（外部审查）：换盘/路径变后 path 匹配失效——加番号兑底匹配
         by_code = {}
@@ -3793,8 +3977,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         bookmark_result = vdb.restore_bookmarks(payload.get("video_bookmarks") or [], by_video_path)
         collection_result = vdb.restore_collections(payload.get("video_playlists") or [],
                                                     payload.get("video_smart_folders") or [], by_video_path)
-        oplog.log("FULL-IMPORT", f"导入更新游戏 {updated} 款 + 视频 {video_updated} 部 + 书签 {bookmark_result['imported']} 条（游戏未匹配 {len(missing)}，视频未匹配 {video_missing}；path 兑底番号 {matched_by_code}）")
-        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部 + 书签 {bookmark_result['imported']} 条 + 播放列表 {collection_result['playlists']} 个 + 播放profile {profile_result['profiles']} 个"
+        image_result = idb.restore_personal(payload.get("images") or [])
+        oplog.log("FULL-IMPORT", f"导入更新游戏 {updated} 款 + 视频 {video_updated} 部 + 图片 {image_result['updated']} 张 + 书签 {bookmark_result['imported']} 条（游戏未匹配 {len(missing)}，视频未匹配 {video_missing}，图片未匹配 {image_result['missing']}；path 兑底番号 {matched_by_code}）")
+        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部 + 图片 {image_result['updated']} 张 + 书签 {bookmark_result['imported']} 条 + 播放列表 {collection_result['playlists']} 个 + 播放profile {profile_result['profiles']} 个"
         if matched_by_code:
             msg += f"（其中 {matched_by_code} 款按番号匹配）"
         if st:
@@ -4028,6 +4213,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                max_year_count=max(years.values()) if years else 1,
                                years=sorted(years.items()), latest=latest,
                                video_stats=build_video_statistics(vdb.all(), vdb.all_bookmarks()),
+                               image_stats=idb.stats(),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/api/cover/<int:game_id>", methods=["POST"])

@@ -25,12 +25,12 @@
       <p class="home-library-description">本地扫描、预览、播放进度与书签。</p>
       <div class="home-covers" aria-hidden="true">{% for v in videos %}<img src="{{ url_for('video_cover', video_id=v.id) }}" alt="" loading="lazy">{% endfor %}{% if not videos %}<div class="home-empty-cover">已生成的视频缩略图将在这里展示</div>{% endif %}</div>
     </a>
-    <div class="home-library future" title="图片库尚未实施，待视频工作区完善后建设" aria-disabled="true">
+    <a class="home-library image" href="{{ url_for('images_page') }}" title="进入图片库，浏览静态图、GIF、EXIF 与个人收藏">
       <div class="home-library-icon"><span class="ic" data-icon="ph:images"></span></div>
       <h2 class="home-library-name">图片库</h2>
-      <div class="home-library-count">后续建设 · 独立工作区</div>
-      <p class="home-library-description">相册、图片、标签与自定义分类。不是视频页的附属列表。</p>
-    </div>
+      <div class="home-library-count">静态图 / 动图 · 进入图片墙</div>
+      <p class="home-library-description">只读扫描、EXIF、评分、收藏与备注。</p>
+    </a>
   </div>
   <a class="home-scroll" href="#home-story"><span class="ic" data-icon="ph:arrow-down"></span> 向下了解当前框架</a>
 </section>
@@ -40,7 +40,7 @@
   <div class="home-story-grid">
     <article class="home-story-card home-reveal"><span class="home-story-number">01 / 游戏</span><h3>保留熟悉的工作流</h3><p>原来的游戏封面墙完整保留为独立工作区。多平台资料、启动、筛选和统计仍在这里，不被媒体库改造打断。</p></article>
     <article class="home-story-card home-reveal"><span class="home-story-number">02 / 视频</span><h3>从库到播放器</h3><p>视频扫描、缩略图、观看进度、书签和 mpv 控制正在逐步形成完整链路。网页预览与外部播放器各司其职。</p></article>
-    <article class="home-story-card home-reveal"><span class="home-story-number">03 / 图片</span><h3>留给专业的分类方式</h3><p>图片库将采用独立数据表与相册结构。EXIF、收藏、标签和自定义分类等能力，将在后续阶段单独验收。</p></article>
+    <article class="home-story-card home-reveal"><span class="home-story-number">03 / 图片</span><h3>留给专业的分类方式</h3><p>图片库已提供静态图/GIF 独立数据表、EXIF、评分、收藏和备注；漫画、PDF、标签与自定义分类不在本片范围。</p></article>
   </div>
 </section>
 </div>

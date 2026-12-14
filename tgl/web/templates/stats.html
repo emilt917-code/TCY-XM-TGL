@@ -6,7 +6,7 @@
   <div class="stat-grid">
     <div class="stat-item"><div class="stat-num">{{ stats.total }}</div><div class="stat-label">游戏</div></div>
     <div class="stat-item"><div class="stat-num">{{ video_stats.total }}</div><div class="stat-label">视频（在库）</div></div>
-    <div class="stat-item"><div class="stat-num" style="font-size:22px;">未实施</div><div class="stat-label">图片库</div></div>
+    <div class="stat-item"><div class="stat-num">{{ image_stats.total }}</div><div class="stat-label">图片（在库）</div></div>
   </div>
 </div>
 <div class="glass page-card" id="stats-game">
@@ -174,7 +174,14 @@
 </div>
 <div class="glass page-card" id="stats-image">
   <h2 class="sec"><span class="ic" data-icon="ph:image"></span> 图片库统计</h2>
-  <p class="hint">图片库主体尚未实施，不以 0 值伪造统计。后续按方案展示图片数、相册/虚拟集合、格式、年代、容量、标签与评分；静态图/漫画/PDF 分开统计，不混用视频指标。</p>
+  <p class="hint">仅统计在库静态图/GIF；格式与尺寸来自真实扫描，漫画、PDF、相册与标签不在本片。</p>
+  <div class="stat-grid">
+    <div class="stat-item"><div class="stat-num">{{ image_stats.total }}</div><div class="stat-label">图片总数</div></div>
+    <div class="stat-item"><div class="stat-num">{{ (image_stats.size_bytes / 1073741824)|round(2) }}</div><div class="stat-label">总体积 GB</div></div>
+    <div class="stat-item"><div class="stat-num">{{ image_stats.favorite }}</div><div class="stat-label">收藏</div></div>
+    <div class="stat-item"><div class="stat-num">{{ image_stats.rated }}</div><div class="stat-label">已个人评分</div></div>
+  </div>
+  <div class="opsrow image-format-stats">{% for format,count in image_stats.formats.items() %}<span class="badge">{{ format|upper }} · {{ count }}</span>{% else %}<span class="hint">暂无图片；可在图片库设置中配置只读扫描根。</span>{% endfor %}</div>
 </div>
 
 <script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>

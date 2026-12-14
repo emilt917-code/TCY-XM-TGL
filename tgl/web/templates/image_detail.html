@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block content %}
+
+<section class="page-head image-detail-head">
+  <div><h1>{{ image.title }}</h1><p class="hint">{{ image.format|upper }} · {{ image.width }}×{{ image.height }} · {{ image.size_bytes|filesizeformat }}</p></div>
+  <div class="opsrow">
+    <a class="b-gray" id="image-back" href="{{ url_for('images_page') }}{% if back %}?{{ back }}{% endif %}" title="回到来源筛选现场"><span class="ic" data-icon="ph:arrow-left"></span> 返回图片墙</a>
+    {% if previous_link %}<a class="b-gray" id="image-previous" href="{{ previous_link }}" title="同一筛选内上一张；跨页时回到前页末张"><span class="ic" data-icon="ph:caret-left"></span> 上一张</a>{% endif %}
+    {% if next_link %}<a class="b-gray" id="image-next" href="{{ next_link }}" title="同一筛选内下一张；跨页时前往下页首张">下一张 <span class="ic" data-icon="ph:caret-right"></span></a>{% endif %}
+  </div>
+</section>
+<div class="image-detail-layout">
+  <section class="glass image-viewer-card">
+    <button class="image-original-button" id="image-open-lightbox" aria-label="放大查看原图" title="点击放大；GIF 保留原文件动态"><img id="image-original" src="{{ url_for('image_file', image_id=image.id) }}" alt="{{ image.title }}"></button>
+    <div class="opsrow"><a class="b-gray" href="{{ url_for('image_file', image_id=image.id) }}" target="_blank" rel="noopener" title="在浏览器新页签直接打开只读原图"><span class="ic" data-icon="ph:arrows-out"></span> 新页签原图</a><span class="hint">原图仅读取。不会旋转、修改 EXIF、压缩或覆盖源文件。</span></div>
+  </section>
+  <aside class="glass image-properties">
+    <h2>个人资料</h2>
+    <form id="image-personal-form">
+      <label class="flabel" for="image-title">个人标题<span class="hint">留空使用原文件名；不影响源文件</span></label>
+      <input id="image-title" name="title" value="{{ image.title_manual or '' }}" placeholder="{{ image.filename }}">
+      <div class="frow"><div><label class="flabel" for="image-rating">评分</label><select id="image-rating" name="rating">{% for n in range(0,6) %}<option value="{{ n }}" {% if image.rating==n %}selected{% endif %}>{{ '未评分' if n==0 else '★'*n }}</option>{% endfor %}</select></div><div class="fenable"><input id="image-favorite" type="checkbox" name="favorite" value="1" {% if image.favorite %}checked{% endif %}><label for="image-favorite">收藏</label></div></div>
+      <label class="flabel" for="image-notes">备注</label><textarea id="image-notes" name="notes" rows="6" placeholder="个人备注，不会写进图片。">{{ image.notes }}</textarea>
+      <button type="submit" class="b-green" id="image-save"><span class="ic" data-icon="ph:floppy-disk"></span> 保存个人资料</button>
+    </form>
+    <h2>文件与拍摄信息</h2>
+    <dl class="image-meta">
+      <dt>路径</dt><dd class="wrap">{{ image.path }}</dd><dt>所在目录</dt><dd class="wrap">{{ image.folder_path }}</dd>
+      <dt>拍摄时间</dt><dd>{{ image.shot_at or '未知（未读取到 EXIF 拍摄时间）' }}</dd><dt>相机</dt><dd>{{ image.camera or '未知' }}</dd><dt>镜头</dt><dd>{{ image.exif.lens or '未知' }}</dd><dt>ISO</dt><dd>{{ image.exif.iso or '未知' }}</dd><dt>光圈 / 快门</dt><dd>{{ image.exif.f_number or '未知' }} / {{ image.exif.shutter or '未知' }}</dd><dt>焦距</dt><dd>{{ image.exif.focal_length or '未知' }}</dd>
+      <dt>索引年份</dt><dd>{{ image.year }}<span class="hint">优先采用 EXIF 拍摄时间，无则文件 mtime</span></dd>
+    </dl>
+    <details class="exif-details"><summary>原始 EXIF</summary>{% if image.exif %}<dl class="image-meta">{% for key,value in image.exif.items() %}<dt>{{ key }}</dt><dd class="wrap">{{ value }}</dd>{% endfor %}</dl>{% else %}<p class="hint">无可读 EXIF。</p>{% endif %}</details>
+  </aside>
+</div>
+<dialog id="image-lightbox" class="image-lightbox" aria-label="图片放大预览"><button type="button" class="image-lightbox-close" id="image-close-lightbox" aria-label="关闭放大预览">×</button><img src="{{ url_for('image_file', image_id=image.id) }}" alt="{{ image.title }}"></dialog>
+<div id="image-toast" class="toast" role="status"></div>
+<script>
+(() => {
+  const toast = document.getElementById('image-toast');
+  function notify(text, isError=false) { toast.textContent = text; toast.className = isError ? 'toast toast-error show' : 'toast show'; setTimeout(() => toast.classList.remove('show'), 3500); }
+  document.getElementById('image-personal-form').addEventListener('submit', async (event) => {
+    event.preventDefault(); const button = document.getElementById('image-save'); button.disabled = true;
+    try {
+      const response = await fetch('/image/{{ image.id }}/meta', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({title:document.getElementById('image-title').value,rating:document.getElementById('image-rating').value,favorite:document.getElementById('image-favorite').checked,notes:document.getElementById('image-notes').value})});
+      const data = await response.json(); if (!data.ok) throw new Error(data.error || '保存失败');
+      notify(data.message); document.querySelector('.image-detail-head h1').textContent = data.image.title;
+    } catch (error) { notify(error.message + '；请刷新核对当前值。', true); } finally { button.disabled = false; }
+  });
+  const dialog = document.getElementById('image-lightbox');
+  document.getElementById('image-open-lightbox').addEventListener('click', () => dialog.showModal());
+  document.getElementById('image-close-lightbox').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  document.addEventListener('keydown', event => {
+    if (dialog.open || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+    if (event.key === 'ArrowLeft') document.getElementById('image-previous')?.click();
+    if (event.key === 'ArrowRight') document.getElementById('image-next')?.click();
+    if (event.key === 'Escape') document.getElementById('image-back').click();
+  });
+})();
+</script>
+{% endblock %}

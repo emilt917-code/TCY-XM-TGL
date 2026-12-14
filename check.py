@@ -53,7 +53,7 @@ def c2_assets() -> str:
         "tgl/web/templates/base.html", "tgl/web/templates/home.html", "tgl/web/templates/index.html",
         "tgl/web/templates/game.html", "tgl/web/templates/_platform_card.html",
         "tgl/web/templates/settings.html", "tgl/web/templates/videos.html",
-        "tgl/web/templates/video_player.html",
+        "tgl/web/templates/video_player.html", "tgl/web/templates/images.html", "tgl/web/templates/image_detail.html",
         "tgl/web/templates/stats.html", "tgl/web/static/style.css",
         "tgl/web/static/chart.umd.min.js",
     ]
@@ -69,7 +69,9 @@ def c3_schema() -> str:
     tmp = tempfile.mkdtemp()
     sys.path.insert(0, str(ROOT))
     from tgl.core.db import GameDB
+    from tgl.core.image_db import ImageDB
     db = GameDB(os.path.join(tmp, "x.sqlite"))
+    ImageDB(db.conn)
     cols = {r["name"] for r in db.conn.execute("PRAGMA table_info(games)")}
     need = {"path", "folder_name", "game_root", "codes", "primary_code",
             "title", "title_manual", "date", "size_bytes", "size_mb",
@@ -82,6 +84,12 @@ def c3_schema() -> str:
     tables = {r["name"] for r in db.conn.execute(
         "SELECT name FROM sqlite_master WHERE type='table'")}
     assert "videos" in tables, "缺少独立 videos 表"
+    assert "images" in tables, "缺少独立 images 表"
+    icols = {r["name"] for r in db.conn.execute("PRAGMA table_info(images)")}
+    ine = {"path", "folder_name", "title", "title_manual", "size_bytes", "file_mtime", "format",
+           "width", "height", "shot_at", "camera", "exif_json", "thumb_path", "thumb_status",
+           "thumb_error", "thumb_used_at", "status", "rating", "favorite", "notes", "created_at", "updated_at"}
+    assert not ine - icols, f"images 缺列: {ine - icols}"
     assert "video_bookmarks" in tables, "缺少独立视频书签表"
     assert "video_libraries" in tables, "缺少可配置视频分区表"
     for table in ("video_playlists", "video_playlist_items", "video_smart_folders", "playback_profiles"):
@@ -101,7 +109,7 @@ def c3_schema() -> str:
     db.close()
     if missing or vneed - vcols:
         raise AssertionError(f"games 缺列: {missing}；videos 缺列: {vneed - vcols}")
-    return f"games {len(cols)} 列 + videos {len(vcols)} 列 + video_bookmarks {len(bcols)} 列 + 视频组织三表齐"
+    return f"games {len(cols)} 列 + videos {len(vcols)} 列 + images {len(icols)} 列 + video_bookmarks {len(bcols)} 列 + 视频组织三表齐"
 
 
 def c4_e2e() -> str:

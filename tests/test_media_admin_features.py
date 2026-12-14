@@ -89,7 +89,7 @@ def test_video_statistics_and_three_library_page(tmp_path, monkeypatch):
     html = app.test_client().get("/stats").get_data(as_text=True)
     assert html.index('id="stats-overview"') < html.index('id="stats-game"') < html.index('id="stats-video"') < html.index('id="stats-image"')
     assert "内容总时长" in html and "分辨率与编码分布" in html and "最常观看 / 最近观看" in html
-    assert "图片库主体尚未实施" in html
+    assert "图片总数" in html and "图片库主体尚未实施" not in html
 
 
 def test_settings_ownership_order_is_libraries_before_global(tmp_path, monkeypatch):

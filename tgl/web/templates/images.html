@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block content %}
+<section class="page-head">
+  <div><h1>图片库 <span class="muted">静态图 / 动图</span></h1><p class="hint">只读索引 JPG / PNG / WebP / GIF；原图不写，缩略图与 EXIF 缓存在工具目录。</p></div>
+  <div class="opsrow">
+    <button class="b-green" id="image-scan-start" {% if scan.running %}disabled{% endif %} title="递归读取设置中的图片根目录，只更新变化文件；不会写入原目录"><span class="ic" data-icon="ph:arrows-clockwise"></span> 扫描图片</button>
+    <button class="b-danger" id="image-scan-stop" {% if not scan.running %}disabled{% endif %}><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
+    <a class="b-gray" href="{{ url_for('settings_page') }}#settings-image" title="配置只读扫描根、分页与缩略图缓存"><span class="ic" data-icon="ph:gear-six"></span> 图片设置</a>
+  </div>
+</section>
+<section class="glass page-card">
+  <form method="get" class="image-filters" id="image-filter-form">
+    <input name="q" value="{{ filters.q }}" placeholder="标题 / 目录 / 完整路径" aria-label="搜索图片">
+    <select name="format" aria-label="图片格式"><option value="">全部格式</option>{% for value in facets.formats %}<option value="{{ value }}" {% if filters.format==value %}selected{% endif %}>{{ value|upper }}</option>{% endfor %}</select>
+    <select name="orientation" aria-label="横竖图"><option value="">横竖不限</option><option value="landscape" {% if filters.orientation=='landscape' %}selected{% endif %}>横图</option><option value="portrait" {% if filters.orientation=='portrait' %}selected{% endif %}>竖图</option><option value="square" {% if filters.orientation=='square' %}selected{% endif %}>方图</option><option value="unknown" {% if filters.orientation=='unknown' %}selected{% endif %}>尺寸未知</option></select>
+    <select name="year" aria-label="拍摄或文件年份"><option value="">全部年份</option>{% for value in facets.years %}<option value="{{ value }}" {% if filters.year==value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select>
+    <select name="rating" aria-label="最低评分"><option value="">评分不限</option>{% for value in range(1,6) %}<option value="{{ value }}" {% if filters.rating==value|string %}selected{% endif %}>{{ value }} 星及以上</option>{% endfor %}</select>
+    <label class="fenable"><input type="checkbox" name="favorite" value="1" {% if filters.favorite %}checked{% endif %}>仅收藏</label>
+    <button type="submit" class="b-blue"><span class="ic" data-icon="ph:funnel"></span> 筛选</button>
+    <a href="{{ url_for('images_page') }}" class="b-gray"><span class="ic" data-icon="ph:arrow-counter-clockwise"></span> 清空</a>
+  </form>
+  <div class="opsrow image-scan-summary"><span id="image-scan-status">{% if scan.running %}扫描中 {{ scan.done }}/{{ scan.total }}{% else %}共 {{ total }} 张{% endif %}</span><span class="hint" id="image-cache-note">缩略图按需后台生成，首屏不读取屏外原图。</span></div>
+  <pre id="image-scan-logs" class="diag" {% if not scan.logs %}hidden{% endif %}>{{ scan.logs|join('\n') }}</pre>
+</section>
+{% if not roots %}<section class="glass page-card empty"><h2>先配置图片扫描根</h2><p class="hint">图片库不会按目录名猜测分类，也不会主动写入图片目录。请到设置添加一个或多个只读根目录。</p><a class="b-blue" href="{{ url_for('settings_page') }}#settings-image">去配置</a></section>
+{% elif not items %}<section class="glass page-card empty"><h2>当前筛选没有图片</h2><p class="hint">可清空筛选或重新扫描。仅支持 JPG/JPEG/PNG/WebP/GIF，漫画、CBZ、PDF 和 DjVu 不在本片范围。</p></section>
+{% else %}
+<section class="image-grid" aria-label="图片墙">
+  {% for image in items %}
+  <a class="image-card" href="{{ url_for('image_page', image_id=image.id) }}{% if query_string %}?{{ query_string }}{% endif %}" data-id="{{ image.id }}" title="{{ image.title }}&#10;{{ image.path }}">
+    <div class="image-thumb-wrap"><img class="image-thumb" src="{{ url_for('image_cover', image_id=image.id) }}" alt="{{ image.title }}" loading="lazy" decoding="async"></div>
+    <div class="image-card-body"><strong>{{ image.title }}</strong><span>{{ image.format|upper }} · {{ image.width }}×{{ image.height }}</span><span>{{ image.folder_name }}</span></div>
+    {% if image.favorite %}<span class="image-favorite" title="已收藏"><span class="ic" data-icon="ph:star-fill"></span></span>{% endif %}
+  </a>
+  {% endfor %}
+</section>
+<nav class="pager" aria-label="图片分页">
+  {% if page > 1 %}<a href="{{ url_for('images_page', page=page-1, **filters) }}">上一页</a>{% endif %}
+  <span>第 {{ page }} / {{ pages }} 页，共 {{ total }} 张</span>
+  {% if page < pages %}<a href="{{ url_for('images_page', page=page+1, **filters) }}">下一页</a>{% endif %}
+</nav>
+{% endif %}
+<script>
+(() => {
+  const status = document.getElementById('image-scan-status');
+  const logs = document.getElementById('image-scan-logs');
+  let wasRunning = {{ 'true' if scan.running else 'false' }};
+  async function poll() {
+    try {
+      const response = await fetch('/image_scan/status'); const data = await response.json();
+      if (data.error) {
+        status.textContent = `扫描异常：${data.error}`;
+      } else if (data.running) {
+        status.textContent = `扫描中 ${data.done}/${data.total}（新增 ${data.ok}，跳过 ${data.skipped}，失败 ${data.failed}）`;
+        wasRunning = true;
+      } else {
+        status.textContent = data.done ? `完成 ${data.done}/${data.total}（新增 ${data.ok}，跳过 ${data.skipped}，失败 ${data.failed}，缺失 ${data.missing}）` : `共 {{ total }} 张`;
+        if (wasRunning) { wasRunning = false; setTimeout(() => location.reload(), 700); }
+      } { logs.hidden = false; logs.textContent = data.logs.join('\n'); logs.scrollTop = logs.scrollHeight; }
+      document.getElementById('image-scan-start').disabled = data.running;
+      document.getElementById('image-scan-stop').disabled = !data.running;
+    } catch (_) { status.textContent = '扫描状态读取失败，可刷新核对；未自动重放。'; }
+  }
+  let poller = wasRunning ? setInterval(poll, 1500) : null;
+  document.getElementById('image-scan-start').addEventListener('click', async () => {
+    document.getElementById('image-scan-start').disabled = true;
+    await fetch('/image_scan/start', {method:'POST'}); wasRunning = true;
+    if (!poller) poller = setInterval(poll, 1500);
+    poll();
+  });
+  document.getElementById('image-scan-stop').addEventListener('click', async () => {
+    document.getElementById('image-scan-stop').disabled = true;
+    await fetch('/image_scan/stop', {method:'POST'}); poll();
+  });
+  if (wasRunning && !poller) poller = setInterval(poll, 1500);
+})();
+</script>
+{% endblock %}
