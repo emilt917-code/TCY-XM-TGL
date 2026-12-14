@@ -39,7 +39,7 @@ from tgl.core import parser as parser_mod
 from tgl.core.scan_runner import ScanRunner
 from tgl.core.delete_runner import DeleteRunner
 from tgl.core.scanner import scan_scope_warning
-from tgl.core.settings import Settings
+from tgl.core.settings import Settings, validated_video_proxy_cache_limit
 
 _scan_runner: ScanRunner | None = None
 
@@ -295,7 +295,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     video_batch_scraper = VideoBatchScrapeRunner(vdb, settings, data_file)
     from tgl.core.video_trash import recover_interrupted
     recover_interrupted()
-    video_proxy_runner = VideoProxyRunner(vdb, data_file)
+    video_proxy_runner = VideoProxyRunner(vdb, data_file, settings)
     ensure_thumbnail_cache_version(settings, vdb)
     app.config["VIDEO_BATCH_SCRAPER"] = video_batch_scraper
     app.config["VIDEO_PROXY_RUNNER"] = video_proxy_runner
@@ -1940,6 +1940,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": "代理尚未生成完成", "status": video_proxy_runner.status(video_id)}), 409
         return _stream_file(path, "video/mp4")
 
+    @app.route("/api/video_proxy/cache")
+    def api_video_proxy_cache():
+        return jsonify({"ok": True, **video_proxy_runner.cache_stats()})
+
     @app.route("/api/video_proxy/<int:video_id>", methods=["GET"])
     def api_video_proxy_status(video_id):
         return jsonify({"ok": True, **video_proxy_runner.status(video_id)})
@@ -2203,6 +2207,11 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 preview_volume = max(0, min(100, int(request.form.get("video_preview_volume", 0) or 0)))
             except ValueError:
                 preview_volume = 0
+            try:
+                proxy_cache_limit = validated_video_proxy_cache_limit(
+                    request.form.get("video_proxy_cache_limit_mb", settings.get("video_proxy_cache_limit_mb")))
+            except ValueError as exc:
+                return jsonify({"ok": False, "message": str(exc)}), 400
             current_seek = validated_seek_seconds(settings.get("video_seek_seconds"))
             try:
                 seek_seconds = validated_seek_seconds({
@@ -2215,6 +2224,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 **({"video_scan_roots": video_roots} if "video_scan_roots" in request.form else {}),
                 steam_client_roots=steam_roots,
                 video_preview_volume=preview_volume,
+                video_proxy_cache_limit_mb=proxy_cache_limit,
                 video_seek_seconds=seek_seconds,
                 mpv_path=request.form.get("mpv_path", "").strip() or "mpv",
                 tmdb_api_key=request.form.get("tmdb_api_key", "").strip(),
@@ -2231,6 +2241,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                  request.form.get("whitelist_extra", "").splitlines()
                                  if w.strip()],
             )
+            video_proxy_runner.enforce_capacity()
             return redirect(url_for("settings_page", saved=1))
         bg_custom = settings.get("bg_custom") or ""
         roots_show = (settings.get("scan_roots")
@@ -2299,6 +2310,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 normalized = text() or "https://javdb.com"
             elif field == "page_size":
                 normalized = integer(0)
+            elif field == "video_proxy_cache_limit_mb":
+                normalized = validated_video_proxy_cache_limit(value)
             elif field == "video_preview_volume":
                 normalized = integer(0, 100)
             elif field == "video_seek_seconds":
@@ -2315,13 +2328,18 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             else:
                 return jsonify({"ok": False, "message": "不支持即时保存该字段"}), 400
             settings.update(**{field: normalized})
+            if field == "video_proxy_cache_limit_mb":
+                video_proxy_runner.enforce_capacity()
         except ValueError as exc:
             return jsonify({"ok": False, "message": str(exc)}), 400
         except OSError:
             return jsonify({"ok": False, "message": "设置写入失败，请检查工具目录权限；修改尚未确认"}), 500
         oplog.log("SETTINGS-AUTO", f"单字段已保存：{field}")
-        return jsonify({"ok": True, "field": field, "value": normalized,
-                        "message": "设置已保存"})
+        response = {"ok": True, "field": field, "value": normalized,
+                    "message": "设置已保存"}
+        if field == "video_proxy_cache_limit_mb":
+            response["cache"] = video_proxy_runner.cache_stats()
+        return jsonify(response)
 
     @app.route("/api/settings/background", methods=["POST"])
     def api_settings_background():

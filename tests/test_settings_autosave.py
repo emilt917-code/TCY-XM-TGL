@@ -54,6 +54,7 @@ def test_single_field_update_preserves_unrelated_settings(tmp_path, monkeypatch)
     ("mpv_path", "", "mpv"),
     ("javdb_base_url", "", "https://javdb.com"),
     ("page_size", "20", 20),
+    ("video_proxy_cache_limit_mb", "2048", 2048),
     ("video_preview_volume", "37", 37),
     ("video_seek_seconds", {"short": "3", "medium": "7", "long": "12"},
      {"short": 3, "medium": 7, "long": 12}),
@@ -69,6 +70,8 @@ def test_all_immediate_setting_fields(tmp_path, monkeypatch, field, value, expec
 
 @pytest.mark.parametrize("field,value", [
     ("page_size", "-1"), ("page_size", "2.5"),
+    ("video_proxy_cache_limit_mb", "-1"), ("video_proxy_cache_limit_mb", "2.5"),
+    ("video_proxy_cache_limit_mb", "1048577"),
     ("video_preview_volume", "101"), ("video_preview_volume", "abc"),
     ("video_seek_seconds", {"short": 0}),
     ("batch_platforms", ["fanza"]),

@@ -9,6 +9,7 @@ import threading
 import time
 
 from .media_tools import resolve_media_binary
+from .settings import DEFAULT_VIDEO_PROXY_CACHE_LIMIT_MB, validated_video_proxy_cache_limit
 from .video_scanner import probe_video
 
 PROFILE = "h264-aac-720p-v1"
@@ -25,8 +26,9 @@ def browser_may_need_proxy(video: dict) -> bool:
 
 
 class VideoProxyRunner:
-    def __init__(self, vdb, data_file_fn):
+    def __init__(self, vdb, data_file_fn, settings=None):
         self.vdb = vdb
+        self.settings = settings
         self.root = data_file_fn("video_proxy")
         os.makedirs(self.root, exist_ok=True)
         self._lock = threading.RLock()
@@ -34,6 +36,88 @@ class VideoProxyRunner:
         self._process = None
         self._current_video_id = None
         self._cancel = set()
+        self._last_prune = {"deleted": 0, "freed_bytes": 0, "errors": []}
+        self.enforce_capacity()
+
+    def _cache_limit_bytes(self):
+        try:
+            value = self.settings.get("video_proxy_cache_limit_mb") if self.settings else DEFAULT_VIDEO_PROXY_CACHE_LIMIT_MB
+            return validated_video_proxy_cache_limit(value) * 1024 * 1024
+        except ValueError:
+            return DEFAULT_VIDEO_PROXY_CACHE_LIMIT_MB * 1024 * 1024
+
+    def _cache_entries(self):
+        """只识别本模块生成的缓存包；陌生文件不参与统计或删除。"""
+        entries = []
+        try:
+            names = os.listdir(self.root)
+        except OSError:
+            return entries
+        for name in names:
+            if not name.startswith("video_") or not name.endswith(".json"):
+                continue
+            manifest = os.path.join(self.root, name)
+            base = manifest[:-5]
+            output, temp = base + ".mp4", base + ".tmp.mp4"
+            data = self._read(manifest)
+            status = data.get("status") or ""
+            if status not in {"ready", "error", "cancelled", "interrupted", "running"}:
+                continue
+            paths = [output, manifest, temp]
+            try:
+                size = sum(os.path.getsize(path) for path in paths if os.path.isfile(path))
+                manifest_mtime = os.path.getmtime(manifest)
+            except OSError:
+                continue
+            try:
+                video_id = int(name.split("_", 2)[1])
+            except (ValueError, IndexError):
+                continue
+            last_used = float(data.get("last_used_at") or data.get("updated_at")
+                              or data.get("created_at") or manifest_mtime)
+            entries.append({"video_id": video_id, "status": status, "paths": paths,
+                            "bytes": size, "last_used": last_used})
+        return entries
+
+    def cache_stats(self):
+        entries = self._cache_entries()
+        return {"limit_bytes": self._cache_limit_bytes(),
+                "used_bytes": sum(item["bytes"] for item in entries),
+                "bundles": len(entries), **self._last_prune}
+
+    def enforce_capacity(self, protect_video_id=None):
+        """LRU 清理可重建缓存；转码中、近期使用和本次产物优先保留。"""
+        with self._lock:
+            limit = self._cache_limit_bytes()
+            result = {"deleted": 0, "freed_bytes": 0, "errors": []}
+            if limit:
+                entries = self._cache_entries()
+                used = sum(item["bytes"] for item in entries)
+                now = time.time()
+                for item in sorted(entries, key=lambda value: value["last_used"]):
+                    if used <= limit:
+                        break
+                    if (item["video_id"] == protect_video_id
+                            or item["video_id"] == self._current_video_id
+                            or item["status"] == "running"
+                            or now - item["last_used"] < 300):
+                        continue
+                    for path in item["paths"]:
+                        try:
+                            if os.path.isfile(path):
+                                size = os.path.getsize(path)
+                                os.remove(path)
+                                result["freed_bytes"] += size
+                        except OSError as exc:
+                            result["errors"].append(str(exc)[:200])
+                    result["deleted"] += 1
+                    used -= item["bytes"]
+            self._last_prune = result
+            if result["deleted"]:
+                from . import oplog
+                oplog.log("VIDEO-PROXY-CACHE", f"LRU 清理 {result['deleted']} 包，"
+                                               f"释放 {result['freed_bytes']} 字节，上限 {limit} 字节")
+            return self.cache_stats()
 
     @staticmethod
     def _identity(video):
@@ -74,6 +158,14 @@ class VideoProxyRunner:
             data = {"status": "idle", "error": ""}
         elif data.get("status") == "ready" and not os.path.isfile(output):
             data = {"status": "idle", "error": ""}
+        elif data.get("status") == "ready":
+            now = time.time()
+            if now - float(data.get("last_used_at") or 0) >= 60:
+                data["last_used_at"] = now
+                try:
+                    self._write(manifest, data)
+                except OSError:
+                    pass  # 只读缓存仍可播放；更新时间写盘失败不阻塞原请求
         running = bool(self._thread and self._thread.is_alive() and data.get("status") == "running")
         if data.get("status") == "running" and not running:
             data = {**data, "status": "interrupted", "error": "进程中断，可重新生成"}
@@ -136,6 +228,8 @@ class VideoProxyRunner:
             self._process = None
             self._current_video_id = None
             self._cancel.discard(video_id)
+            if not cancelled and not error:
+                self.enforce_capacity(protect_video_id=video_id)
 
     def cancel(self, video_id):
         with self._lock:

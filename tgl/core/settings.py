@@ -7,6 +7,24 @@ import shutil
 import threading
 import time
 
+DEFAULT_VIDEO_PROXY_CACHE_LIMIT_MB = 10240
+
+
+def validated_video_proxy_cache_limit(value) -> int:
+    """视频代理缓存上限（MiB）：0 不限制，其余最大 1 TiB。"""
+    if isinstance(value, bool):
+        raise ValueError("视频代理缓存上限必须是整数")
+    try:
+        normalized = int(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("视频代理缓存上限必须是整数") from exc
+    if str(value).strip() != str(normalized) and not isinstance(value, int):
+        raise ValueError("视频代理缓存上限必须是整数")
+    if normalized < 0 or normalized > 1048576:
+        raise ValueError("视频代理缓存上限必须在 0–1048576 MiB 范围内")
+    return normalized
+
+
 DEFAULTS = {
     "scan_root": "",        # 单根（旧版兼容；scan_roots 优先）
     "scan_roots": [],       # 多扫描根目录（TCY 2026-11-30：正版库等特殊目录单独收录）
@@ -27,6 +45,7 @@ DEFAULTS = {
     "media_shortcuts": {},          # 播放器动作→键位；空值用默认动作注册表
     "video_preview_volume": 0,      # 墙内预览默认静音，用户可开启 0-100
     "video_seek_seconds": {"short": 2, "medium": 5, "long": 10},  # 普通/Ctrl/Shift 方向键
+    "video_proxy_cache_limit_mb": DEFAULT_VIDEO_PROXY_CACHE_LIMIT_MB,  # 可重建代理缓存；0=不限制
     "mpv_path": "mpv",              # 完整播放器路径（未安装不阻塞扫描/预览）
     "cover_exts": [".jpg", ".jpeg", ".png", ".webp", ".bmp", ".gif"],
 }

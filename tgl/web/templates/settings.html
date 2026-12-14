@@ -83,6 +83,12 @@
       <div class="opsrow settings-volume-row"><input type="range" id="settings-preview-volume" name="video_preview_volume" min="0" max="100" step="1" value="{{ s.video_preview_volume }}" aria-label="预览音量"><output id="settings-preview-volume-value" for="settings-preview-volume">{{ s.video_preview_volume }}%</output></div>
     </div>
     <div class="field">
+      <span class="field-title">浏览器兼容预览缓存上限（MiB）</span>
+      <input type="number" name="video_proxy_cache_limit_mb" min="0" max="1048576" step="128" value="{{ s.video_proxy_cache_limit_mb }}">
+      <span class="hint">默认 10240 MiB（10 GiB），0 = 不限制。启动、生成完成或调低上限时按最近使用清理；转码中、近 5 分钟使用和本次生成优先保留，单个大缓存可暂时超限。只删除工具目录 video_proxy 内可重建文件，原视频不动。</span>
+      <span class="hint" id="video-proxy-cache-usage">正在读取缓存占用…</span>
+    </div>
+    <div class="field">
       <span class="field-title">TMDB API key（可选）</span>
       <input type="password" name="tmdb_api_key" value="{{ s.tmdb_api_key }}" autocomplete="off" placeholder="普通电影/剧集刮削需要；TVmaze/AniList/JavDB 免 key">
       <span class="hint">只用于视频刮削数据源请求；默认不随全量备份导出，只有显式选择包含凭据才导出</span>
@@ -569,6 +575,7 @@ pollOps();
         if (revisions.get(field) === revision) {
           dirty.delete(field); failed.delete(field);
           if (field !== 'background' && result.value !== undefined) applyValue(field, result.value);
+          if (field === 'video_proxy_cache_limit_mb' && result.cache) renderProxyCache(result.cache);
           lastSuccess = '✓ ' + (result.message || '设置已保存');
         }
       } catch (error) {
@@ -634,6 +641,18 @@ pollOps();
       else queueField(field);
     });
   });
+  const proxyCacheUsage = document.getElementById('video-proxy-cache-usage');
+  function renderProxyCache(cache) {
+    if (!proxyCacheUsage || !cache) return;
+    const mib = value => (Number(value || 0) / 1048576).toFixed(1);
+    proxyCacheUsage.textContent = `当前缓存 ${mib(cache.used_bytes)} MiB / ${cache.bundles} 包；${cache.limit_bytes ? `上限 ${mib(cache.limit_bytes)} MiB` : '不限制'}；最近清理 ${cache.deleted} 包，释放 ${mib(cache.freed_bytes)} MiB。`;
+  }
+  if (proxyCacheUsage) {
+    fetch('/api/video_proxy/cache').then(response => response.json())
+      .then(result => { if (result.ok) renderProxyCache(result); })
+      .catch(() => { proxyCacheUsage.textContent = '缓存占用读取失败，不影响设置保存与播放。'; });
+  }
+
   window.addEventListener('pagehide', () => {
     try {
       if (dirty.size) sessionStorage.setItem('tgl-settings-save-interrupted', JSON.stringify(Array.from(dirty)));

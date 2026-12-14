@@ -334,6 +334,8 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/videos.html", "video-advanced-filters", "高级筛选表单与查询队列"),
     ("tgl/core/video_proxy.py", "class VideoProxyRunner", "按需 H.264/AAC 代理单任务与取消链"),
     ("tgl/core/video_proxy.py", "mtime_ns", "代理源路径大小 mtime 与 profile 失效键"),
+    ("tgl/core/video_proxy.py", "def enforce_capacity", "代理缓存容量上限与LRU保护"),
+    ("tgl/web/templates/settings.html", "video-proxy-cache-usage", "代理缓存占用与即时保存说明"),
     ("tgl/web/templates/video_player.html", "video-proxy-start", "用户点击后才生成并切换兼容预览"),
     ("tgl/web/templates/video_info.html", "video-info-title", "独立视频信息页标题与海报层级"),
     ("tgl/web/templates/video_info.html", "video-info-more", "信息页真实操作菜单与局部Esc"),
