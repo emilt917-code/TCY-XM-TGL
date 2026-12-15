@@ -54,6 +54,7 @@ def c2_assets() -> str:
         "tgl/web/templates/game.html", "tgl/web/templates/_platform_card.html",
         "tgl/web/templates/settings.html", "tgl/web/templates/videos.html",
         "tgl/web/templates/video_player.html", "tgl/web/templates/images.html", "tgl/web/templates/image_detail.html",
+        "tgl/web/templates/books.html", "tgl/web/templates/book_reader.html",
         "tgl/web/templates/stats.html", "tgl/web/static/style.css",
         "tgl/web/static/chart.umd.min.js",
     ]
@@ -70,8 +71,10 @@ def c3_schema() -> str:
     sys.path.insert(0, str(ROOT))
     from tgl.core.db import GameDB
     from tgl.core.image_db import ImageDB
+    from tgl.core.book_db import BookDB
     db = GameDB(os.path.join(tmp, "x.sqlite"))
     ImageDB(db.conn)
+    BookDB(db.conn)
     cols = {r["name"] for r in db.conn.execute("PRAGMA table_info(games)")}
     need = {"path", "folder_name", "game_root", "codes", "primary_code",
             "title", "title_manual", "date", "size_bytes", "size_mb",
@@ -90,6 +93,12 @@ def c3_schema() -> str:
            "width", "height", "shot_at", "camera", "exif_json", "thumb_path", "thumb_status",
            "thumb_error", "thumb_used_at", "status", "rating", "favorite", "notes", "tags", "tags_manual", "created_at", "updated_at"}
     assert not ine - icols, f"images 缺列: {ine - icols}"
+    assert "books" in tables, "缺少独立书籍表"
+    book_cols = {r["name"] for r in db.conn.execute("PRAGMA table_info(books)")}
+    book_need = {"kind", "path", "parent_path", "title", "title_manual", "page_paths", "page_count", "status",
+                 "rating", "favorite", "notes", "tags_manual", "current_page", "completed", "last_read_at",
+                 "reader_mode", "fit_mode", "direction", "double_page", "cover_path", "cover_status", "cover_used_at", "scan_error"}
+    assert not book_need - book_cols, f"books 缺列: {book_need - book_cols}"
     assert "video_bookmarks" in tables, "缺少独立视频书签表"
     assert "video_libraries" in tables, "缺少可配置视频分区表"
     for table in ("video_playlists", "video_playlist_items", "video_smart_folders", "playback_profiles"):
@@ -161,7 +170,23 @@ def c4_e2e() -> str:
     assert r.status_code == 206 and r.data == b"2345", "视频 Range 正确"
     assert c.post("/api/video_preview_volume", json={"volume": 42}).get_json()["volume"] == 42
     assert app.config["SETTINGS"].get("video_preview_volume") == 42, "预览音量持久化"
-    return "游戏扫描→详情/评分/封面 + 视频墙/Range/设置 全链路通"
+    # B1 文件夹书籍：真实小图扫描、书架、阅读页与数据库进度全链路。
+    from PIL import Image
+    image_root = tmp / "images" / "第一册"; image_root.mkdir(parents=True)
+    for name in ("1.jpg", "2.jpg", "10.jpg"):
+        Image.new("RGB", (20, 30)).save(image_root / name)
+    app.config["SETTINGS"].update(image_scan_roots=[str(tmp / "images")])
+    assert c.post("/image_scan/start").status_code == 200
+    image_runner = app.config["IMAGE_SCAN_RUNNER"]; image_runner._thread.join(20)
+    assert image_runner.status()["status"] == "ready", image_runner.status()
+    books = app.config["BOOK_DB"].list(); assert len(books) == 1
+    assert c.get("/books").status_code == 200
+    assert c.get(f"/book/{books[0]['id']}").status_code == 200
+    assert c.get(f"/book/{books[0]['id']}/page/2").status_code == 200
+    progress = c.post(f"/api/book_progress/{books[0]['id']}", json={"page": 2, "settings": {"direction": "rtl"}})
+    assert progress.get_json()["book"]["current_page"] == 1
+    assert c.post("/api/export_full").status_code == 200
+    return "游戏扫描→详情/评分/封面 + 视频墙/Range/设置 + 文件夹书架/阅读/进度/备份 全链路通"
 
 
 def c5_codes() -> str:
@@ -382,6 +407,18 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/images.html", "tglImageContextMenu", "图片墙右键操作与GIF原文件播放"),
     ("tgl/web/templates/image_detail.html", "image-mode-actual", "静态图原始尺寸与GIF适应窗口可切换"),
     ("tgl/web/templates/home.html", "url_for('image_cover', image_id=image.id)", "首页三库都有真实预览图"),
+    ("tgl/core/book_db.py", "CREATE TABLE IF NOT EXISTS books", "文件夹书籍独立表与旧库迁移"),
+    ("tgl/core/book_db.py", "def natural_key", "漫画自然页序"),
+    ("tgl/core/image_scanner.py", "protected_roots=unreadable_roots", "不可读根不误删书籍"),
+    ("tgl/core/book_db.py", "def export_personal", "书籍个人字段与阅读进度全量备份"),
+    ("tgl/web/app.py", "def _book_source", "书籍页图真实目录与扫描根双重边界"),
+    ("tgl/web/templates/book_reader.html", "function save(extra", "阅读进度服务端持久化"),
+    ("tgl/web/templates/books.html", "book-personal-form", "书籍标题评分标签备注编辑入口"),
+    ("tgl/web/templates/books.html", "data-cover-status=pending", "可见pending封面完成即停的临时轮询"),
+    ("tgl/web/templates/book_reader.html", "const goRelative", "按钮键盘触摸统一右翻与双页步进"),
+    ("tgl/web/templates/book_reader.html", "const button=event.currentTarget", "已读异步回调保留按钮引用"),
+    ("tgl/core/book_covers.py", "def enforce_capacity", "书籍封面LRU与缓存根边界"),
+    ("tgl/core/book_db.py", "float(existing[\"file_mtime\"]) != float(max_mtime)", "同名页内容变化封面失效"),
 ]
 
 

@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+{% block title %}{{ book.title }} — 阅读{% endblock %}
+{% block content %}
+<section class="book-reader" id="book-reader" data-book-id="{{ book.id }}" data-total="{{ book.page_count }}">
+  <header class="reader-toolbar">
+    <a class="icon-btn" href="{{ url_for('books_page') }}" title="返回书架（Esc）" aria-label="返回书架"><span class="ic" data-icon="ph:arrow-left"></span></a>
+    <div class="reader-title"><strong>{{ book.title }}</strong><span id="reader-save-state">{{ book.page_count }} 页 · 文件夹</span></div>
+    <div class="reader-tools">
+      <button class="icon-btn" id="reader-prev" title="上一页（方向键）" aria-label="上一页"><span class="ic" data-icon="ph:caret-left"></span></button>
+      <form id="reader-jump" class="reader-page-form"><input id="reader-page" type="number" min="1" max="{{ book.page_count }}" value="{{ start_page }}" aria-label="当前页码"><span>/ {{ book.page_count }}</span><button class="b-gray" type="submit">跳转</button></form>
+      <button class="icon-btn" id="reader-next" title="下一页（方向键）" aria-label="下一页"><span class="ic" data-icon="ph:caret-right"></span></button>
+      <select id="reader-mode" aria-label="阅读模式" title="单页或连续纵向"><option value="single" {% if book.reader_mode=='single' %}selected{% endif %}>单页</option><option value="continuous" {% if book.reader_mode=='continuous' %}selected{% endif %}>连续纵向</option></select>
+      <select id="reader-fit" aria-label="适应方式" title="适合页面或适合宽度；缩放优先于适应"><option value="page" {% if book.fit_mode=='page' %}selected{% endif %}>适合页面</option><option value="width" {% if book.fit_mode=='width' %}selected{% endif %}>适合宽度</option></select>
+      <button class="icon-btn" id="reader-zoom-out" title="缩小" aria-label="缩小"><span class="ic" data-icon="ph:magnifying-glass-minus"></span></button><span id="reader-zoom-label" title="当前缩放">100%</span><button class="icon-btn" id="reader-zoom-in" title="放大" aria-label="放大"><span class="ic" data-icon="ph:magnifying-glass-plus"></span></button>
+      <button class="icon-btn" id="reader-double" title="双页（仅单页模式）" aria-label="双页模式" aria-pressed="{{ 'true' if book.double_page else 'false' }}"><span class="ic" data-icon="ph:book-open"></span></button>
+      <button class="icon-btn" id="reader-direction" title="翻页方向：{{ '右翻（日漫）' if book.direction=='rtl' else '左翻' }}" aria-label="切换翻页方向" data-direction="{{ book.direction }}"><span class="ic" data-icon="ph:arrows-left-right"></span></button>
+      <button class="icon-btn" id="reader-thumbs-toggle" title="页缩略图" aria-label="页缩略图" aria-expanded="false"><span class="ic" data-icon="ph:squares-four"></span></button>
+      <button class="b-gray" id="reader-complete" aria-pressed="{{ 'true' if book.completed else 'false' }}">{{ '取消已读' if book.completed else '标为已读' }}</button>
+    </div>
+  </header>
+  {% if book.scan_error %}<p class="reader-warning">{{ book.scan_error }}。仍按自然文件名排序展示，请人工核对，未擅自去重。</p>{% endif %}
+  <div class="reader-viewport" id="reader-viewport" tabindex="0" aria-label="阅读区，左右方向键翻页"><div id="reader-pages" class="reader-pages"></div><p id="reader-loading" class="reader-loading">正在读取页图…</p></div>
+  <aside class="reader-thumbs" id="reader-thumbs" hidden aria-label="当前页附近缩略图"><div class="reader-thumbs-head"><strong>页缩略图</strong><button class="icon-btn" id="reader-thumbs-close" aria-label="关闭缩略图"><span class="ic" data-icon="ph:x"></span></button></div><div id="reader-thumbs-list"></div></aside>
+  <nav class="reader-book-nav" aria-label="同目录书籍"><span>{% if previous_book %}<a href="{{ url_for('book_reader', book_id=previous_book.id) }}">← {{ previous_book.title }}</a>{% else %}已到本目录第一本{% endif %}</span><span>{% if next_book %}<a href="{{ url_for('book_reader', book_id=next_book.id) }}">{{ next_book.title }} →</a>{% else %}已到本目录最后一本{% endif %}</span></nav>
+</section>
+<script type="application/json" id="book-page-data">{{ page_names|tojson }}</script>
+<script>
+(() => {
+  const root = document.getElementById('book-reader');
+  const id = Number(root.dataset.bookId), total = Number(root.dataset.total);
+  const names = JSON.parse(document.getElementById('book-page-data').textContent);
+  const viewport = document.getElementById('reader-viewport'), pages = document.getElementById('reader-pages');
+  const pageInput = document.getElementById('reader-page');
+  let current = {{ start_page }}, zoom = 1, saveTimer = 0, requestSeq = 0;
+  let settings = {reader_mode:{{ book.reader_mode|tojson }},fit_mode:{{ book.fit_mode|tojson }},direction:{{ book.direction|tojson }},double_page:{{ 'true' if book.double_page else 'false' }}};
+  const clamp = page => Math.max(1, Math.min(total, page));
+  const logicalStep = delta => settings.direction === 'rtl' ? -delta : delta;
+  const goRelative = delta => go(current + logicalStep(delta) * (settings.double_page && settings.reader_mode === 'single' ? 2 : 1));
+  function save(extra = {}) {
+    clearTimeout(saveTimer);
+    const payload = {page:current,settings,...extra}, seq = ++requestSeq;
+    document.getElementById('reader-save-state').textContent = '正在保存进度…';
+    fetch(`/api/book_progress/${id}`, {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)})
+      .then(async response => {const data = await response.json(); if (!response.ok || !data.ok) throw new Error(data.message || '保存失败');
+        if (seq === requestSeq) document.getElementById('reader-save-state').textContent = `第 ${data.book.current_page + 1} / ${total} 页 · 已保存`;
+      }).catch(error => {if (seq === requestSeq) document.getElementById('reader-save-state').textContent = '进度未确认，请核对'; tglToast(error.message+'；请刷新核对，未自动重放。',false);});
+  }
+  function scheduleSave() {clearTimeout(saveTimer); saveTimer=setTimeout(()=>save(),220);}
+  function pageElement(page) {
+    const figure = document.createElement('figure'); figure.className='reader-page'; figure.dataset.page=page;
+    const image = document.createElement('img'); image.src=`/book/${id}/page/${page}`; image.alt=`第 ${page} 页：${names[page-1]}`; image.draggable=false;
+    image.addEventListener('load',()=>{document.getElementById('reader-loading').hidden=true;});
+    image.addEventListener('error',()=>{const error=document.createElement('p');error.className='reader-warning';error.textContent=`第 ${page} 页读取失败，可重新扫描或检查原文件。`;figure.appendChild(error);document.getElementById('reader-loading').hidden=true;});
+    figure.appendChild(image); const caption=document.createElement('figcaption');caption.textContent=`${page} · ${names[page-1]}`;figure.appendChild(caption);return figure;
+  }
+  function renderThumbs() {
+    const panel=document.getElementById('reader-thumbs'); if(panel.hidden)return;
+    const list=document.getElementById('reader-thumbs-list');list.textContent='';
+    for(let page=Math.max(1,current-5);page<=Math.min(total,current+5);page++){
+      const button=document.createElement('button');button.className=page===current?'active':'';button.setAttribute('aria-label',`跳到第 ${page} 页`);
+      const image=document.createElement('img');image.src=`/book/${id}/page/${page}`;image.alt='';image.loading='lazy';button.appendChild(image);
+      const label=document.createElement('span');label.textContent=page;button.appendChild(label);button.addEventListener('click',()=>go(page));list.appendChild(button);
+    }
+  }
+  function render() {
+    pages.textContent=''; pages.className=`reader-pages mode-${settings.reader_mode} fit-${settings.fit_mode}`;
+    pages.style.setProperty('--reader-zoom',zoom);pages.classList.toggle('is-rtl',settings.direction==='rtl');
+    let indexes = settings.reader_mode === 'continuous' ? [current-1,current,current+1] : (settings.double_page ? [current,current+(settings.direction==='rtl'?-1:1)] : [current]);
+    indexes=[...new Set(indexes.filter(page=>page>=1&&page<=total))];
+    if(settings.direction==='rtl')indexes.reverse();
+    indexes.forEach(page=>pages.appendChild(pageElement(page)));
+    pageInput.value=current;
+    const atStart=current===1,atEnd=current===total;
+    document.getElementById('reader-prev').disabled=settings.direction==='rtl'?atEnd:atStart;
+    document.getElementById('reader-next').disabled=settings.direction==='rtl'?atStart:atEnd;
+    document.getElementById('reader-double').setAttribute('aria-pressed',String(settings.double_page));
+    document.getElementById('reader-direction').dataset.direction=settings.direction;
+    document.getElementById('reader-direction').title=settings.direction==='rtl'?'右翻（日漫）':'左翻';
+    document.getElementById('reader-loading').hidden=false;viewport.scrollTop=0;renderThumbs();
+  }
+  function go(page, extra={}) {const next=clamp(page); if(next===current&&!extra.force)return;current=next;render();save(extra);}
+  function changeSettings(key,value){settings[key]=value;if(key==='reader_mode'&&value==='continuous')settings.double_page=false;render();save();}
+  document.getElementById('reader-prev').addEventListener('click',()=>goRelative(-1));
+  document.getElementById('reader-next').addEventListener('click',()=>goRelative(1));
+  document.getElementById('reader-jump').addEventListener('submit',event=>{event.preventDefault();const page=Number(pageInput.value);if(!Number.isInteger(page)||page<1||page>total){tglToast(`请输入 1–${total} 的整数页码。`,false);pageInput.value=current;return;}go(page,{force:true});});
+  document.getElementById('reader-mode').addEventListener('change',event=>changeSettings('reader_mode',event.target.value));
+  document.getElementById('reader-fit').addEventListener('change',event=>{zoom=1;document.getElementById('reader-zoom-label').textContent='100%';changeSettings('fit_mode',event.target.value);});
+  document.getElementById('reader-double').addEventListener('click',()=>changeSettings('double_page',!settings.double_page));
+  document.getElementById('reader-direction').addEventListener('click',()=>changeSettings('direction',settings.direction==='ltr'?'rtl':'ltr'));
+  function setZoom(delta){zoom=Math.max(.5,Math.min(3,Math.round((zoom+delta)*10)/10));document.getElementById('reader-zoom-label').textContent=Math.round(zoom*100)+'%';render();}
+  document.getElementById('reader-zoom-in').addEventListener('click',()=>setZoom(.1));document.getElementById('reader-zoom-out').addEventListener('click',()=>setZoom(-.1));
+  document.getElementById('reader-complete').addEventListener('click',event=>{const button=event.currentTarget;const next=button.getAttribute('aria-pressed')!=='true';button.disabled=true;fetch(`/api/book_progress/${id}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({completed:next})}).then(async response=>{const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||'保存失败');button.setAttribute('aria-pressed',String(next));button.textContent=next?'取消已读':'标为已读';tglToast(next?'已标为已读':'已恢复为在读');}).catch(error=>tglToast(error.message+'；请刷新核对。',false)).finally(()=>button.disabled=false);});
+  function toggleThumbs(show){const panel=document.getElementById('reader-thumbs');panel.hidden=!show;document.getElementById('reader-thumbs-toggle').setAttribute('aria-expanded',String(show));renderThumbs();}
+  document.getElementById('reader-thumbs-toggle').addEventListener('click',()=>toggleThumbs(document.getElementById('reader-thumbs').hidden));document.getElementById('reader-thumbs-close').addEventListener('click',()=>toggleThumbs(false));
+  document.addEventListener('keydown',event=>{if(event.defaultPrevented||event.isComposing||event.ctrlKey||event.metaKey||event.altKey)return;if(['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName)||document.activeElement?.isContentEditable)return;if(event.key==='Escape'){if(!document.getElementById('reader-thumbs').hidden)toggleThumbs(false);else location.href={{ url_for('books_page')|tojson }};}else if(event.key==='ArrowLeft'){event.preventDefault();goRelative(-1);}else if(event.key==='ArrowRight'){event.preventDefault();goRelative(1);}else if(event.key==='+'||event.key==='='){event.preventDefault();setZoom(.1);}else if(event.key==='-'){event.preventDefault();setZoom(-.1);}});
+  let touchX=0,touchY=0;viewport.addEventListener('touchstart',event=>{if(event.touches.length===1){touchX=event.touches[0].clientX;touchY=event.touches[0].clientY;}},{passive:true});viewport.addEventListener('touchend',event=>{if(!touchX)return;const dx=event.changedTouches[0].clientX-touchX,dy=event.changedTouches[0].clientY-touchY;touchX=0;if(Math.abs(dx)>65&&Math.abs(dx)>Math.abs(dy)*1.4)goRelative(dx<0?1:-1);},{passive:true});
+  render();
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,253 @@
+"""图片库 B1：以真实目录 path 为主键的书籍、个人数据与阅读进度。"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+
+
+def natural_key(value):
+    return tuple((0, int(part)) if part.isdigit() else (1, part.casefold())
+                 for part in re.split(r"(\d+)", value or ""))
+
+
+def _path_within(path, root):
+    try:
+        return os.path.commonpath([os.path.realpath(root), os.path.realpath(path)]) == os.path.realpath(root)
+    except (OSError, ValueError):  # Windows 不同盘符没有 commonpath。
+        return False
+
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS books (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ kind TEXT NOT NULL DEFAULT 'folder', path TEXT NOT NULL UNIQUE, parent_path TEXT NOT NULL DEFAULT '',
+ title TEXT NOT NULL DEFAULT '', title_manual TEXT NOT NULL DEFAULT '',
+ page_paths TEXT NOT NULL DEFAULT '[]', page_count INTEGER NOT NULL DEFAULT 0,
+ size_bytes INTEGER NOT NULL DEFAULT 0, file_mtime REAL NOT NULL DEFAULT 0,
+ cover_path TEXT NOT NULL DEFAULT '', cover_status TEXT NOT NULL DEFAULT 'pending', cover_error TEXT NOT NULL DEFAULT '', cover_used_at REAL NOT NULL DEFAULT 0,
+ status TEXT NOT NULL DEFAULT 'active', scan_error TEXT NOT NULL DEFAULT '',
+ rating INTEGER NOT NULL DEFAULT 0, favorite INTEGER NOT NULL DEFAULT 0, notes TEXT NOT NULL DEFAULT '',
+ tags_manual TEXT NOT NULL DEFAULT '', current_page INTEGER NOT NULL DEFAULT 0, completed INTEGER NOT NULL DEFAULT 0,
+ last_read_at REAL NOT NULL DEFAULT 0, reader_mode TEXT NOT NULL DEFAULT 'single', fit_mode TEXT NOT NULL DEFAULT 'page',
+ direction TEXT NOT NULL DEFAULT 'ltr', double_page INTEGER NOT NULL DEFAULT 0,
+ created_at REAL NOT NULL DEFAULT 0, updated_at REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_books_status ON books(status);
+CREATE INDEX IF NOT EXISTS idx_books_parent ON books(parent_path);
+"""
+
+
+class BookDB:
+    def __init__(self, conn):
+        self.conn = conn
+        self.conn.executescript(SCHEMA)
+        cols = {row["name"] for row in self.conn.execute("PRAGMA table_info(books)")}
+        migrations = {
+            "tags_manual": "TEXT NOT NULL DEFAULT ''", "current_page": "INTEGER NOT NULL DEFAULT 0",
+            "completed": "INTEGER NOT NULL DEFAULT 0", "last_read_at": "REAL NOT NULL DEFAULT 0",
+            "reader_mode": "TEXT NOT NULL DEFAULT 'single'", "fit_mode": "TEXT NOT NULL DEFAULT 'page'",
+            "direction": "TEXT NOT NULL DEFAULT 'ltr'", "double_page": "INTEGER NOT NULL DEFAULT 0",
+            "scan_error": "TEXT NOT NULL DEFAULT ''", "cover_used_at": "REAL NOT NULL DEFAULT 0",
+        }
+        for name, ddl in migrations.items():
+            if name not in cols:
+                self.conn.execute(f"ALTER TABLE books ADD COLUMN {name} {ddl}")
+
+    @staticmethod
+    def _dict(row):
+        if not row:
+            return None
+        data = dict(row)
+        data["title_scan"] = data["title"]
+        if data["title_manual"]:
+            data["title"] = data["title_manual"]
+        try:
+            pages = json.loads(data["page_paths"] or "[]")
+        except ValueError:
+            pages = []
+        data["pages"] = pages if isinstance(pages, list) else []
+        try:
+            data["tags"] = json.loads(data["tags_manual"] or "[]")
+        except ValueError:
+            data["tags"] = []
+        data["reading_status"] = "completed" if data["completed"] else ("reading" if data["current_page"] or data["last_read_at"] else "unread")
+        data["progress_percent"] = min(100, round((data["current_page"] + 1) * 100 / data["page_count"])) if data["page_count"] and data["last_read_at"] else 0
+        return data
+
+    def get(self, book_id):
+        return self._dict(self.conn.fetchone("SELECT * FROM books WHERE id=?", (book_id,)))
+
+    def get_by_path(self, path):
+        return self._dict(self.conn.fetchone("SELECT * FROM books WHERE path=?", (path,)))
+
+    def rebuild(self, images, readable_roots, protected_roots=()):
+        """只从成功扫描的当前图片重建目录书；不读/写源目录，不碰个人字段。"""
+        groups = {}
+        for image in images:
+            folder = os.path.dirname(os.path.realpath(image["path"]))
+            if any(_path_within(folder, root) for root in readable_roots):
+                groups.setdefault(folder, []).append(image)
+        seen = set()
+        now = time.time()
+        for folder, pages in groups.items():
+            if len(pages) < 2:  # 单图仍是单图，不伪装成一本两页漫画。
+                continue
+            ordered = sorted(pages, key=lambda p: natural_key(os.path.basename(p["path"])))
+            paths = [p["path"] for p in ordered]
+            collisions = {}
+            for path in paths:
+                digits = re.findall(r"\d+", os.path.splitext(os.path.basename(path))[0])
+                key = tuple(int(value) for value in digits)
+                if key:
+                    collisions.setdefault(key, []).append(os.path.basename(path))
+            ambiguous = [names for names in collisions.values() if len(names) > 1]
+            error = "数字页序有歧义：" + "；".join(" / ".join(v) for v in ambiguous[:4]) if ambiguous else ""
+            existing = self.get_by_path(folder)
+            page_count = len(paths)
+            max_mtime = max((p.get("file_mtime") or 0 for p in pages), default=0)
+            size = sum(p.get("size_bytes") or 0 for p in pages)
+            current = min(existing["current_page"], page_count - 1) if existing else 0
+            cover_status = existing["cover_status"] if existing else "pending"
+            cover_path = existing["cover_path"] if existing else ""
+            if not existing or existing["page_paths"] != json.dumps(paths, ensure_ascii=False) \
+                    or float(existing["file_mtime"]) != float(max_mtime):
+                cover_status, cover_path = "pending", ""
+            values = (folder, os.path.basename(folder) or folder, json.dumps(paths, ensure_ascii=False),
+                      page_count, size, max_mtime, current, cover_status, cover_path, error, now)
+            if existing:
+                self.conn.execute("UPDATE books SET parent_path=?,title=?,page_paths=?,page_count=?,size_bytes=?,file_mtime=?,current_page=?,cover_status=?,cover_path=?,scan_error=?,status='active',updated_at=? WHERE id=?", (*values, existing["id"]))
+            else:
+                self.conn.execute("INSERT INTO books(parent_path,title,page_paths,page_count,size_bytes,file_mtime,current_page,cover_status,cover_path,scan_error,updated_at,path,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (*values, folder, now))
+            seen.add(folder)
+        changed = 0
+        for row in self.conn.fetchall("SELECT id,path FROM books WHERE kind='folder' AND status='active'"):
+            if row["path"] in seen:
+                continue
+            try:
+                protected = any(os.path.commonpath([os.path.realpath(root), os.path.realpath(row["path"])]) == os.path.realpath(root)
+                                for root in protected_roots)
+            except ValueError:
+                protected = True
+            if not protected:
+                self.conn.execute("UPDATE books SET status='missing',updated_at=? WHERE id=?", (now, row["id"]))
+                changed += 1
+        self.conn.commit()
+        return {"books": len(seen), "missing": changed}
+
+    def list(self, filters=None):
+        filters = filters or {}
+        where, params = ["status='active'", "kind='folder'"], []
+        if filters.get("q"):
+            where.append("(title LIKE ? OR title_manual LIKE ? OR path LIKE ?)")
+            q = "%" + filters["q"] + "%"
+            params.extend([q, q, q])
+        if filters.get("favorite"):
+            where.append("favorite=1")
+        if filters.get("rating"):
+            where.append("rating>=?")
+            params.append(max(0, min(5, int(filters["rating"]))))
+        if filters.get("reading") == "unread":
+            where.append("completed=0 AND current_page=0 AND last_read_at=0")
+        elif filters.get("reading") == "reading":
+            where.append("completed=0 AND (current_page>0 OR last_read_at>0)")
+        elif filters.get("reading") == "completed":
+            where.append("completed=1")
+        orders = {"recent": "last_read_at DESC,title COLLATE NOCASE ASC", "name": "COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE ASC",
+                  "rating": "rating DESC,title COLLATE NOCASE ASC", "pages": "page_count DESC,title COLLATE NOCASE ASC"}
+        order = orders.get(filters.get("sort"), orders["recent"])
+        return [self._dict(r) for r in self.conn.fetchall(f"SELECT * FROM books WHERE {' AND '.join(where)} ORDER BY {order}", params)]
+
+    def set_progress(self, book_id, page=None, completed=None, settings=None):
+        book = self.get(book_id)
+        if not book or book["status"] != "active":
+            raise ValueError("书籍不存在或目录已缺失")
+        values = {"updated_at": time.time()}
+        if page is not None:
+            if isinstance(page, bool) or not isinstance(page, int) or not 1 <= page <= book["page_count"]:
+                raise ValueError(f"页码必须是 1–{book['page_count']} 的整数")
+            values.update(current_page=page - 1, last_read_at=time.time())
+        if completed is not None:
+            if not isinstance(completed, bool):
+                raise ValueError("完成状态必须是布尔值")
+            values["completed"] = int(completed)
+        if settings:
+            allowed = {"reader_mode": {"single", "continuous"}, "fit_mode": {"page", "width"}, "direction": {"ltr", "rtl"}}
+            for key, options in allowed.items():
+                if key in settings:
+                    if settings[key] not in options:
+                        raise ValueError("无效的阅读设置")
+                    values[key] = settings[key]
+            if "double_page" in settings:
+                if not isinstance(settings["double_page"], bool):
+                    raise ValueError("双页设置必须是布尔值")
+                values["double_page"] = int(settings["double_page"])
+        self.conn.execute(f"UPDATE books SET {','.join(k + '=?' for k in values)} WHERE id=?", (*values.values(), book_id))
+        self.conn.commit()
+        return self.get(book_id)
+
+    def set_personal(self, book_id, data):
+        book = self.get(book_id)
+        if not book:
+            raise ValueError("书籍不存在")
+        values = {}
+        for key, limit in (("title_manual", 300), ("notes", 20000)):
+            if key in data:
+                values[key] = str(data[key])[:limit]
+        if "rating" in data:
+            values["rating"] = int(data["rating"])
+            if not 0 <= values["rating"] <= 5:
+                raise ValueError("评分必须在 0–5 之间")
+        if "favorite" in data:
+            values["favorite"] = int(bool(data["favorite"]))
+        if "tags_manual" in data:
+            tags = data["tags_manual"]
+            if not isinstance(tags, list) or len(tags) > 100:
+                raise ValueError("书籍标签必须是最多 100 项的列表")
+            values["tags_manual"] = json.dumps(list(dict.fromkeys(" ".join(str(v).split())[:100] for v in tags if str(v).strip())), ensure_ascii=False)
+        if values:
+            values["updated_at"] = time.time()
+            self.conn.execute(f"UPDATE books SET {','.join(k + '=?' for k in values)} WHERE id=?", (*values.values(), book_id))
+            self.conn.commit()
+        return self.get(book_id)
+
+    def set_cover(self, book_id, status, path="", error=""):
+        self.conn.execute("UPDATE books SET cover_status=?,cover_path=?,cover_error=? WHERE id=?", (status, path, error[:400], book_id))
+        self.conn.commit()
+
+    def touch_cover(self, book_id, when=None):
+        self.conn.execute("UPDATE books SET cover_used_at=? WHERE id=?", (when or time.time(), book_id))
+        self.conn.commit()
+
+    def cover_cache_rows(self):
+        return [dict(row) for row in self.conn.fetchall("SELECT id,cover_path,cover_used_at FROM books WHERE cover_status='ok' AND cover_path!=''")]
+
+    def export_personal(self):
+        return [dict(r) for r in self.conn.execute("SELECT path,title_manual,rating,favorite,notes,tags_manual,current_page,completed,last_read_at,reader_mode,fit_mode,direction,double_page FROM books WHERE status!='deleted' ORDER BY id")]
+
+    def restore_personal(self, records):
+        updated = missing = 0
+        for record in records or []:
+            book = self.get_by_path(record.get("path") or "")
+            if not book:
+                missing += 1
+                continue
+            fields = {key: record[key] for key in ("title_manual", "rating", "favorite", "notes", "tags_manual", "completed", "last_read_at", "reader_mode", "fit_mode", "direction", "double_page") if key in record}
+            if "current_page" in record:
+                fields["current_page"] = max(0, min(book["page_count"] - 1, int(record["current_page"] or 0)))
+            if "tags_manual" in fields:
+                tags = json.loads(fields["tags_manual"] or "[]")
+                if not isinstance(tags, list):
+                    raise ValueError("备份中的书籍标签必须是列表")
+                fields["tags_manual"] = tags
+            if "double_page" in fields:
+                fields["double_page"] = bool(fields["double_page"])
+            self.set_personal(book["id"], fields)
+            self.set_progress(book["id"], completed=bool(fields.pop("completed", book["completed"])), settings=fields)
+            if "current_page" in fields:
+                self.conn.execute("UPDATE books SET current_page=? WHERE id=?", (fields["current_page"], book["id"]))
+            self.conn.execute("UPDATE books SET last_read_at=? WHERE id=?", (float(record.get("last_read_at") or 0), book["id"]))
+            self.conn.commit()
+            updated += 1
+        return {"updated": updated, "missing": missing}

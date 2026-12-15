@@ -126,7 +126,7 @@
   <div class="settings">
     <div class="field"><span class="field-title">图片扫描根（每行一个）</span><textarea name="image_scan_roots" rows="5" placeholder="D:\Photos&#10;D:\Pictures\GIF">{{ (s.image_scan_roots or [])|join('\n') }}</textarea><span class="hint">扫描会读取原图尺寸与 EXIF；不写原图、不改目录时间。目录不可读时保留其旧记录，不误标为已删除。</span></div>
     <div class="field"><span class="field-title">每页图片数</span><input type="number" name="image_page_size" min="12" max="500" step="12" value="{{ s.image_page_size }}"><span class="hint">12–500，默认 60。图片墙的筛选和页码会随详情页保留。</span></div>
-    <div class="field"><span class="field-title">缩略图缓存上限（MiB）</span><input type="number" name="image_thumb_cache_limit_mb" min="256" max="1048576" step="256" value="{{ s.image_thumb_cache_limit_mb }}"><span class="hint">默认 2048 MiB；超出时优先清理最久未用的可重建缩略图，近 5 分钟使用和当前生成优先保留。只删工具目录 image_thumbs。</span></div>
+    <div class="field"><span class="field-title">缩略图缓存上限（MiB）</span><input type="number" name="image_thumb_cache_limit_mb" min="256" max="1048576" step="256" value="{{ s.image_thumb_cache_limit_mb }}"><span class="hint">默认 2048 MiB；超出时优先清理最久未用的可重建缩略图，近 5 分钟使用和当前生成优先保留。只删工具目录 image_thumbs 与 book_covers 中登记的缓存，两类分别计算上限；原图不动。</span></div>
   </div>
 </div>
 

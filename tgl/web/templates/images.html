@@ -3,11 +3,13 @@
 <section class="page-head">
   <div><h1>图片库 <span class="muted">静态图 / 动图</span></h1><p class="hint">只读索引 JPG / PNG / WebP / GIF；原图不写，缩略图与 EXIF 缓存在工具目录。</p></div>
   <div class="opsrow">
+    <a class="b-blue" href="{{ url_for('books_page') }}" title="文件夹漫画书架：按目录成书、阅读进度与每本阅读方式"><span class="ic" data-icon="ph:books"></span> 漫画书架</a>
     <button class="b-green" id="image-scan-start" {% if scan.running %}disabled{% endif %} title="递归读取设置中的图片根目录，只更新变化文件；不会写入原目录"><span class="ic" data-icon="ph:arrows-clockwise"></span> 扫描图片</button>
     <button class="b-danger" id="image-scan-stop" {% if not scan.running %}disabled{% endif %}><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
     <a class="b-gray" href="{{ url_for('settings_page') }}#settings-image" title="配置只读扫描根、分页与缩略图缓存"><span class="ic" data-icon="ph:gear-six"></span> 图片设置</a>
   </div>
 </section>
+<nav class="image-view-tabs" aria-label="图片库视图"><a class="active" href="{{ url_for('images_page') }}">单图</a><a href="{{ url_for('books_page') }}">漫画书架</a></nav>
 <section class="glass page-card">
   <form method="get" class="image-filters" id="image-filter-form">
     <input name="q" value="{{ filters.q }}" placeholder="标题 / 目录 / 完整路径" aria-label="搜索图片">
@@ -27,7 +29,7 @@
   <pre id="image-scan-logs" class="diag" {% if not scan.logs %}hidden{% endif %}>{{ scan.logs|join('\n') }}</pre>
 </section>
 {% if not roots %}<section class="glass page-card empty"><h2>先配置图片扫描根</h2><p class="hint">图片库不会按目录名猜测分类，也不会主动写入图片目录。请到设置添加一个或多个只读根目录。</p><a class="b-blue" href="{{ url_for('settings_page') }}#settings-image">去配置</a></section>
-{% elif not items %}<section class="glass page-card empty"><h2>当前筛选没有图片</h2><p class="hint">可清空筛选或重新扫描。仅支持 JPG/JPEG/PNG/WebP/GIF，漫画、CBZ、PDF 和 DjVu 不在本片范围。</p></section>
+{% elif not items %}<section class="glass page-card empty"><h2>当前筛选没有图片</h2><p class="hint">可清空筛选或重新扫描。仅支持 JPG/JPEG/PNG/WebP/GIF；含两张以上直接子图片的目录可在漫画书架阅读。CBZ、PDF 和 DjVu 不在本片范围。</p></section>
 {% else %}
 <section class="image-grid" id="image-wall" aria-label="按原始宽高比密排的图片墙">
   {% for image in items %}

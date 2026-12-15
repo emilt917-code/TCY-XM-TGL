@@ -88,8 +88,9 @@ def iter_image_files(root):
 
 
 class ImageScanRunner:
-    def __init__(self, idb, settings, data_file_fn):
+    def __init__(self, idb, settings, data_file_fn, book_db=None):
         self.idb = idb
+        self.book_db = book_db
         self.settings = settings
         self.state_path = data_file_fn("image_scan_state.json")
         self._lock = threading.RLock()
@@ -211,6 +212,12 @@ class ImageScanRunner:
                     if not readable_roots or any(os.path.commonpath([root, os.path.realpath(path)]) == root for root in unreadable_roots):
                         keep.add(path)
                 self._state["missing"] = self.idb.mark_missing(keep)
+                if self.book_db and readable_roots:
+                    images = [dict(row) for row in self.idb.conn.fetchall(
+                        "SELECT path,file_mtime,size_bytes FROM images WHERE status='active'")]
+                    book_result = self.book_db.rebuild(images, readable_roots, protected_roots=unreadable_roots)
+                    self._state.update(book_result)
+                    self._log(f"文件夹书籍已更新：{book_result['books']} 本，缺失 {book_result['missing']} 本")
                 if not readable_roots:
                     self._state["error"] = "没有可读图片根；已保留旧记录，未判定缺失"
                     self._log(self._state["error"])

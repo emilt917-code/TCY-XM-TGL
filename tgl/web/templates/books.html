@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}漫画书架{% endblock %}
+{% block content %}
+<section class="page-head">
+  <div><h1>漫画书架 <span class="muted">文件夹书籍</span></h1><p class="hint">含至少两张直接子图片的目录各为一本；父目录仅作合集路径，不擅自合并系列。</p></div>
+  <div class="opsrow"><a class="b-gray" href="{{ url_for('images_page') }}"><span class="ic" data-icon="ph:images"></span> 单图墙</a><a class="b-gray" href="{{ url_for('settings_page') }}#settings-image"><span class="ic" data-icon="ph:gear-six"></span> 图片设置</a></div>
+</section>
+<nav class="image-view-tabs" aria-label="图片库视图"><a href="{{ url_for('images_page') }}">单图</a><a class="active" href="{{ url_for('books_page') }}">漫画书架</a></nav>
+<section class="glass page-card">
+  <form method="get" class="image-filters">
+    <input name="q" value="{{ filters.q }}" placeholder="书名 / 完整路径" aria-label="搜索书籍">
+    <select name="reading" aria-label="阅读状态"><option value="">全部阅读状态</option>{% for value,label in [('unread','未读'),('reading','在读'),('completed','已读')] %}<option value="{{ value }}" {% if filters.reading==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <select name="rating" aria-label="书籍最低评分"><option value="">评分不限</option>{% for value in range(1,6) %}<option value="{{ value }}" {% if filters.rating==value|string %}selected{% endif %}>{{ value }} 星及以上</option>{% endfor %}</select>
+    <select name="sort" aria-label="书籍排序"><option value="">最近阅读 / 书名</option><option value="name" {% if filters.sort=='name' %}selected{% endif %}>书名</option><option value="rating" {% if filters.sort=='rating' %}selected{% endif %}>个人评分</option><option value="pages" {% if filters.sort=='pages' %}selected{% endif %}>页数</option></select>
+    <label class="fenable"><input type="checkbox" name="favorite" value="1" {% if filters.favorite %}checked{% endif %}>仅收藏</label>
+    <button class="b-blue" type="submit"><span class="ic" data-icon="ph:funnel"></span> 筛选</button><a class="b-gray" href="{{ url_for('books_page') }}">清空</a>
+  </form>
+  <p class="hint">扫描与单图墙共用；<a href="{{ url_for('images_page') }}">前往单图墙启动或恢复扫描</a>。扫描完成后才会更新书架，取消不会误判整库缺失。</p>
+</section>
+{% if not items %}<section class="glass page-card empty"><h2>当前没有文件夹书籍</h2><p class="hint">请确认图片根目录中存在含两张以上直接子图片的目录，并完成一次扫描。单图目录仍留在单图墙。</p></section>{% else %}
+<section class="book-grid" aria-label="文件夹漫画书架">
+{% for book in items %}<article class="book-card">
+  <a class="book-cover-link" href="{{ url_for('book_reader', book_id=book.id) }}" title="打开 {{ book.title }}；{{ book.path }}"><img src="{{ url_for('book_cover', book_id=book.id) }}" loading="lazy" alt="{{ book.title }} 封面" data-book-cover="{{ book.id }}" data-cover-status="{{ book.cover_status }}"><span class="book-kind">文件夹</span><span class="book-progress" style="--progress:{{ book.progress_percent }}%"></span></a>
+  <div class="book-card-body"><a href="{{ url_for('book_reader', book_id=book.id) }}"><h2>{{ book.title }}</h2></a>
+    <p>{{ book.page_count }} 页 · {{ {'unread':'未读','reading':'在读','completed':'已读'}[book.reading_status] }}{% if book.last_read_at %} · 第 {{ book.current_page + 1 }} 页{% endif %}</p>
+    <p class="book-card-path" title="{{ book.parent_path }}"><span class="ic" data-icon="ph:folder"></span> {{ book.parent_path }}</p>
+    {% if book.scan_error %}<p class="book-warning" title="{{ book.scan_error }}">页序有歧义，请核对文件名</p>{% endif %}
+    <div class="opsrow"><a class="b-blue" href="{{ url_for('book_reader', book_id=book.id) }}"><span class="ic" data-icon="ph:book-open"></span> {{ '继续第 %d 页'|format(book.current_page + 1) if book.last_read_at else '开始阅读' }}</a><form method="post" action="{{ url_for('book_personal', book_id=book.id) }}" class="book-favorite-form"><input type="hidden" name="field" value="favorite"><input type="hidden" name="value" value="{{ 'false' if book.favorite else 'true' }}"><button class="icon-btn {% if book.favorite %}active{% endif %}" title="{{ '取消收藏' if book.favorite else '收藏' }}" aria-label="{{ '取消收藏' if book.favorite else '收藏' }}：{{ book.title }}"><span class="ic" data-icon="ph:heart{{ '-fill' if book.favorite else '' }}"></span></button></form></div>
+    <details class="book-personal"><summary>资料 / 评分 / 备注</summary><form class="book-personal-form" data-book-id="{{ book.id }}"><label>手写书名<input name="title_manual" value="{{ book.title_manual }}" maxlength="300" placeholder="留空使用目录名"></label><label>个人评分<select name="rating">{% for value in range(0,6) %}<option value="{{ value }}" {% if book.rating==value %}selected{% endif %}>{{ '未评分' if value==0 else '%d 星'|format(value) }}</option>{% endfor %}</select></label><label>标签（逗号分隔）<input name="tags" value="{{ book.tags|join('，') }}"></label><label>备注<textarea name="notes" rows="2">{{ book.notes }}</textarea></label><button class="b-blue" type="submit">保存书籍资料</button></form></details>
+  </div>
+</article>{% endfor %}
+</section>
+<p class="hint book-count">共 {{ total }} 本</p>
+{% endif %}
+<script>(()=>{const pending=[...document.querySelectorAll('img[data-cover-status=pending]')];let observer=null;function poll(image){if(image.dataset.polling)return;image.dataset.polling='1';let attempts=0;const check=async()=>{try{const response=await fetch(`/book_cover/${image.dataset.bookCover}`,{cache:'no-store'});if(response.ok&&(response.headers.get('content-type')||'').startsWith('image/jpeg')){image.src=`/book_cover/${image.dataset.bookCover}?v=${Date.now()}`;image.dataset.coverStatus='ok';observer?.unobserve(image);return;}if(!response.ok&&response.status!==202){image.alt='封面不可用，可检查原图后刷新重试';return;}}catch(_){/* 临时断连只做有限重试，不永久轮询。 */}if(++attempts<15)image._coverTimer=setTimeout(check,1000);};check();}if('IntersectionObserver'in window){observer=new IntersectionObserver(entries=>entries.forEach(entry=>{if(entry.isIntersecting){observer.unobserve(entry.target);poll(entry.target);}}),{rootMargin:'160px'});pending.forEach(image=>observer.observe(image));}else pending.forEach(poll);})();document.querySelectorAll('.book-personal-form').forEach(form=>form.addEventListener('submit',async event=>{event.preventDefault();const button=form.querySelector('button[type=submit]');await tglBusy(button,async()=>{try{const data={title_manual:form.elements.title_manual.value,rating:Number(form.elements.rating.value),notes:form.elements.notes.value,tags_manual:form.elements.tags.value.split(/[,，]/).map(v=>v.trim()).filter(Boolean)};const response=await fetch(`/api/book_personal/${form.dataset.bookId}`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});const result=await response.json();if(!response.ok||!result.ok)throw new Error(result.message||'保存失败');tglToast('书籍资料已保存');setTimeout(()=>location.reload(),300);}catch(error){tglToast(error.message+'；请刷新核对。',false);}});}));document.querySelectorAll('.book-favorite-form').forEach(form=>form.addEventListener('submit',async event=>{event.preventDefault();const button=form.querySelector('button');await tglBusy(button,async()=>{try{const response=await fetch(form.action,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({field:form.elements.field.value,value:form.elements.value.value==='true'})});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||'保存失败');tglToast('收藏状态已保存');setTimeout(()=>location.reload(),300);}catch(error){tglToast(error.message+'；请刷新核对。',false);}});}));</script>
+{% endblock %}

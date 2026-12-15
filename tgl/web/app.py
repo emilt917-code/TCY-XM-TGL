@@ -44,6 +44,8 @@ from tgl.core.settings import Settings, validated_video_proxy_cache_limit, valid
 from tgl.core.image_db import ImageDB
 from tgl.core.image_scanner import ImageScanRunner
 from tgl.core.image_thumbs import ImageThumbRunner
+from tgl.core.book_db import BookDB, natural_key
+from tgl.core.book_covers import BookCoverRunner
 
 _scan_runner: ScanRunner | None = None
 
@@ -301,8 +303,12 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     recover_interrupted()
     video_proxy_runner = VideoProxyRunner(vdb, data_file, settings)
     idb = ImageDB(db.conn)
-    image_scan_runner = ImageScanRunner(idb, settings, data_file)
+    bdb = BookDB(db.conn)
+    image_scan_runner = ImageScanRunner(idb, settings, data_file, book_db=bdb)
     image_thumb_runner = ImageThumbRunner(idb, settings, data_file)
+    book_cover_runner = BookCoverRunner(bdb, data_file, settings)
+    app.config["BOOK_DB"] = bdb
+    app.config["BOOK_COVER_RUNNER"] = book_cover_runner
     app.config["IMAGE_DB"] = idb
     app.config["IMAGE_SCAN_RUNNER"] = image_scan_runner
     app.config["IMAGE_THUMB_RUNNER"] = image_thumb_runner
@@ -316,7 +322,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         # 只有当前库页面高亮；统计/日志/版本/设置不延续上次库的高亮。
         page_library = {"index": "game", "game_page": "game",
                         "videos_page": "video", "video_page": "video", "video_info_page": "video",
-                        "images_page": "image", "image_page": "image"}.get(request.endpoint, "")
+                        "images_page": "image", "image_page": "image",
+                        "books_page": "image", "book_reader": "image"}.get(request.endpoint, "")
         ctx = {"active_library": page_library}
         if custom and os.path.isfile(custom):
             ctx.update({"bg_url": "/bg-image", "bg_ver": int(os.path.getmtime(custom))})
@@ -788,6 +795,105 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if page > 1:
             values["page"] = page
         return urlencode(values)
+
+    @app.route("/books")
+    def books_page():
+        filters = {key: request.args.get(key, "").strip() for key in ("q", "reading", "rating", "favorite", "sort")}
+        if filters["reading"] not in {"", "unread", "reading", "completed"}:
+            filters["reading"] = ""
+        if filters["sort"] not in {"", "name", "rating", "pages"}:
+            filters["sort"] = ""
+        if filters["rating"]:
+            try:
+                filters["rating"] = str(int(filters["rating"])) if 1 <= int(filters["rating"]) <= 5 else ""
+            except ValueError:
+                filters["rating"] = ""
+        filters["favorite"] = "1" if filters["favorite"] == "1" else ""
+        items = bdb.list(filters)
+        return render_template("books.html", items=items, total=len(items), filters=filters,
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
+    def _book_source(book, page):
+        if not book or book["status"] != "active" or book["kind"] != "folder" or isinstance(page, bool):
+            return ""
+        if not isinstance(page, int) or not 1 <= page <= book["page_count"]:
+            return ""
+        path = os.path.realpath(book["pages"][page - 1])
+        if not os.path.isfile(path) or os.path.splitext(path)[1].lower() not in {".jpg", ".jpeg", ".png", ".webp", ".gif"}:
+            return ""
+        try:
+            inside_book = os.path.commonpath([os.path.realpath(book["path"]), path]) == os.path.realpath(book["path"])
+        except ValueError:
+            return ""
+        return path if inside_book and any(pathguard.path_within(path, root) for root in settings.get("image_scan_roots") or []) else ""
+
+    @app.route("/book/<int:book_id>")
+    def book_reader(book_id):
+        book = bdb.get(book_id)
+        if not book or book["status"] != "active":
+            return redirect(url_for("books_page"))
+        try:
+            start_page = int(request.args.get("page", book["current_page"] + 1))
+        except ValueError:
+            start_page = book["current_page"] + 1
+        start_page = max(1, min(book["page_count"], start_page))
+        siblings = sorted(bdb.list({"q": ""}), key=lambda item: natural_key(item["title"]))
+        siblings = [item for item in siblings if item["parent_path"] == book["parent_path"]]
+        index = next((i for i, item in enumerate(siblings) if item["id"] == book_id), -1)
+        previous_book = siblings[index - 1] if index > 0 else None
+        next_book = siblings[index + 1] if index >= 0 and index + 1 < len(siblings) else None
+        return render_template("book_reader.html", book=book, start_page=start_page,
+                               page_names=[os.path.basename(path) for path in book["pages"]],
+                               previous_book=previous_book, next_book=next_book,
+                               version=tgl.VERSION, author=tgl.AUTHOR)
+
+    @app.route("/book/<int:book_id>/page/<int:page>")
+    def book_page_file(book_id, page):
+        import mimetypes
+        path = _book_source(bdb.get(book_id), page)
+        if not path:
+            return Response("页图不存在、越界或已不可读", status=404)
+        return send_file(path, mimetype=mimetypes.guess_type(path)[0] or "application/octet-stream")
+
+    @app.route("/book_cover/<int:book_id>")
+    def book_cover(book_id):
+        book = bdb.get(book_id)
+        if not book or book["status"] != "active":
+            return Response(placeholder_svg("书籍不存在"), mimetype="image/svg+xml", status=404)
+        path = os.path.realpath(book.get("cover_path") or "")
+        if book["cover_status"] == "ok" and pathguard.path_within(path, book_cover_runner.root) and os.path.isfile(path):
+            bdb.touch_cover(book_id)
+            return send_file(path, mimetype="image/jpeg")
+        if book["cover_status"] == "error" and not request.args.get("force"):
+            return Response(placeholder_svg("封面生成失败，请检查首页图片"), mimetype="image/svg+xml", status=422)
+        if _book_source(book, 1):
+            if request.args.get("force"):
+                oplog.log("BOOK-COVER", f"#{book_id} 显式重试封面")
+            book_cover_runner.ensure(book_id)
+        return Response(placeholder_svg("封面生成中"), mimetype="image/svg+xml", status=202)
+
+    @app.route("/api/book_progress/<int:book_id>", methods=["POST"])
+    def book_progress(book_id):
+        data = request.get_json(silent=True) or {}
+        try:
+            book = bdb.set_progress(book_id, page=data.get("page"), completed=data.get("completed"), settings=data.get("settings") or {})
+            return jsonify({"ok": True, "book": book, "message": "阅读进度已保存"})
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/book_personal/<int:book_id>", methods=["POST"])
+    def book_personal(book_id):
+        data = request.get_json(silent=True) or {}
+        field = data.get("field")
+        try:
+            payload = {field: data.get("value")} if field in {"title_manual", "rating", "favorite", "notes", "tags_manual"} else data
+            if field and field not in {"title_manual", "rating", "favorite", "notes", "tags_manual"}:
+                raise ValueError("不支持的书籍字段")
+            book = bdb.set_personal(book_id, payload)
+            oplog.log("BOOK-PERSONAL", f"#{book_id} 更新 {field or '个人资料'}")
+            return jsonify({"ok": True, "book": book, "message": "书籍资料已保存"})
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
 
     @app.route("/images")
     def images_page():
@@ -3809,6 +3915,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                    "playback_profiles": vdb.playback_profiles(),
                    "video_smart_folders": vdb.smart_folders(),
                    "images": idb.export_personal(),
+                   "books": bdb.export_personal(),
                    "settings": {k: settings.get(k) for k in
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts", "active_library", "video_scan_roots",
@@ -3842,9 +3949,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             for base, src in sorted(cover_bundles.items()):
                 z.write(src, f"covers/{base}")
         n_cover = len(cover_bundles)
-        oplog.log("FULL-EXPORT", f"导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部 + 书签 {len(payload['video_bookmarks'])} 条 + {n_cover} 张封面 → {path}")
+        oplog.log("FULL-EXPORT", f"导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部 + 图片 {len(payload['images'])} 张 + 书籍 {len(payload['books'])} 本 + 书签 {len(payload['video_bookmarks'])} 条 + {n_cover} 张封面 → {path}")
         return jsonify({"ok": True,
-                        "message": f"已导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部 + 图片 {len(payload['images'])} 张个人数据 + {n_cover} 张封面 → {path}"})
+                        "message": f"已导出游戏 {len(payload['games'])} 款 + 视频 {len(payload['videos'])} 部 + 图片 {len(payload['images'])} 张 + 书籍 {len(payload['books'])} 本个人数据 + {n_cover} 张封面 → {path}"})
 
     @app.route("/api/import_full", methods=["POST"])
     def api_import_full():
@@ -4041,8 +4148,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         collection_result = vdb.restore_collections(payload.get("video_playlists") or [],
                                                     payload.get("video_smart_folders") or [], by_video_path)
         image_result = idb.restore_personal(payload.get("images") or [])
-        oplog.log("FULL-IMPORT", f"导入更新游戏 {updated} 款 + 视频 {video_updated} 部 + 图片 {image_result['updated']} 张 + 书签 {bookmark_result['imported']} 条（游戏未匹配 {len(missing)}，视频未匹配 {video_missing}，图片未匹配 {image_result['missing']}；path 兑底番号 {matched_by_code}）")
-        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部 + 图片 {image_result['updated']} 张 + 书签 {bookmark_result['imported']} 条 + 播放列表 {collection_result['playlists']} 个 + 播放profile {profile_result['profiles']} 个"
+        book_result = bdb.restore_personal(payload.get("books") or [])
+        oplog.log("FULL-IMPORT", f"导入更新游戏 {updated} 款 + 视频 {video_updated} 部 + 图片 {image_result['updated']} 张 + 书籍 {book_result['updated']} 本 + 书签 {bookmark_result['imported']} 条（游戏未匹配 {len(missing)}，视频未匹配 {video_missing}，图片未匹配 {image_result['missing']}，书籍未匹配 {book_result['missing']}；path 兑底番号 {matched_by_code}）")
+        msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部 + 图片 {image_result['updated']} 张 + 书籍 {book_result['updated']} 本 + 书签 {bookmark_result['imported']} 条 + 播放列表 {collection_result['playlists']} 个 + 播放profile {profile_result['profiles']} 个"
         if matched_by_code:
             msg += f"（其中 {matched_by_code} 款按番号匹配）"
         if st:
