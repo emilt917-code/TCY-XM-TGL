@@ -481,8 +481,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         games = db.list_games()[:6]
         videos = [v for v in vdb.list(sort="recent")
                   if v.get("thumb_status") == "ok" and os.path.isfile(v.get("thumb_path") or "")][:6]
-        return render_template("home.html", games=games, videos=videos,
-                               game_stats=db.stats(), video_stats=vdb.stats(),
+        images = [image for image in idb.list({"sort": "newest"}, per_page=60)[0]
+                  if image.get("thumb_status") == "ok" and os.path.isfile(image.get("thumb_path") or "")][:6]
+        return render_template("home.html", games=games, videos=videos, images=images,
+                               game_stats=db.stats(), video_stats=vdb.stats(), image_stats=idb.stats(),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/icon/<path:icon_name>")
@@ -935,6 +937,22 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": True, "message": message, "path": path})
         except OSError as exc:
             return jsonify({"ok": False, "message": f"打开目录失败：{exc}"}), 500
+
+    @app.route("/api/image_wallpaper/<int:image_id>", methods=["POST"])
+    def api_image_wallpaper(image_id: int):
+        """显式点击才设置；不写原图，GIF/透明图先转工具目录中的静态派生图。"""
+        from tgl.core import wallpaper
+        image = idb.get(image_id)
+        path = _image_source(image)
+        if not path:
+            return jsonify({"ok": False, "message": "图片不存在、已不可读或不在扫描根内，未设置桌面背景"}), 400
+        try:
+            prepared = wallpaper.prepare_wallpaper(path, image_id, data_file("wallpaper"))
+            wallpaper.apply_wallpaper(prepared)
+        except (OSError, ValueError) as exc:
+            return jsonify({"ok": False, "message": f"设置桌面背景失败：{exc}"}), 500
+        oplog.log("IMAGE-WALLPAPER", f"#{image_id} 设为桌面背景：{image.get('filename') or path}")
+        return jsonify({"ok": True, "message": "已设为桌面背景；原图未修改，GIF 使用首帧"})
 
     @app.route("/api/image_thumb_cache")
     def api_image_thumb_cache():
@@ -3161,13 +3179,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             err = getattr(fetcher, "last_error", "") or "未知"
             return jsonify({"ok": False,
                             "message": f"抓取失败（{err}）。留空可稍后重试；频繁 404/重定向多为出口节点被限，换节点再试"})
-        # A 可编辑性：手写标签层存在时合并进手写层（否则合并进扫描层）
-        if g.get("tags_manual"):
-            result = dlsite_mod.merge_meta(json.loads(g["tags_manual"]), merged)
-            db._set(game_id, tags_manual=json.dumps(result["tags_new"], ensure_ascii=False))
-        else:
-            result = dlsite_mod.merge_meta(g.get("tags") or [], merged)
-            db.set_tags(game_id, result["tags_new"])          # B5: 标签落库
+        # 单款、批量及所有平台共用同一套有效标签，保留手写值并累加去重。
+        result = {"tags_added": db.merge_fetched_tags(game_id, merged.get("tags") or [])}
         db.set_dlsite_meta(game_id, merged)
         db.update_site_rating(game_id, merged)  # V04：DLsite 评分汇聚到站点评分列
         if not g.get("platform"):
@@ -3217,6 +3230,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False, "message": err}), 400
         meta = f.normalize_manual_input(data)
         db._set(game_id, fanza_meta=json.dumps(meta, ensure_ascii=False))
+        db.merge_fetched_tags(game_id, meta.get("tags") or [])
         if not g.get("platform"):
             db._set(game_id, platform="fanza")
         oplog.log("FANZA-MANUAL", f"#{game_id} 手动输入 FANZA 信息：{meta.get('title', '')}")
@@ -3262,6 +3276,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             codes["steam"] = steam_list
         db._set(game_id, codes=json.dumps(codes, ensure_ascii=False),
                 steam_meta=json.dumps(meta, ensure_ascii=False))
+        db.merge_fetched_tags(game_id, meta.get("tags") or [])
         db.update_site_rating(game_id, meta)  # V04：Steam 好评率汇聚到站点评分列
         # platform 不再被覆盖（TCY 2026-12-06 多平台并存：platform=主显示平台由用户切换/默认优先级）
         if not g.get("platform"):
@@ -3313,6 +3328,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not meta or not meta.get("title"):
             return jsonify({"ok": False, "message": "无效的 VNDB 数据"}), 400
         db._set(game_id, vndb_meta=json.dumps(meta, ensure_ascii=False))
+        db.merge_fetched_tags(game_id, meta.get("tags") or [])
         db.update_site_rating(game_id, meta)  # V04：VNDB 评分汇聚到站点评分列
         if not g.get("platform"):
             db._set(game_id, platform="vndb")

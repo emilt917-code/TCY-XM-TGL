@@ -224,7 +224,7 @@
         <tr><th>体积</th><td>{{ g.size_bytes | sizefmt }}</td></tr>
         {% endif %}
         <tr><th>标签</th><td>
-          <span class="val tagval">{% set effective_tags = g.tags if g.tags_manual else (info_card.tags if info_card and info_card.tags else g.tags) %}{% if effective_tags %}{% for t in effective_tags %}<a class="tag tag-link" href="{{ url_for('index', tag=t) }}" title="筛选含「{{ t }}」标签的游戏">{{ t }}</a>{% endfor %}{% else %}—{% endif %}{% if g.tags_manual %} <span class="hint">（手写）</span>{% elif info_card and info_card.tags %} <span class="src-badge">{{ info_card.label }}</span>{% endif %}</span>
+          <span class="val tagval" title="游戏墙、筛选与这里共用一套有效标签；手写与各平台抓取标签累加去重，平台原始标签仍在下方资料卡中保留">{% set effective_tags = g.tags %}{% if effective_tags %}{% for t in effective_tags %}<a class="tag tag-link" href="{{ url_for('index', tag=t) }}" title="筛选含「{{ t }}」标签的游戏">{{ t }}</a>{% endfor %}{% else %}—{% endif %} <span class="src-badge">统一标签</span></span>
           <button class="mini edit-btn" data-edit="tags" title="编辑标签（逗号分隔；清空=恢复自动值）"><span class="ic" data-icon="ph:pencil-simple"></span></button>
           <span class="editbox" id="edit-tags" hidden>
             <input type="text" id="tags-input" class="fnum" style="width:280px;" value="{{ g.tags | join(', ') }}" placeholder="标签，逗号分隔">

@@ -31,9 +31,9 @@
 {% else %}
 <section class="image-grid" id="image-wall" aria-label="按原始宽高比密排的图片墙">
   {% for image in items %}
-  <article class="image-card" data-id="{{ image.id }}" data-width="{{ image.width }}" data-height="{{ image.height }}" style="--image-ratio:{{ image.aspect_ratio or 1.333333 }}">
+  <article class="image-card" data-id="{{ image.id }}" data-path="{{ image.path }}" data-width="{{ image.width }}" data-height="{{ image.height }}" style="--image-ratio:{{ image.aspect_ratio or 1.333333 }}" title="右键：打开目录、设为桌面、复制路径；Ctrl+右键使用浏览器菜单">
     <a class="image-card-link" href="{{ url_for('image_page', image_id=image.id) }}{% if query_string %}?{{ query_string }}{% endif %}" title="查看 {{ image.title }}&#10;{{ image.path }}">
-      <div class="image-thumb-wrap"><img class="image-thumb" src="{{ url_for('image_cover', image_id=image.id) }}" alt="{{ image.title }}" loading="lazy" decoding="async" width="{{ image.width or 400 }}" height="{{ image.height or 300 }}"><span class="image-format">{{ image.format|upper }}</span></div>
+      <div class="image-thumb-wrap"><img class="image-thumb" src="{{ url_for('image_file', image_id=image.id) if image.format == 'gif' else url_for('image_cover', image_id=image.id) }}" data-fallback-src="{{ url_for('image_cover', image_id=image.id) }}" alt="{{ image.title }}" loading="lazy" decoding="async" width="{{ image.width or 400 }}" height="{{ image.height or 300 }}"><span class="image-format">{{ image.format|upper }}</span></div>
       <div class="image-card-overlay">
         <strong>{{ image.title }}</strong>
         <span class="image-card-meta">{% if image.width and image.height %}{{ image.width }}×{{ image.height }}{% else %}尺寸未知{% endif %} · {{ '%.1f'|format(image.megapixels) }} MP</span>
@@ -56,6 +56,12 @@
 <script>
 (() => {
   const wall = document.getElementById('image-wall');
+  document.querySelectorAll('.image-thumb[data-fallback-src]').forEach(image => {
+    image.addEventListener('error', () => {
+      if (image.src === image.dataset.fallbackSrc) return;
+      image.src = image.dataset.fallbackSrc;
+    }, {once:true});
+  });
   let wallWidth = 0;
   function layoutWall() {
     if (!wall) return;
@@ -151,4 +157,6 @@
   if (wasRunning && !poller) poller = setInterval(poll, 1500);
 })();
 </script>
+<script src="{{ url_for('static', filename='image_actions.js') }}"></script>
+<script>window.tglImageContextMenu({detailId:null});</script>
 {% endblock %}

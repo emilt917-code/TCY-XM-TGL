@@ -70,8 +70,17 @@ def parse_work_page(html: str) -> dict:
             if m:
                 meta["circle"] = m.group(2).encode().decode("unicode_escape")
     meta.pop("circle_from_title", None)
-    # 类型标签：多种现行页面结构逐一尝试（SPA 壳页可能拿不到 → 空）
-    genres = re.findall(r'class="_genre[^"]*"[^>]*>([^<]+)</a>', html)
+    # 类型标签：2026 现行 dt/dd 区块内链接夹 Vue 注释，必须先限定作品信息
+    # 区块再去注释；不能全页抓 /genre/，否则会把页头热门关键词混入作品标签。
+    genres = []
+    modern = re.search(
+        r'<dt[^>]*>\s*ジャンル\s*</dt>\s*<dd[^>]*>(.*?)</dd>', html, re.S)
+    if modern:
+        block = re.sub(r"<!--.*?-->", "", modern.group(1), flags=re.S)
+        genres = [_strip_tags(a) for a in
+                  re.findall(r"<a\b[^>]*>(.*?)</a>", block, re.S)]
+    if not genres:
+        genres = re.findall(r'class="_genre[^"]*"[^>]*>([^<]+)</a>', html)
     if not genres:
         genres = re.findall(r'href="[^"]*/genre/[^"]*"[^>]*>([^<]{1,30})</a>', html)
     if not genres:
@@ -192,6 +201,7 @@ class DLsiteFetcher:
             return None
         meta = parse_work_page(html)
         meta["code"] = code
+        meta["_tags_parser"] = 2
         if meta.get("unavailable"):
             self.last_error = "作品不可见（IP限制/年龄墙/已下架）"
             return None
@@ -272,7 +282,13 @@ def fetch_with_cache(fetcher: DLsiteFetcher, code: str, cache_path: str,
     with _cache_lock:
         cache = _load_cache_unlocked(cache_path)
     if not force and code in cache:
-        return cache[code]
+        cached = cache[code]
+        # 旧解析器曾把现行页面标签静默保存成 []。仅让这类旧条目自动
+        # 重抓一次；新解析器确认无标签的作品仍走缓存，不反复请求。
+        stale_empty_tags = (isinstance(cached, dict) and cached.get("tags") == []
+                            and cached.get("_tags_parser") != 2)
+        if not stale_empty_tags:
+            return cached
     meta = fetcher.fetch(code)          # 网络请求，锁外
     if meta is not None:
         with _cache_lock:               # 只缓存成功结果；失败可随时重试

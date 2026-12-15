@@ -501,6 +501,35 @@ class GameDB:
     def set_dlsite_meta(self, game_id: int, meta: dict):
         self._set(game_id, dlsite_meta=json.dumps(meta, ensure_ascii=False))
 
+    def merge_fetched_tags(self, game_id: int, fetched_tags: list[str]) -> list[str]:
+        """所有平台共用一套有效标签：累加去重，手写与抓取共存。
+
+        平台原始 tags 仍留在各自 meta 供比对；这里只维护墙、筛选和详情主信息
+        使用的 games.tags。用户已编辑标签时写入同一手写覆盖层，避免新标签
+        落进扫描层后又被手写层遮住。返回本次实际新增项。
+        """
+        if not fetched_tags:
+            return []
+        game = self.get_game(game_id)
+        if not game:
+            raise ValueError("游戏不存在")
+        merged = list(game.get("tags") or [])
+        seen = {str(tag).strip().lower() for tag in merged if str(tag).strip()}
+        added = []
+        for value in fetched_tags:
+            tag = str(value).strip()
+            if tag and tag.lower() not in seen:
+                merged.append(tag)
+                seen.add(tag.lower())
+                added.append(tag)
+        if not added:
+            return []
+        if game.get("tags_manual"):
+            self._set(game_id, tags_manual=json.dumps(merged, ensure_ascii=False))
+        else:
+            self.set_tags(game_id, merged)
+        return added
+
     def update_site_rating(self, game_id: int, meta: dict):
         """站点评分多平台汇聚（TCY 2026-12-11）：meta 携带 rating_value 时写入；
         无评分的平台绑定不清空其他平台已抓到的评分。"""

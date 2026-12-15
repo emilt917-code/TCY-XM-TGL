@@ -94,6 +94,32 @@ def test_rate_limit(monkeypatch):
     assert any(s >= 3 for s in slept)
 
 
+def test_parse_modern_genre_block_with_vue_comments():
+    html = '''<dt class="c-productInfo__key">ジャンル</dt>
+    <dd class="c-productInfo__value"><div><!--[--><a href="/maniax/fsr/=/genre/073/"><!--[--><!--[-->アニメ<!--]--></a>
+    <a href="/maniax/fsr/=/genre/060/"><!--[-->女性視点<!--]--></a><!--]--></div></dd>
+    <a href="/maniax/fsr/=/genre/048/"><span>页头热门词</span></a>'''
+    meta = dl.parse_work_page(html)
+    assert meta["tags"] == ["アニメ", "女性視点"]
+    assert "页头热门词" not in meta["tags"]
+
+
+def test_fetch_cache_refreshes_only_legacy_empty_tags(monkeypatch, tmp_path):
+    cache_path = str(tmp_path / "cache.json")
+    dl.save_cache(cache_path, {"RJ1": {"tags": []}, "RJ2": {"tags": [], "_tags_parser": 2}})
+    f = dl.DLsiteFetcher(min_interval=0)
+    calls = []
+
+    def fresh(code):
+        calls.append(code)
+        return {"code": code, "tags": ["新标签"], "_tags_parser": 2}
+
+    monkeypatch.setattr(f, "fetch", fresh)
+    assert dl.fetch_with_cache(f, "RJ1", cache_path)["tags"] == ["新标签"]
+    assert dl.fetch_with_cache(f, "RJ2", cache_path)["tags"] == []
+    assert calls == ["RJ1"]
+
+
 def test_merge_meta():
     tags = ["RPG"]
     out = dl.merge_meta(tags, {"tags": ["RPG", "石刻", "魔法"]})

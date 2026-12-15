@@ -376,6 +376,12 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/images.html", "function layoutWall", "图片原比例密排与resize重排"),
     ("tgl/web/static/style.css", ".image-card-overlay", "图片墙底部黑渐变信息层"),
     ("tgl/core/image_db.py", '"SELECT path,title_manual,rating,favorite,notes,tags_manual', "图片个人标签全量备份字段"),
+    ("tgl/core/dlsite.py", 'stale_empty_tags', "旧空标签缓存定向刷新且不反复抓无标签作品"),
+    ("tgl/core/db.py", "def merge_fetched_tags", "多平台与手写共用一套有效标签累加去重"),
+    ("tgl/core/wallpaper.py", "def apply_wallpaper", "图片设桌面复用系统能力且不写原图"),
+    ("tgl/web/templates/images.html", "tglImageContextMenu", "图片墙右键操作与GIF原文件播放"),
+    ("tgl/web/templates/image_detail.html", "image-mode-actual", "静态图原始尺寸与GIF适应窗口可切换"),
+    ("tgl/web/templates/home.html", "url_for('image_cover', image_id=image.id)", "首页三库都有真实预览图"),
 ]
 
 

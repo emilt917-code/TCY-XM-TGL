@@ -12,7 +12,11 @@
 </section>
 <div class="image-detail-layout">
   <section class="glass image-viewer-card">
-    <button class="image-original-button" id="image-open-lightbox" aria-label="放大查看原图" title="点击放大；GIF 保留原文件动态"><img id="image-original" src="{{ url_for('image_file', image_id=image.id) }}" alt="{{ image.title }}"></button>
+    <div class="image-view-modes" role="group" aria-label="图片显示方式">
+      <button type="button" id="image-mode-fit" aria-pressed="{{ 'true' if image.format == 'gif' else 'false' }}" title="完整适应可用画幅，不裁切；GIF 默认使用此方式">适应窗口</button>
+      <button type="button" id="image-mode-actual" aria-pressed="{{ 'false' if image.format == 'gif' else 'true' }}" title="按图片原始像素显示，大图可滚动查看；静态图默认使用此方式">原始尺寸</button>
+    </div>
+    <button class="image-original-button {{ 'image-mode-fit' if image.format == 'gif' else 'image-mode-actual' }}" id="image-open-lightbox" aria-label="放大查看原图" title="点击放大；GIF 保留原文件动态；右键更多图片操作"><img id="image-original" data-path="{{ image.path }}" src="{{ url_for('image_file', image_id=image.id) }}" alt="{{ image.title }}"></button>
     <div class="image-primary-actions">
       {{ personal_rating.stars(image.id, image.rating, url_for('api_image_personal', image_id=image.id)) }}
       <div class="opsrow">
@@ -21,7 +25,7 @@
         <a class="b-gray" href="{{ url_for('image_file', image_id=image.id) }}" target="_blank" rel="noopener" title="在浏览器新页签直接打开只读原图"><span class="ic" data-icon="ph:arrows-out"></span> 新页签原图</a>
       </div>
     </div>
-    <p class="hint image-viewer-help">点击查看灯箱；灯箱内 + / − 缩放、0 适应窗口、双击切换原尺寸，放大后可拖动。原图只读，不写 EXIF 或源文件。</p>
+    <p class="hint image-viewer-help">GIF 默认适应窗口并自动播放，静态图默认原始尺寸；可用上方按钮切换。点击查看灯箱，+ / − 缩放、0 适应窗口、1:1 原始像素，放大后可拖动。右键图片可设桌面、打开目录或复制路径；Ctrl+右键保留浏览器菜单。原图只读。</p>
   </section>
   <aside class="glass image-properties">
     <h2>个人资料</h2>
@@ -73,28 +77,47 @@
   const dialog = document.getElementById('image-lightbox');
   const lightboxImage = document.getElementById('image-lightbox-image');
   const stage = document.getElementById('image-lightbox-stage');
-  let scale = 1, panX = 0, panY = 0, drag = null;
+  let scale = 1, panX = 0, panY = 0, drag = null, actualMode = false;
+  let preferFit = {{ 'true' if image.format == 'gif' else 'false' }};
+  const originalButton = document.getElementById('image-open-lightbox');
+  function setMainMode(fit) {
+    preferFit = fit;
+    originalButton.classList.toggle('image-mode-fit', fit);
+    originalButton.classList.toggle('image-mode-actual', !fit);
+    document.getElementById('image-mode-fit').setAttribute('aria-pressed', String(fit));
+    document.getElementById('image-mode-actual').setAttribute('aria-pressed', String(!fit));
+  }
+  document.getElementById('image-mode-fit').addEventListener('click', () => setMainMode(true));
+  document.getElementById('image-mode-actual').addEventListener('click', () => setMainMode(false));
   function clampPan() {
     const x = Math.max(0, (lightboxImage.offsetWidth * scale - stage.clientWidth) / 2 + 24);
     const y = Math.max(0, (lightboxImage.offsetHeight * scale - stage.clientHeight) / 2 + 24);
     panX = Math.max(-x, Math.min(x, panX)); panY = Math.max(-y, Math.min(y, panY));
   }
   function renderZoom() {
+    lightboxImage.style.maxWidth = actualMode ? 'none' : '';
+    lightboxImage.style.maxHeight = actualMode ? 'none' : '';
+    lightboxImage.style.width = actualMode ? `${lightboxImage.naturalWidth}px` : '';
+    lightboxImage.style.height = actualMode ? `${lightboxImage.naturalHeight}px` : '';
     clampPan(); lightboxImage.style.transform = `translate(${panX}px,${panY}px) scale(${scale})`;
     lightboxImage.style.cursor = scale > 1 ? 'grab' : 'zoom-in';
     document.getElementById('image-zoom-value').textContent = `${Math.round(scale * 100)}%`;
     document.getElementById('image-zoom-out').disabled = scale <= 1;
   }
   function setZoom(next) { scale = Math.max(1, Math.min(12, next)); if (scale === 1) { panX = 0; panY = 0; } renderZoom(); }
-  function fitZoom() { scale = 1; panX = 0; panY = 0; renderZoom(); }
-  function actualZoom() { if (scale !== 1) { fitZoom(); return; } setZoom(lightboxImage.naturalWidth / Math.max(1, lightboxImage.offsetWidth)); }
-  document.getElementById('image-open-lightbox').addEventListener('click', () => { fitZoom(); dialog.showModal(); });
+  function fitZoom() { actualMode = false; scale = 1; panX = 0; panY = 0; renderZoom(); }
+  function actualZoom() { actualMode = true; scale = 1; panX = 0; panY = 0; renderZoom(); }
+  function toggleActualZoom() { if (actualMode && scale === 1) fitZoom(); else actualZoom(); }
+  document.getElementById('image-open-lightbox').addEventListener('click', () => {
+    dialog.showModal();
+    requestAnimationFrame(() => { if (preferFit) fitZoom(); else actualZoom(); });
+  });
   document.getElementById('image-close-lightbox').addEventListener('click', () => dialog.close());
   document.getElementById('image-zoom-in').addEventListener('click', () => setZoom(scale * 1.25));
   document.getElementById('image-zoom-out').addEventListener('click', () => setZoom(scale / 1.25));
   document.getElementById('image-zoom-fit').addEventListener('click', fitZoom);
   document.getElementById('image-zoom-actual').addEventListener('click', actualZoom);
-  lightboxImage.addEventListener('dblclick', actualZoom);
+  lightboxImage.addEventListener('dblclick', toggleActualZoom);
   stage.addEventListener('wheel', event => { event.preventDefault(); setZoom(scale * (event.deltaY < 0 ? 1.15 : 1 / 1.15)); }, {passive:false});
   lightboxImage.addEventListener('pointerdown', event => { if (scale <= 1) return; drag = {x:event.clientX,y:event.clientY,panX,panY}; lightboxImage.setPointerCapture(event.pointerId); lightboxImage.style.cursor = 'grabbing'; });
   lightboxImage.addEventListener('pointermove', event => { if (!drag) return; panX = drag.panX + event.clientX - drag.x; panY = drag.panY + event.clientY - drag.y; renderZoom(); });
@@ -132,4 +155,6 @@
 })();
 </script>
 {{ personal_rating.script() }}
+<script src="{{ url_for('static', filename='image_actions.js') }}"></script>
+<script>window.tglImageContextMenu({detailId:{{ image.id }}});</script>
 {% endblock %}

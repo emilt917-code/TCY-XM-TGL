@@ -132,7 +132,7 @@ class BatchFetchRunner:
 
     def _run(self, include_fetched: bool, force: bool = False, with_cover: bool = False,
              platforms: list[str] | None = None):
-        from .dlsite import fetch_with_cache, merge_meta
+        from .dlsite import fetch_with_cache
         import os as _os
 
         platforms = list(platforms or ["dlsite"])
@@ -164,8 +164,7 @@ class BatchFetchRunner:
                         break
                     time.sleep(0.2)
                 if meta:
-                    result = merge_meta(g.get("tags") or [], meta)
-                    self.db.set_tags(g["id"], result["tags_new"])
+                    self.db.merge_fetched_tags(g["id"], meta.get("tags") or [])
                     self.db.set_dlsite_meta(g["id"], meta)
                     ok += 1
                     title = (g.get("title_manual") or g.get("title")
@@ -219,7 +218,7 @@ class BatchFetchRunner:
         """
         import json
         import os as _os
-        from .dlsite import fetch_with_cache, merge_meta
+        from .dlsite import fetch_with_cache
         from .fetchers import FetcherRegistry
 
         try:
@@ -290,14 +289,13 @@ class BatchFetchRunner:
                     cur = f"- VNDB {code_label} 非精确匹配，转详情页人工确认"
                 elif meta:
                     if platform == "dlsite":
-                        result = merge_meta(g.get("tags") or [], meta)
-                        self.db.set_tags(g["id"], result["tags_new"])
                         self.db.set_dlsite_meta(g["id"], meta)
                     else:
                         self.db._set(g["id"], **{
                             f"{platform}_meta": json.dumps(meta, ensure_ascii=False)})
                         if not g.get("platform"):
                             self.db._set(g["id"], platform=platform)
+                    self.db.merge_fetched_tags(g["id"], meta.get("tags") or [])
                     ok += 1
                     cur = f"✓ {platform} {code_label} 「{title}」"
                     if platform == "dlsite" and with_cover and meta.get("cover_url"):

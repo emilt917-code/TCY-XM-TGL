@@ -17,6 +17,12 @@ class FakeDB:
     def _set(self, gid, **fields):
         self.game.update(fields)
 
+    def merge_fetched_tags(self, gid, fetched_tags):
+        tags = self.game.setdefault("tags", [])
+        added = [tag for tag in fetched_tags if tag not in tags]
+        tags.extend(added)
+        return added
+
 
 def _game():
     return {"id": 1, "folder_name": "Exact Title", "title": "Exact Title",
