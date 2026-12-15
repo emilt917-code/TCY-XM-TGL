@@ -6,10 +6,46 @@ import os
 import threading
 import time
 
-from PIL import Image
+from PIL import Image, IptcImagePlugin
 
 SUPPORTED = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
 SKIP_DIRS = {"$RECYCLE.BIN", "System Volume Information", "__MACOSX", ".git", ".svn", "node_modules"}
+
+
+def _image_keywords(image, exif):
+    """只读已有的 XPKeywords / IPTC Keywords / XMP dc:subject，不猜目录或文件名。"""
+    values = []
+    xp = exif.get(40094)
+    if isinstance(xp, bytes):
+        xp = xp.decode("utf-16-le", errors="ignore").rstrip("\x00")
+    if xp:
+        values.extend(str(xp).split(";"))
+    try:
+        iptc = IptcImagePlugin.getiptcinfo(image) or {}
+        for value in iptc.get((2, 25), []) or []:
+            values.append(value.decode("utf-8", errors="replace") if isinstance(value, bytes) else str(value))
+    except (OSError, ValueError, SyntaxError):
+        pass
+    xmp = image.info.get("XML:com.adobe.xmp") or image.info.get("xmp")
+    if isinstance(xmp, bytes):
+        xmp = xmp.decode("utf-8", errors="replace")
+    if xmp and len(xmp) <= 1_000_000 and "<!DOCTYPE" not in xmp.upper() and "<!ENTITY" not in xmp.upper():
+        try:
+            import xml.etree.ElementTree as ET
+            root = ET.fromstring(xmp)
+            ns = {"dc": "http://purl.org/dc/elements/1.1/", "rdf": "http://www.w3.org/1999/02/22-rdf-syntax-ns#"}
+            values.extend(node.text or "" for node in root.findall(".//dc:subject//rdf:li", ns))
+        except (ET.ParseError, ValueError):
+            pass
+    tags = []
+    seen = set()
+    for value in values:
+        tag = " ".join(str(value).split())[:100]
+        key = tag.casefold()
+        if tag and key not in seen:
+            tags.append(tag)
+            seen.add(key)
+    return tags[:100]
 
 
 def read_image_metadata(path):
@@ -18,7 +54,7 @@ def read_image_metadata(path):
     meta = {"path": os.path.realpath(path), "folder_name": os.path.basename(os.path.dirname(path)),
             "title": os.path.splitext(os.path.basename(path))[0], "size_bytes": stat.st_size,
             "file_mtime": stat.st_mtime, "format": ext.lstrip("."), "width": 0, "height": 0,
-            "shot_at": "", "camera": "", "exif_json": "{}"}
+            "shot_at": "", "camera": "", "exif_json": "{}", "tags": []}
     with Image.open(path) as image:
         meta["width"], meta["height"] = image.size
         exif = image.getexif()
@@ -36,6 +72,7 @@ def read_image_metadata(path):
         model = str(exif.get(272) or "").strip()
         meta["camera"] = " ".join(part for part in (make, model) if part)[:240]
         meta["exif_json"] = json.dumps(values, ensure_ascii=False)
+        meta["tags"] = _image_keywords(image, exif)
     return meta
 
 
@@ -149,9 +186,7 @@ class ImageScanRunner:
                         existing = self.idb.get_by_path(real)
                         if existing and not force and int(existing["size_bytes"]) == meta["size_bytes"] \
                                 and float(existing["file_mtime"]) == float(meta["file_mtime"]):
-                            self.idb.conn.execute("UPDATE images SET status='active',updated_at=? WHERE id=?",
-                                                  (time.time(), existing["id"]))
-                            self.idb.conn.commit()
+                            self.idb.refresh_scan_tags(real, meta.get("tags") or [])
                             self._state["skipped"] += 1
                         else:
                             self.idb.upsert(meta)

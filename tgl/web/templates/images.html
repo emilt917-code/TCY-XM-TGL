@@ -11,10 +11,14 @@
 <section class="glass page-card">
   <form method="get" class="image-filters" id="image-filter-form">
     <input name="q" value="{{ filters.q }}" placeholder="标题 / 目录 / 完整路径" aria-label="搜索图片">
+    <select name="sort" aria-label="图片排序"><option value="">默认：拍摄/文件时间（新）</option>{% for value,label in sort_options.items() %}<option value="{{ value }}" {% if filters.sort==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     <select name="format" aria-label="图片格式"><option value="">全部格式</option>{% for value in facets.formats %}<option value="{{ value }}" {% if filters.format==value %}selected{% endif %}>{{ value|upper }}</option>{% endfor %}</select>
     <select name="orientation" aria-label="横竖图"><option value="">横竖不限</option><option value="landscape" {% if filters.orientation=='landscape' %}selected{% endif %}>横图</option><option value="portrait" {% if filters.orientation=='portrait' %}selected{% endif %}>竖图</option><option value="square" {% if filters.orientation=='square' %}selected{% endif %}>方图</option><option value="unknown" {% if filters.orientation=='unknown' %}selected{% endif %}>尺寸未知</option></select>
+    <select name="aspect" aria-label="画面比例"><option value="">全部比例</option>{% for value,label in [('16-9','16:9'),('4-3','4:3'),('3-2','3:2'),('1-1','1:1'),('9-16','9:16'),('3-4','3:4'),('2-3','2:3'),('panorama','超宽 ≥ 2:1'),('long','长图 ≤ 1:2')] %}<option value="{{ value }}" {% if filters.aspect==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <select name="resolution" aria-label="分辨率范围"><option value="">全部分辨率</option>{% for value,label in [('lt1','< 100 万像素'),('1-2','100–200 万像素'),('2-4','200–400 万像素'),('4-9','400–900 万像素'),('9-16','900–1600 万像素'),('gte16','≥ 1600 万像素'),('unknown','尺寸未知')] %}<option value="{{ value }}" {% if filters.resolution==value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     <select name="year" aria-label="拍摄或文件年份"><option value="">全部年份</option>{% for value in facets.years %}<option value="{{ value }}" {% if filters.year==value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select>
     <select name="rating" aria-label="最低评分"><option value="">评分不限</option>{% for value in range(1,6) %}<option value="{{ value }}" {% if filters.rating==value|string %}selected{% endif %}>{{ value }} 星及以上</option>{% endfor %}</select>
+    <select name="tag" aria-label="图片标签"><option value="">全部标签</option>{% for value in facets.tags %}<option value="{{ value }}" {% if filters.tag==value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select>
     <label class="fenable"><input type="checkbox" name="favorite" value="1" {% if filters.favorite %}checked{% endif %}>仅收藏</label>
     <button type="submit" class="b-blue"><span class="ic" data-icon="ph:funnel"></span> 筛选</button>
     <a href="{{ url_for('images_page') }}" class="b-gray"><span class="ic" data-icon="ph:arrow-counter-clockwise"></span> 清空</a>
@@ -25,17 +29,21 @@
 {% if not roots %}<section class="glass page-card empty"><h2>先配置图片扫描根</h2><p class="hint">图片库不会按目录名猜测分类，也不会主动写入图片目录。请到设置添加一个或多个只读根目录。</p><a class="b-blue" href="{{ url_for('settings_page') }}#settings-image">去配置</a></section>
 {% elif not items %}<section class="glass page-card empty"><h2>当前筛选没有图片</h2><p class="hint">可清空筛选或重新扫描。仅支持 JPG/JPEG/PNG/WebP/GIF，漫画、CBZ、PDF 和 DjVu 不在本片范围。</p></section>
 {% else %}
-<section class="image-grid" aria-label="图片墙">
+<section class="image-grid" id="image-wall" aria-label="按原始宽高比密排的图片墙">
   {% for image in items %}
-  <article class="image-card" data-id="{{ image.id }}">
+  <article class="image-card" data-id="{{ image.id }}" data-width="{{ image.width }}" data-height="{{ image.height }}" style="--image-ratio:{{ image.aspect_ratio or 1.333333 }}">
     <a class="image-card-link" href="{{ url_for('image_page', image_id=image.id) }}{% if query_string %}?{{ query_string }}{% endif %}" title="查看 {{ image.title }}&#10;{{ image.path }}">
-      <div class="image-thumb-wrap"><img class="image-thumb" src="{{ url_for('image_cover', image_id=image.id) }}" alt="{{ image.title }}" loading="lazy" decoding="async"><span class="image-format">{{ image.format|upper }}</span>{% if image.width and image.height %}<span class="image-orientation" title="{{ '横图' if image.width > image.height else ('竖图' if image.width < image.height else '方图') }}">{{ image.width }}×{{ image.height }}</span>{% endif %}</div>
-      <div class="image-card-body"><strong>{{ image.title }}</strong><span title="{{ image.folder_name }}"><span class="ic" data-icon="ph:folder"></span>{{ image.folder_name }}</span></div>
+      <div class="image-thumb-wrap"><img class="image-thumb" src="{{ url_for('image_cover', image_id=image.id) }}" alt="{{ image.title }}" loading="lazy" decoding="async" width="{{ image.width or 400 }}" height="{{ image.height or 300 }}"><span class="image-format">{{ image.format|upper }}</span></div>
+      <div class="image-card-overlay">
+        <strong>{{ image.title }}</strong>
+        <span class="image-card-meta">{% if image.width and image.height %}{{ image.width }}×{{ image.height }}{% else %}尺寸未知{% endif %} · {{ '%.1f'|format(image.megapixels) }} MP</span>
+        <div class="image-card-personal">
+          <span class="image-card-folder" title="{{ image.folder_name }}"><span class="ic" data-icon="ph:folder"></span>{{ image.folder_name }}</span>
+          <span class="image-card-stars" title="个人评分 {{ image.rating }}/5" aria-label="个人评分 {{ image.rating }}/5">{% for n in range(1,6) %}<span class="ic {% if n <= image.rating %}active{% endif %}" data-icon="ph:star{{ '-fill' if n <= image.rating else '' }}"></span>{% endfor %}</span>
+        </div>
+      </div>
     </a>
-    <div class="image-card-personal">
-      <span class="image-card-stars" title="个人评分 {{ image.rating }}/5" aria-label="个人评分 {{ image.rating }}/5">{% for n in range(1,6) %}<span class="ic {% if n <= image.rating %}active{% endif %}" data-icon="ph:star{{ '-fill' if n <= image.rating else '' }}"></span>{% endfor %}</span>
-      <button type="button" class="image-favorite {% if image.favorite %}active{% endif %}" data-image-id="{{ image.id }}" aria-pressed="{{ 'true' if image.favorite else 'false' }}" title="{{ '取消收藏' if image.favorite else '收藏' }}" aria-label="{{ '取消收藏' if image.favorite else '收藏' }}：{{ image.title }}"><span class="ic" data-icon="ph:heart{{ '-fill' if image.favorite else '' }}"></span></button>
-    </div>
+    <button type="button" class="image-favorite {% if image.favorite %}active{% endif %}" data-image-id="{{ image.id }}" aria-pressed="{{ 'true' if image.favorite else 'false' }}" title="{{ '取消收藏' if image.favorite else '收藏' }}" aria-label="{{ '取消收藏' if image.favorite else '收藏' }}：{{ image.title }}"><span class="ic" data-icon="ph:heart{{ '-fill' if image.favorite else '' }}"></span></button>
   </article>
   {% endfor %}
 </section>
@@ -47,6 +55,51 @@
 {% endif %}
 <script>
 (() => {
+  const wall = document.getElementById('image-wall');
+  let wallWidth = 0;
+  function layoutWall() {
+    if (!wall) return;
+    const width = wall.clientWidth;
+    if (!width || Math.abs(width - wallWidth) < 1) return;
+    wallWidth = width;
+    const cards = [...wall.querySelectorAll('.image-card')];
+    if (!cards.length) return;
+    wall.querySelectorAll(':scope > .image-wall-row').forEach(rowElement => rowElement.remove());
+    const gap = 4;
+    const target = Math.max(145, Math.min(260, width / (width < 600 ? 2.2 : 6)));
+    let row = [], ratioSum = 0;
+    const flush = (isLast) => {
+      if (!row.length) return;
+      const available = Math.max(1, width - gap * (row.length - 1));
+      const fillHeight = available / ratioSum;
+      const height = isLast ? Math.min(target * 1.15, fillHeight) : fillHeight;
+      const rowElement = document.createElement('div');
+      rowElement.className = 'image-wall-row' + (isLast ? ' image-wall-last' : '');
+      rowElement.style.height = `${height}px`;
+      row.forEach(({card, ratio, extreme}) => {
+        card.style.flex = isLast ? `0 0 ${ratio * height}px` : `${ratio} 1 0`;
+        card.classList.toggle('image-card-cropped', extreme);
+        rowElement.appendChild(card);
+      });
+      wall.appendChild(rowElement);
+      row = []; ratioSum = 0;
+    };
+    cards.forEach((card, index) => {
+      const sourceWidth = Number(card.dataset.width), sourceHeight = Number(card.dataset.height);
+      const actualRatio = sourceWidth > 0 && sourceHeight > 0 ? sourceWidth / sourceHeight : 4 / 3;
+      const ratio = Math.max(.2, Math.min(8, actualRatio));
+      row.push({card, ratio, extreme: ratio !== actualRatio});
+      ratioSum += ratio;
+      if (index < cards.length - 1 && (width - gap * (row.length - 1)) / ratioSum <= target) flush(false);
+    });
+    flush(true);
+  }
+  function scheduleWallLayout() { layoutWall(); }
+  if (wall) {
+    layoutWall();
+    if (window.ResizeObserver) new ResizeObserver(scheduleWallLayout).observe(wall);
+    window.addEventListener('resize', scheduleWallLayout);
+  }
   const status = document.getElementById('image-scan-status');
   const logs = document.getElementById('image-scan-logs');
   let wasRunning = {{ 'true' if scan.running else 'false' }};

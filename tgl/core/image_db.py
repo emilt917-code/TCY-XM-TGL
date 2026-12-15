@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS images (
     shot_at TEXT NOT NULL DEFAULT '',
     camera TEXT NOT NULL DEFAULT '',
     exif_json TEXT NOT NULL DEFAULT '{}',
+    tags TEXT NOT NULL DEFAULT '[]',
+    tags_manual TEXT NOT NULL DEFAULT '',
     thumb_path TEXT NOT NULL DEFAULT '',
     thumb_status TEXT NOT NULL DEFAULT 'pending',
     thumb_error TEXT NOT NULL DEFAULT '',
@@ -47,6 +49,8 @@ class ImageDB:
         migrations = {
             "thumb_used_at": "REAL NOT NULL DEFAULT 0",
             "title_manual": "TEXT NOT NULL DEFAULT ''",
+            "tags": "TEXT NOT NULL DEFAULT '[]'",
+            "tags_manual": "TEXT NOT NULL DEFAULT ''",
         }
         for name, ddl in migrations.items():
             if name not in cols:
@@ -68,6 +72,20 @@ class ImageDB:
             data["exif"] = json.loads(data.get("exif_json") or "{}")
         except ValueError:
             data["exif"] = {}
+        has_manual_tags = bool(data.get("tags_manual"))
+        for key in ("tags", "tags_manual"):
+            try:
+                value = json.loads(data.get(key) or "[]")
+            except (TypeError, ValueError):
+                value = []
+            data[key] = value if isinstance(value, list) else []
+        data["tags_scan"] = list(data["tags"])
+        if has_manual_tags:
+            data["tags"] = data["tags_manual"]
+        data["aspect_ratio"] = (data["width"] / data["height"]
+                                if data.get("width") and data.get("height") else 0)
+        data["megapixels"] = ((data["width"] * data["height"]) / 1_000_000
+                              if data.get("width") and data.get("height") else 0)
         return data
 
     def get(self, image_id):
@@ -88,14 +106,15 @@ class ImageDB:
             "format": meta["format"], "width": meta["width"], "height": meta["height"],
             "shot_at": meta.get("shot_at") or "", "camera": meta.get("camera") or "",
             "exif_json": meta.get("exif_json") or "{}", "status": "active", "updated_at": now,
+            "tags": json.dumps(meta.get("tags") or [], ensure_ascii=False),
         }
         if existing:
             self.conn.execute(
                 "UPDATE images SET folder_name=?,title=?,size_bytes=?,file_mtime=?,format=?,width=?,height=?,"
-                "shot_at=?,camera=?,exif_json=?,status='active',thumb_status='pending',thumb_error='',updated_at=? WHERE id=?",
+                "shot_at=?,camera=?,exif_json=?,tags=?,status='active',thumb_status='pending',thumb_error='',updated_at=? WHERE id=?",
                 (fields["folder_name"], fields["title"], fields["size_bytes"], fields["file_mtime"],
                  fields["format"], fields["width"], fields["height"], fields["shot_at"],
-                 fields["camera"], fields["exif_json"], now, existing["id"]))
+                 fields["camera"], fields["exif_json"], fields["tags"], now, existing["id"]))
             self.conn.commit()
             return existing["id"]
         fields.pop("status")
@@ -113,7 +132,14 @@ class ImageDB:
                           (status, path, error, image_id))
         self.conn.commit()
 
-    def set_personal(self, image_id, *, title_manual=None, rating=None, favorite=None, notes=None):
+    def refresh_scan_tags(self, path, tags):
+        """文件未变化也补齐新版自动标签；不重建缩略图、不碰人工标签。"""
+        self.conn.execute("UPDATE images SET tags=?,status='active',updated_at=? WHERE path=?",
+                          (json.dumps(tags or [], ensure_ascii=False), time.time(), path))
+        self.conn.commit()
+
+    def set_personal(self, image_id, *, title_manual=None, rating=None, favorite=None, notes=None,
+                     tags_manual=None):
         current = self.get(image_id)
         if not current:
             raise ValueError("图片不存在")
@@ -130,6 +156,20 @@ class ImageDB:
             updates["favorite"] = int(bool(favorite))
         if notes is not None:
             updates["notes"] = str(notes)[:20000]
+        if tags_manual is not None:
+            if not isinstance(tags_manual, list):
+                raise ValueError("标签必须是列表")
+            clean = []
+            seen = set()
+            for tag in tags_manual:
+                value = " ".join(str(tag).split())[:100]
+                key = value.casefold()
+                if value and key not in seen:
+                    clean.append(value)
+                    seen.add(key)
+            if len(clean) > 100:
+                raise ValueError("每张图片最多 100 个标签")
+            updates["tags_manual"] = json.dumps(clean, ensure_ascii=False)
         if updates:
             updates["updated_at"] = time.time()
             assignments = ",".join(f"{key}=?" for key in updates)
@@ -166,6 +206,32 @@ class ImageDB:
             params.append(max(0, min(5, int(filters["rating"]))))
         if filters.get("favorite"):
             where.append("favorite=1")
+        aspect = filters.get("aspect")
+        ratios = {"16-9": 16 / 9, "4-3": 4 / 3, "3-2": 3 / 2, "1-1": 1,
+                  "9-16": 9 / 16, "3-4": 3 / 4, "2-3": 2 / 3}
+        if aspect in ratios:
+            ratio = ratios[aspect]
+            where.append("height>0 AND CAST(width AS REAL)/height BETWEEN ? AND ?")
+            params.extend([ratio * .98, ratio * 1.02])
+        elif aspect == "panorama":
+            where.append("height>0 AND CAST(width AS REAL)/height>=2")
+        elif aspect == "long":
+            where.append("height>0 AND CAST(width AS REAL)/height<=.5")
+        pixels = {"lt1": (0, 1_000_000), "1-2": (1_000_000, 2_000_000),
+                  "2-4": (2_000_000, 4_000_000), "4-9": (4_000_000, 9_000_000),
+                  "9-16": (9_000_000, 16_000_000), "gte16": (16_000_000, None)}
+        if filters.get("resolution") in pixels:
+            low, high = pixels[filters["resolution"]]
+            where.append("width>0 AND height>0 AND width*height>=?")
+            params.append(low)
+            if high is not None:
+                where.append("width*height<?")
+                params.append(high)
+        elif filters.get("resolution") == "unknown":
+            where.append("(width=0 OR height=0)")
+        if filters.get("tag"):
+            where.append("EXISTS (SELECT 1 FROM json_each(CASE WHEN tags_manual!='' THEN tags_manual ELSE tags END) jt WHERE lower(jt.value)=lower(?))")
+            params.append(filters["tag"])
         return " AND ".join(where), params
 
     def list(self, filters=None, page=1, per_page=60):
@@ -173,7 +239,22 @@ class ImageDB:
         where, params = self._where(filters)
         page = max(1, int(page))
         per_page = max(12, min(500, int(per_page)))
-        order = "COALESCE(NULLIF(shot_at,''),datetime(file_mtime,'unixepoch','localtime')) DESC,id DESC"
+        orders = {
+            "newest": "COALESCE(NULLIF(shot_at,''),datetime(file_mtime,'unixepoch','localtime')) DESC,id DESC",
+            "oldest": "COALESCE(NULLIF(shot_at,''),datetime(file_mtime,'unixepoch','localtime')) ASC,id ASC",
+            "rating_desc": "CASE WHEN rating=0 THEN 1 ELSE 0 END,rating DESC,id DESC",
+            "rating_asc": "CASE WHEN rating=0 THEN 1 ELSE 0 END,rating ASC,id ASC",
+            "resolution_desc": "CASE WHEN width=0 OR height=0 THEN 1 ELSE 0 END,width*height DESC,id DESC",
+            "resolution_asc": "CASE WHEN width=0 OR height=0 THEN 1 ELSE 0 END,width*height ASC,id ASC",
+            "aspect_desc": "CASE WHEN width=0 OR height=0 THEN 1 ELSE 0 END,CAST(width AS REAL)/height DESC,id DESC",
+            "aspect_asc": "CASE WHEN width=0 OR height=0 THEN 1 ELSE 0 END,CAST(width AS REAL)/height ASC,id ASC",
+            "size_desc": "size_bytes DESC,id DESC", "size_asc": "size_bytes ASC,id ASC",
+            "name_asc": "lower(COALESCE(NULLIF(title_manual,''),title)) ASC,id ASC",
+            "name_desc": "lower(COALESCE(NULLIF(title_manual,''),title)) DESC,id DESC",
+            "folder_asc": "lower(folder_name) ASC,lower(COALESCE(NULLIF(title_manual,''),title)) ASC,id ASC",
+            "indexed_desc": "id DESC",
+        }
+        order = orders.get(filters.get("sort"), orders["newest"])
         rows = self.conn.fetchall(
             f"SELECT * FROM images WHERE {where} ORDER BY {order} LIMIT ? OFFSET ?",
             (*params, per_page, (page - 1) * per_page))
@@ -197,7 +278,10 @@ class ImageDB:
         years = [str(row["y"]) for row in self.conn.fetchall(
             "SELECT DISTINCT substr(COALESCE(NULLIF(shot_at,''),datetime(file_mtime,'unixepoch','localtime')),1,4) y "
             "FROM images WHERE status='active' AND y!='' ORDER BY y DESC")]
-        return {"formats": formats, "years": years}
+        tags = [row["value"] for row in self.conn.fetchall(
+            "SELECT jt.value,COUNT(*) n FROM images,json_each(CASE WHEN tags_manual!='' THEN tags_manual ELSE tags END) jt "
+            "WHERE status='active' AND jt.type='text' AND jt.value!='' GROUP BY lower(jt.value) ORDER BY n DESC,jt.value LIMIT 200")]
+        return {"formats": formats, "years": years, "tags": tags}
 
     def active_paths(self):
         return [row["path"] for row in self.conn.fetchall("SELECT path FROM images WHERE status='active'")]
@@ -219,7 +303,7 @@ class ImageDB:
 
     def export_personal(self):
         rows = self.conn.execute(
-            "SELECT path,title_manual,rating,favorite,notes FROM images WHERE status!='deleted' ORDER BY id").fetchall()
+            "SELECT path,title_manual,rating,favorite,notes,tags_manual FROM images WHERE status!='deleted' ORDER BY id").fetchall()
         return [dict(row) for row in rows]
 
     def restore_personal(self, records):
@@ -229,12 +313,22 @@ class ImageDB:
             if not image:
                 missing += 1
                 continue
+            if "tags_manual" in rec:
+                try:
+                    restored_tags = json.loads(str(rec.get("tags_manual") or "[]"))
+                except (TypeError, ValueError) as exc:
+                    raise ValueError("备份中的图片标签不是有效 JSON") from exc
+                if not isinstance(restored_tags, list):
+                    raise ValueError("备份中的图片标签必须是列表")
+                tags_json = json.dumps(restored_tags, ensure_ascii=False)
+            else:
+                tags_json = json.dumps(image["tags_manual"], ensure_ascii=False)
             self.conn.execute(
-                "UPDATE images SET title_manual=?,rating=?,favorite=?,notes=?,updated_at=? WHERE id=?",
+                "UPDATE images SET title_manual=?,rating=?,favorite=?,notes=?,tags_manual=?,updated_at=? WHERE id=?",
                 (str(rec.get("title_manual") or "")[:300],
                  max(0, min(5, int(rec.get("rating") or 0))),
                  int(bool(rec.get("favorite"))), str(rec.get("notes") or "")[:20000],
-                 time.time(), image["id"]))
+                 tags_json, time.time(), image["id"]))
             updated += 1
         self.conn.commit()
         return {"updated": updated, "missing": missing}

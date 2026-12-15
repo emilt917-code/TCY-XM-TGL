@@ -88,7 +88,7 @@ def c3_schema() -> str:
     icols = {r["name"] for r in db.conn.execute("PRAGMA table_info(images)")}
     ine = {"path", "folder_name", "title", "title_manual", "size_bytes", "file_mtime", "format",
            "width", "height", "shot_at", "camera", "exif_json", "thumb_path", "thumb_status",
-           "thumb_error", "thumb_used_at", "status", "rating", "favorite", "notes", "created_at", "updated_at"}
+           "thumb_error", "thumb_used_at", "status", "rating", "favorite", "notes", "tags", "tags_manual", "created_at", "updated_at"}
     assert not ine - icols, f"images 缺列: {ine - icols}"
     assert "video_bookmarks" in tables, "缺少独立视频书签表"
     assert "video_libraries" in tables, "缺少可配置视频分区表"
@@ -370,6 +370,12 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/app.py", "def api_settings_update", "设置单字段即时保存且不清空其它字段"),
     ("tgl/web/templates/settings.html", "tgl-settings-save-interrupted", "设置写请求刷新中断只提示人工核对"),
     ("tgl/core/settings.py", "previous = {key: self.data.get(key, missing) for key in fields}", "设置写盘失败回滚内存假成功状态"),
+    ("tgl/core/image_scanner.py", "def _image_keywords", "图片XPKeywords/IPTC/XMP标签只读采集"),
+    ("tgl/core/image_db.py", "has_manual_tags", "人工空标签列表与未设置覆盖的边界"),
+    ("tgl/core/image_db.py", '"resolution_desc"', "图片分辨率与比例多维排序"),
+    ("tgl/web/templates/images.html", "function layoutWall", "图片原比例密排与resize重排"),
+    ("tgl/web/static/style.css", ".image-card-overlay", "图片墙底部黑渐变信息层"),
+    ("tgl/core/image_db.py", '"SELECT path,title_manual,rating,favorite,notes,tags_manual', "图片个人标签全量备份字段"),
 ]
 
 

@@ -265,3 +265,83 @@ def test_scan_stop_and_interrupted_state(image_setup):
     Path(runner.state_path).write_text(json.dumps({"running": True, "status": "running"}))
     restored = ImageScanRunner(idb, settings, lambda name: str(tool / name))
     assert restored.status()["status"] == "interrupted"
+
+
+def test_keywords_manual_tags_and_incremental_refresh(image_setup):
+    root, tool, db, idb, settings = image_setup
+    from PIL.PngImagePlugin import PngInfo
+    xmp = '''<x:xmpmeta xmlns:x="adobe:ns:meta/" xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:dc="http://purl.org/dc/elements/1.1/"><rdf:RDF><rdf:Description><dc:subject><rdf:Bag><rdf:li>壁纸</rdf:li><rdf:li>Landscape</rdf:li></rdf:Bag></dc:subject></rdf:Description></rdf:RDF></x:xmpmeta>'''
+    info = PngInfo(); info.add_text("XML:com.adobe.xmp", xmp)
+    path = root / "tagged.png"
+    Image.new("RGB", (160, 90), "navy").save(path, pnginfo=info)
+    _run_scan(idb, settings, tool)
+    image = idb.get_by_path(str(path.resolve()))
+    assert image["tags"] == ["壁纸", "Landscape"]
+    assert image["aspect_ratio"] == pytest.approx(16 / 9)
+    assert idb.list({"tag": "landscape"})[1] == 1
+    assert idb.list({"aspect": "16-9"})[1] == 1
+    assert "壁纸" in idb.facets()["tags"]
+    idb.set_personal(image["id"], tags_manual=["人工", "人工", "精选"])
+    assert idb.get(image["id"])["tags"] == ["人工", "精选"]
+    assert idb.get(image["id"])["tags_scan"] == ["壁纸", "Landscape"]
+    assert idb.list({"tag": "壁纸"})[1] == 0
+    assert idb.list({"tag": "精选"})[1] == 1
+    _run_scan(idb, settings, tool)
+    assert idb.get(image["id"])["tags"] == ["人工", "精选"]
+    idb.set_personal(image["id"], tags_manual=[])
+    assert idb.get(image["id"])["tags"] == []
+    assert idb.get(image["id"])["tags_scan"] == ["壁纸", "Landscape"]
+
+
+def test_resolution_aspect_sort_and_tag_backup(image_setup):
+    root, tool, db, idb, settings = image_setup
+    sizes = (("small.jpg", (800, 600)), ("hd.jpg", (1920, 1080)), ("4k.jpg", (3840, 2160)))
+    for index, (name, size) in enumerate(sizes):
+        Image.new("RGB", size).save(root / name)
+        record = idb.upsert(read_image_metadata(str(root / name)))
+        idb.set_personal(record, rating=index + 1, tags_manual=["common", name])
+    assert idb.list({"resolution": "lt1"})[1] == 1
+    assert idb.list({"resolution": "1-2"})[1] == 0
+    assert idb.list({"resolution": "2-4"})[1] == 1
+    assert idb.list({"resolution": "4-9"})[1] == 1
+    assert idb.list({"aspect": "4-3"})[1] == 1
+    assert idb.list({"aspect": "16-9"})[1] == 2
+    assert idb.list({"tag": "COMMON"})[1] == 3
+    assert [x["rating"] for x in idb.list({"sort": "rating_desc"})[0]] == [3, 2, 1]
+    assert [x["width"] for x in idb.list({"sort": "resolution_desc"})[0]] == [3840, 1920, 800]
+    assert [x["width"] for x in idb.list({"sort": "aspect_asc"})[0]][-1] == 3840
+    exported = idb.export_personal()
+    assert exported[0]["tags_manual"] == '["common", "small.jpg"]'
+    idb.set_personal(exported and idb.get_by_path(str((root / "small.jpg").resolve()))["id"], tags_manual=[])
+    idb.restore_personal(exported)
+    assert idb.get_by_path(str((root / "small.jpg").resolve()))["tags"] == ["common", "small.jpg"]
+    # 老备份没有 tags_manual 时保留现值，不把新字段意外清掉。
+    idb.restore_personal([{"path": str((root / "small.jpg").resolve())}])
+    assert idb.get_by_path(str((root / "small.jpg").resolve()))["tags"] == ["common", "small.jpg"]
+
+
+def test_image_a2_routes_markup_and_invalid_filters(image_setup):
+    root, tool, db, idb, settings = image_setup
+    Image.new("RGB", (300, 120)).save(root / "wide.jpg")
+    _run_scan(idb, settings, tool)
+    image = idb.get_by_path(str((root / "wide.jpg").resolve()))
+    idb.set_personal(image["id"], tags_manual=["壁纸"])
+    from tgl.web.app import create_app
+    app = create_app(db_path=str(tool / "test.sqlite"), settings_path=str(tool / "settings.json"))
+    app.config["SETTINGS"].update(image_scan_roots=[str(root)])
+    client = app.test_client()
+    page = client.get("/images?sort=resolution_desc&aspect=panorama&resolution=lt1&tag=壁纸")
+    assert page.status_code == 200
+    assert 'id="image-wall"' in page.text and 'class="image-card-overlay"' in page.text
+    assert 'name="aspect"' in page.text and 'name="resolution"' in page.text
+    assert 'name="sort"' in page.text and 'data-width="300"' in page.text
+    assert client.get("/images?sort=sql&aspect=sql&resolution=sql").status_code == 200
+    detail = client.get(f"/image/{image['id']}?sort=resolution_desc&tag=壁纸")
+    assert 'id="image-tags"' in detail.text and "图片自带标签" in detail.text
+    saved = client.post(f"/image/{image['id']}/meta", json={"title": "", "tags": ["新标签"], "notes": ""})
+    assert saved.status_code == 200 and saved.json["image"]["tags"] == ["新标签"]
+    assert client.post(f"/api/image_personal/{image['id']}", json={"field": "tags_manual", "value": "bad"}).status_code == 400
+    partial = client.post(f"/image/{image['id']}/meta", json={"title": "Partial", "notes": "no tags submitted"})
+    assert partial.status_code == 200 and partial.json["image"]["tags"] == ["新标签"]
+    with pytest.raises(ValueError, match="标签"):
+        idb.restore_personal([{"path": image["path"], "tags_manual": "not-json"}])

@@ -745,15 +745,29 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                scanning=_scan_runner.running)
 
     # ------------------------------------------------ 图片库 A（静态图/动图垂直切片）
+    image_sort_options = {
+        "newest": "拍摄/文件时间（新）", "oldest": "拍摄/文件时间（旧）",
+        "rating_desc": "个人评分（高→低）", "rating_asc": "个人评分（低→高，未评分沉底）",
+        "resolution_desc": "分辨率（高→低）", "resolution_asc": "分辨率（低→高）",
+        "aspect_desc": "画面比例（宽→窄）", "aspect_asc": "画面比例（窄→宽）",
+        "size_desc": "文件大小（大→小）", "size_asc": "文件大小（小→大）",
+        "name_asc": "文件名 A→Z", "name_desc": "文件名 Z→A",
+        "folder_asc": "目录名 A→Z", "indexed_desc": "入库顺序（新）",
+    }
+
     def _image_filters(params):
         result = {key: params.get(key, "").strip() for key in
-                  ("q", "format", "orientation", "year", "rating", "favorite")}
+                  ("q", "format", "orientation", "aspect", "resolution", "year", "rating", "favorite", "tag", "sort")}
         if result["format"].lower() not in {"", "jpg", "jpeg", "png", "webp", "gif"}:
             result["format"] = ""
         else:
             result["format"] = result["format"].lower()
         if result["orientation"] not in {"", "landscape", "portrait", "square", "unknown"}:
             result["orientation"] = ""
+        if result["aspect"] not in {"", "16-9", "4-3", "3-2", "1-1", "9-16", "3-4", "2-3", "panorama", "long"}:
+            result["aspect"] = ""
+        if result["resolution"] not in {"", "lt1", "1-2", "2-4", "4-9", "9-16", "gte16", "unknown"}:
+            result["resolution"] = ""
         if result["year"] and not re.fullmatch(r"\d{4}", result["year"]):
             result["year"] = ""
         if result["rating"]:
@@ -763,6 +777,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError:
                 result["rating"] = ""
         result["favorite"] = "1" if result["favorite"] == "1" else ""
+        if result["sort"] not in image_sort_options:
+            result["sort"] = ""
         return result
 
     def _image_query(filters, page):
@@ -786,6 +802,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         return render_template("images.html", items=items, total=total, pages=pages, page=page,
                                filters=filters, facets=idb.facets(), scan=image_scan_runner.status(),
                                roots=settings.get("image_scan_roots") or [],
+                               sort_options=image_sort_options,
                                query_string=_image_query(filters, page),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
@@ -882,8 +899,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             if field is None:
                 image = idb.set_personal(image_id, title_manual=data.get("title", ""),
                                          rating=data.get("rating"), favorite=data.get("favorite"),
-                                         notes=data.get("notes", ""))
-            elif field in {"title_manual", "rating", "favorite", "notes"}:
+                                         notes=data.get("notes", ""), tags_manual=data.get("tags"))
+            elif field in {"title_manual", "rating", "favorite", "notes", "tags_manual"}:
                 image = idb.set_personal(image_id, **{field: value})
             else:
                 raise ValueError("不支持的图片字段")

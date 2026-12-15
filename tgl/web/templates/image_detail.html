@@ -28,6 +28,9 @@
     <form id="image-personal-form">
       <label class="flabel" for="image-title">个人标题<span class="hint">留空使用原文件名；不影响源文件</span></label>
       <input id="image-title" name="title" value="{{ image.title_manual or '' }}" placeholder="{{ image.filename }}">
+      <label class="flabel" for="image-tags">个人标签<span class="hint">逗号分隔；填写后优先于图片自带关键词，写空列表可明确清空</span></label>
+      <input id="image-tags" name="tags" value="{{ image.tags_manual|join(', ') if image.tags_manual else '' }}" placeholder="例如：壁纸，横图，收藏候选">
+      <div class="image-tag-list" id="image-tag-list">{% for tag in image.tags %}<a href="{{ url_for('images_page', tag=tag) }}">{{ tag }}</a>{% endfor %}</div>
       <label class="flabel" for="image-notes">备注</label><textarea id="image-notes" name="notes" rows="6" placeholder="个人备注，不会写进图片。">{{ image.notes }}</textarea>
       <button type="submit" class="b-green" id="image-save"><span class="ic" data-icon="ph:floppy-disk"></span> 保存个人资料</button>
     </form>
@@ -36,6 +39,7 @@
       <dt>路径</dt><dd class="wrap image-path-value">{{ image.path }}</dd><dt>所在目录</dt><dd class="wrap">{{ image.folder_path }}</dd>
       <dt>拍摄时间</dt><dd>{{ image.shot_at or '未知（未读取到 EXIF 拍摄时间）' }}</dd><dt>相机</dt><dd>{{ image.camera or '未知' }}</dd><dt>镜头</dt><dd>{{ image.exif.lens or '未知' }}</dd><dt>ISO</dt><dd>{{ image.exif.iso or '未知' }}</dd><dt>光圈 / 快门</dt><dd>{{ image.exif.f_number or '未知' }} / {{ image.exif.shutter or '未知' }}</dd><dt>焦距</dt><dd>{{ image.exif.focal_length or '未知' }}</dd>
       <dt>索引年份</dt><dd>{{ image.year }}<span class="hint">优先采用 EXIF 拍摄时间，无则文件 mtime</span></dd>
+      <dt>图片自带标签</dt><dd>{% if image.tags_scan %}{{ image.tags_scan|join('，') }}{% else %}未读取到{% endif %}<span class="hint">仅 XPKeywords / IPTC / XMP subject，不猜目录或文件名</span></dd>
     </dl>
     <details class="exif-details"><summary>原始 EXIF</summary>{% if image.exif %}<dl class="image-meta">{% for key,value in image.exif.items() %}<dt>{{ key }}</dt><dd class="wrap">{{ value }}</dd>{% endfor %}</dl>{% else %}<p class="hint">无可读 EXIF。</p>{% endif %}</details>
   </aside>
@@ -59,9 +63,11 @@
   document.getElementById('image-personal-form').addEventListener('submit', async (event) => {
     event.preventDefault(); const button = document.getElementById('image-save'); button.disabled = true;
     try {
-      const response = await fetch('/image/{{ image.id }}/meta', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({title:document.getElementById('image-title').value,notes:document.getElementById('image-notes').value})});
-      const data = await response.json(); if (!data.ok) throw new Error(data.error || '保存失败');
+      const response = await fetch('/image/{{ image.id }}/meta', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({title:document.getElementById('image-title').value,tags:document.getElementById('image-tags').value.split(/[,，]/).map(value => value.trim()).filter(Boolean),notes:document.getElementById('image-notes').value})});
+      const data = await response.json(); if (!data.ok) throw new Error(data.message || data.error || '保存失败');
       notify(data.message); document.querySelector('.image-detail-head h1').textContent = data.image.title;
+      const tagList = document.getElementById('image-tag-list'); tagList.replaceChildren();
+      data.image.tags.forEach(tag => { const link = document.createElement('a'); link.href = `/images?tag=${encodeURIComponent(tag)}`; link.textContent = tag; tagList.appendChild(link); });
     } catch (error) { notify(error.message + '；请刷新核对当前值。', true); } finally { button.disabled = false; }
   });
   const dialog = document.getElementById('image-lightbox');
