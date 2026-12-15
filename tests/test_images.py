@@ -185,6 +185,21 @@ def test_routes_settings_personal_detail_and_full_backup(image_setup):
     response = client.post(f"/image/{image_id}/meta", json={"title": "Personal", "rating": 5, "favorite": True, "notes": "backup me"})
     assert response.json["ok"] is True
     assert response.json["image"]["title"] == "Personal"
+    assert response.json["rating"] == 5 and response.json["favorite"] == 1
+    # 标题/备注表单不再携带评分收藏时，必须保留这两项，不得隐式清零。
+    partial = client.post(f"/image/{image_id}/meta", json={"title": "Personal", "notes": "backup me"})
+    assert partial.json["ok"] is True
+    assert idb.get(image_id)["rating"] == 5 and idb.get(image_id)["favorite"] == 1
+    from unittest.mock import patch
+    with patch("subprocess.Popen") as popen:
+        opened = client.post(f"/api/image_open_folder/{image_id}")
+        assert opened.status_code == 200 and opened.json["ok"] is True
+        import sys
+        if sys.platform == "darwin":
+            assert popen.call_args.args[0][0] == "open"
+        else:
+            assert popen.called
+    assert client.post("/api/image_open_folder/999999").status_code == 400
     combined = client.get("/images?favorite=1&format=jpg&rating=4&year=2024")
     assert combined.status_code == 200
     assert "image-card" in combined.text

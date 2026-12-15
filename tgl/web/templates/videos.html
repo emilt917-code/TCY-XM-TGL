@@ -70,13 +70,13 @@
 </details>
 <details class="glass page-card" id="batch-scrape-panel">
   <summary>批量刮削预览</summary>
-  <p class="hint">三种预览范围：当前页、当前筛选（最多 200 部）、或仅勾选的「预览所选」；勾选支持先点选头部再按住 Shift 点尾部区间全选（后续图片库同规则）。只获取候选不立即修改资料。精确番号/标题标为可应用，其余需人工核对；选中并明确应用后才获取详情与绑定，应用在后台逐项进行并有进度反馈。停止/进程中断后可续跑未完成项，已完成和已应用项不重复请求；最近10批保留逐项只读审核记录。海报默认下载，取消勾选则只绑定。JavBus 遇到验证页会尝试本机 Chrome/Edge，需已安装浏览器且站点可访问；仍失败会停止并保留 HTML 导入，不会无限重试。</p>
+  <p class="hint">三种预览范围：当前页、当前筛选或仅勾选的「预览所选」；数量与按钮一致，逐项处理，不静默截取前 200 部。勾选支持先点选头部再按住 Shift 点尾部区间全选（后续图片库同规则）。只获取候选不立即修改资料。精确番号/标题标为可应用，其余需人工核对；选中并明确应用后才获取详情与绑定，应用在后台逐项进行并有进度反馈。停止应用会等当前项完成并记录实际结果，其余项明确标为未应用且保留列表，可重新勾选重试；进程中断的结果未知项须人工核对。最近10批保留逐项只读审核记录。海报默认下载，取消勾选则只绑定。JavBus 遇到验证页会尝试本机 Chrome/Edge，需已安装浏览器且站点可访问；仍失败会停止并保留 HTML 导入，不会无限重试。</p>
   <div class="opsrow">
     <select id="batch-scrape-provider" title="批量预览数据源">{% for key,label in scrape_providers.items() %}<option value="{{ key }}" {% if key == ((selected_library.default_provider or 'auto_jav') if selected_library else 'auto_jav') %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
     <button class="mini" id="batch-scrape-start" data-video-ids="{{ videos | map(attribute='id') | list | tojson }}">预览当前页（{{ videos | length }}）</button>
-    <button class="mini" id="batch-scrape-filtered" data-video-ids="{{ queue_videos | map(attribute='id') | list | tojson }}" title="使用当前目录/筛选的完整结果，最多取前200部">预览当前筛选（{{ queue_videos | length }}）</button>
+    <button class="mini" id="batch-scrape-filtered" data-video-ids="{{ queue_videos | map(attribute='id') | list | tojson }}" title="使用当前目录/筛选的完整结果；逐项预览，数量与按钮一致">预览当前筛选（{{ queue_videos | length }}）</button>
     <button class="mini b-green" id="batch-scrape-selected" hidden title="只预览当前勾选的视频；可先点选头部再按住 Shift 点尾部区间全选">预览所选（0）</button>
-    <button class="mini" id="batch-scrape-stop">停止预览</button>
+    <button class="mini" id="batch-scrape-stop" title="预览时停止后续项；应用时等待当前项完成，保留列表与未应用项供重试">停止预览</button>
     <button class="mini" id="batch-scrape-resume" hidden title="只续跑未应用且未完成/失败的项目；已确认候选和资料不重复请求">续跑未完成项</button>
     <label class="fenable" title="默认不勾选则保留现有手写标题"><input type="checkbox" id="batch-apply-title">应用候选标题</label>
     <label class="fenable" title="默认应用候选后下载海报到工具目录；取消则只绑定资料，不新增海报下载"><input type="checkbox" id="batch-download-poster" checked>应用后下载海报（默认）</label>
@@ -381,6 +381,9 @@ function renderBatchScrape(data) {
     document.getElementById('batch-apply-title').checked = !!data.apply_title;
     document.getElementById('batch-download-poster').checked = data.download_poster !== false;
   }
+  const stopButton = document.getElementById('batch-scrape-stop');
+  stopButton.textContent = data.status === 'applying' ? '停止应用（当前项完成后）' : '停止预览';
+  stopButton.disabled = !data.running && data.status !== 'applying';
   batchOptionIds.forEach(id => { document.getElementById(id).disabled = !!data.running || !!data.applying; });
   document.getElementById('batch-scrape-apply').disabled = !!data.running || !!data.applying;
   const signature = JSON.stringify({id:data.id,running:data.running,applying:data.applying,status:data.status,items:data.items,history:data.history});
@@ -412,6 +415,7 @@ function renderBatchScrape(data) {
     select.hidden = item.candidates.length < 2;
     select.addEventListener('change', async () => { try { await batchScrapeRequest('/api/video_batch_scrape/select',{video_id:item.video_id,index:Number(select.value)}); await pollBatchScrape(); } catch (e) { tglToast('✗ '+e.message,false); } });
     const hint = document.createElement('span'); hint.className = 'hint'; hint.textContent = item.applied_at ? `已应用：${item.applied_at}` : (item.apply_error || item.error || `${item.reason}（${item.confidence}）`);
+    if (item.source_errors?.length) hint.textContent += `；部分数据源未成功：${item.source_errors.join('；')}`;
     row.append(checkbox,title,select,hint); batchResult.appendChild(row);
   }
   const resume = document.getElementById('batch-scrape-resume');
@@ -419,7 +423,8 @@ function renderBatchScrape(data) {
   if (batchPrevApplying && !data.applying && data.status !== 'applying') {
     const okCount = items.filter(i => i.apply_status === 'applied').length;
     const errCount = items.filter(i => i.apply_status === 'error').length;
-    tglToast(errCount ? `应用结束：成功 ${okCount} 部，失败 ${errCount} 部；失败项可勾选重试` : `✓ 应用结束：成功 ${okCount} 部`, !errCount);
+    const stoppedCount = items.filter(i => (i.apply_error || '').includes('人工停止')).length;
+    tglToast(stoppedCount ? `应用已停止：成功 ${okCount} 部，失败 ${errCount} 部，${stoppedCount} 部未应用；列表已保留，可勾选重试` : (errCount ? `应用结束：成功 ${okCount} 部，失败 ${errCount} 部；失败项可勾选重试` : `✓ 应用结束：成功 ${okCount} 部`), !errCount && !stoppedCount);
     setTimeout(() => location.reload(), 1500);
   }
   batchPrevApplying = !!data.applying;
@@ -476,7 +481,7 @@ let batchPrevApplying = false;
 async function startBatchScrape(ids) {
   if (!ids.length) { tglToast('没有可预览的视频',false); return; }
   try {
-    await batchScrapeRequest('/api/video_batch_scrape/start',{provider:document.getElementById('batch-scrape-provider').value,video_ids:ids.slice(0,200),apply_title:document.getElementById('batch-apply-title').checked,download_poster:document.getElementById('batch-download-poster').checked});
+    await batchScrapeRequest('/api/video_batch_scrape/start',{provider:document.getElementById('batch-scrape-provider').value,video_ids:ids,apply_title:document.getElementById('batch-apply-title').checked,download_poster:document.getElementById('batch-download-poster').checked});
     document.getElementById('batch-scrape-panel').open = true;
     wallUi.openDetails['batch-scrape-panel'] = true; saveWallUi();
     await pollBatchScrape();

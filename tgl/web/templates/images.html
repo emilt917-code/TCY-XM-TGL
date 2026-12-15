@@ -27,17 +27,22 @@
 {% else %}
 <section class="image-grid" aria-label="图片墙">
   {% for image in items %}
-  <a class="image-card" href="{{ url_for('image_page', image_id=image.id) }}{% if query_string %}?{{ query_string }}{% endif %}" data-id="{{ image.id }}" title="{{ image.title }}&#10;{{ image.path }}">
-    <div class="image-thumb-wrap"><img class="image-thumb" src="{{ url_for('image_cover', image_id=image.id) }}" alt="{{ image.title }}" loading="lazy" decoding="async"></div>
-    <div class="image-card-body"><strong>{{ image.title }}</strong><span>{{ image.format|upper }} · {{ image.width }}×{{ image.height }}</span><span>{{ image.folder_name }}</span></div>
-    {% if image.favorite %}<span class="image-favorite" title="已收藏"><span class="ic" data-icon="ph:star-fill"></span></span>{% endif %}
-  </a>
+  <article class="image-card" data-id="{{ image.id }}">
+    <a class="image-card-link" href="{{ url_for('image_page', image_id=image.id) }}{% if query_string %}?{{ query_string }}{% endif %}" title="查看 {{ image.title }}&#10;{{ image.path }}">
+      <div class="image-thumb-wrap"><img class="image-thumb" src="{{ url_for('image_cover', image_id=image.id) }}" alt="{{ image.title }}" loading="lazy" decoding="async"><span class="image-format">{{ image.format|upper }}</span>{% if image.width and image.height %}<span class="image-orientation" title="{{ '横图' if image.width > image.height else ('竖图' if image.width < image.height else '方图') }}">{{ image.width }}×{{ image.height }}</span>{% endif %}</div>
+      <div class="image-card-body"><strong>{{ image.title }}</strong><span title="{{ image.folder_name }}"><span class="ic" data-icon="ph:folder"></span>{{ image.folder_name }}</span></div>
+    </a>
+    <div class="image-card-personal">
+      <span class="image-card-stars" title="个人评分 {{ image.rating }}/5" aria-label="个人评分 {{ image.rating }}/5">{% for n in range(1,6) %}<span class="ic {% if n <= image.rating %}active{% endif %}" data-icon="ph:star{{ '-fill' if n <= image.rating else '' }}"></span>{% endfor %}</span>
+      <button type="button" class="image-favorite {% if image.favorite %}active{% endif %}" data-image-id="{{ image.id }}" aria-pressed="{{ 'true' if image.favorite else 'false' }}" title="{{ '取消收藏' if image.favorite else '收藏' }}" aria-label="{{ '取消收藏' if image.favorite else '收藏' }}：{{ image.title }}"><span class="ic" data-icon="ph:heart{{ '-fill' if image.favorite else '' }}"></span></button>
+    </div>
+  </article>
   {% endfor %}
 </section>
 <nav class="pager" aria-label="图片分页">
-  {% if page > 1 %}<a href="{{ url_for('images_page', page=page-1, **filters) }}">上一页</a>{% endif %}
+  {% if page > 1 %}<a class="pager-btn" data-page="prev" href="{{ url_for('images_page', page=page-1, **filters) }}">上一页</a>{% endif %}
   <span>第 {{ page }} / {{ pages }} 页，共 {{ total }} 张</span>
-  {% if page < pages %}<a href="{{ url_for('images_page', page=page+1, **filters) }}">下一页</a>{% endif %}
+  {% if page < pages %}<a class="pager-btn" data-page="next" href="{{ url_for('images_page', page=page+1, **filters) }}">下一页</a>{% endif %}
 </nav>
 {% endif %}
 <script>
@@ -72,6 +77,24 @@
     document.getElementById('image-scan-stop').disabled = true;
     await fetch('/image_scan/stop', {method:'POST'}); poll();
   });
+  document.querySelectorAll('.image-favorite').forEach(button => button.addEventListener('click', async () => {
+    if (button.disabled) return;
+    button.disabled = true;
+    const next = button.getAttribute('aria-pressed') !== 'true';
+    try {
+      const response = await fetch(`/api/image_personal/${button.dataset.imageId}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({field:'favorite', value:next})});
+      const data = await response.json();
+      if (!response.ok || !data.ok) throw new Error(data.message || '收藏保存失败');
+      button.setAttribute('aria-pressed', String(!!data.favorite));
+      button.classList.toggle('active', !!data.favorite);
+      button.title = data.favorite ? '取消收藏' : '收藏';
+      button.setAttribute('aria-label', button.title);
+      const icon = button.querySelector('.ic'); icon.dataset.icon = data.favorite ? 'ph:heart-fill' : 'ph:heart'; icon.classList.remove('ic-loaded'); loadIcon(icon);
+      tglToast(data.favorite ? '已收藏' : '已取消收藏');
+      if (!data.favorite && new URLSearchParams(location.search).get('favorite') === '1') location.reload();
+    } catch (error) { tglToast(error.message + '；请刷新核对当前收藏状态。', false); }
+    finally { button.disabled = false; }
+  }));
   if (wasRunning && !poller) poller = setInterval(poll, 1500);
 })();
 </script>

@@ -12,6 +12,7 @@ from PIL import Image
 POSTER_HOSTS = {
     "javdb": {"javdb.com", "jdbstatic.com"},
     "javbus": {"javbus.com"},
+    "auto_jav": {"javbus.com", "javdb.com", "jdbstatic.com"},
     "tmdb_movie": {"tmdb.org"},
     "tmdb_tv": {"tmdb.org"},
     "tv_maze": {"tvmaze.com"},
@@ -35,7 +36,9 @@ def download_video_poster(video_id: int, provider: str, url: str, data_file_fn, 
     temp = os.path.join(out_dir, f"video_{video_id}_{uuid.uuid4().hex}.tmp")
     final = os.path.join(out_dir, f"video_{video_id}.jpg")
     headers = {"User-Agent": "Mozilla/5.0 (compatible; TGL/0.3)", "Accept": "image/*"}
-    if provider == "javbus":
+    is_javbus = provider == "javbus" or (provider == "auto_jav" and (
+        host == "javbus.com" or host.endswith(".javbus.com")))
+    if is_javbus:
         headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/79.0.3945.130 Safari/537.36"
         source = urlsplit(source_page)
         source_host = (source.hostname or "").casefold()

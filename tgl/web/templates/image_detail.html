@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import '_personal_rating.html' as personal_rating %}
 {% block content %}
 
 <section class="page-head image-detail-head">
@@ -12,27 +13,44 @@
 <div class="image-detail-layout">
   <section class="glass image-viewer-card">
     <button class="image-original-button" id="image-open-lightbox" aria-label="放大查看原图" title="点击放大；GIF 保留原文件动态"><img id="image-original" src="{{ url_for('image_file', image_id=image.id) }}" alt="{{ image.title }}"></button>
-    <div class="opsrow"><a class="b-gray" href="{{ url_for('image_file', image_id=image.id) }}" target="_blank" rel="noopener" title="在浏览器新页签直接打开只读原图"><span class="ic" data-icon="ph:arrows-out"></span> 新页签原图</a><span class="hint">原图仅读取。不会旋转、修改 EXIF、压缩或覆盖源文件。</span></div>
+    <div class="image-primary-actions">
+      {{ personal_rating.stars(image.id, image.rating, url_for('api_image_personal', image_id=image.id)) }}
+      <div class="opsrow">
+        <button type="button" class="image-detail-favorite {% if image.favorite %}active{% endif %}" id="image-detail-favorite" aria-pressed="{{ 'true' if image.favorite else 'false' }}" title="{{ '取消收藏' if image.favorite else '收藏' }}" aria-label="{{ '取消收藏' if image.favorite else '收藏' }}"><span class="ic" data-icon="ph:heart{{ '-fill' if image.favorite else '' }}"></span></button>
+        <button type="button" class="b-gray" id="image-open-folder" title="调用系统文件管理器打开所在目录并选中当前图片；不修改文件"><span class="ic" data-icon="ph:folder-open"></span> 打开所在目录</button>
+        <a class="b-gray" href="{{ url_for('image_file', image_id=image.id) }}" target="_blank" rel="noopener" title="在浏览器新页签直接打开只读原图"><span class="ic" data-icon="ph:arrows-out"></span> 新页签原图</a>
+      </div>
+    </div>
+    <p class="hint image-viewer-help">点击查看灯箱；灯箱内 + / − 缩放、0 适应窗口、双击切换原尺寸，放大后可拖动。原图只读，不写 EXIF 或源文件。</p>
   </section>
   <aside class="glass image-properties">
     <h2>个人资料</h2>
     <form id="image-personal-form">
       <label class="flabel" for="image-title">个人标题<span class="hint">留空使用原文件名；不影响源文件</span></label>
       <input id="image-title" name="title" value="{{ image.title_manual or '' }}" placeholder="{{ image.filename }}">
-      <div class="frow"><div><label class="flabel" for="image-rating">评分</label><select id="image-rating" name="rating">{% for n in range(0,6) %}<option value="{{ n }}" {% if image.rating==n %}selected{% endif %}>{{ '未评分' if n==0 else '★'*n }}</option>{% endfor %}</select></div><div class="fenable"><input id="image-favorite" type="checkbox" name="favorite" value="1" {% if image.favorite %}checked{% endif %}><label for="image-favorite">收藏</label></div></div>
       <label class="flabel" for="image-notes">备注</label><textarea id="image-notes" name="notes" rows="6" placeholder="个人备注，不会写进图片。">{{ image.notes }}</textarea>
       <button type="submit" class="b-green" id="image-save"><span class="ic" data-icon="ph:floppy-disk"></span> 保存个人资料</button>
     </form>
     <h2>文件与拍摄信息</h2>
     <dl class="image-meta">
-      <dt>路径</dt><dd class="wrap">{{ image.path }}</dd><dt>所在目录</dt><dd class="wrap">{{ image.folder_path }}</dd>
+      <dt>路径</dt><dd class="wrap image-path-value">{{ image.path }}</dd><dt>所在目录</dt><dd class="wrap">{{ image.folder_path }}</dd>
       <dt>拍摄时间</dt><dd>{{ image.shot_at or '未知（未读取到 EXIF 拍摄时间）' }}</dd><dt>相机</dt><dd>{{ image.camera or '未知' }}</dd><dt>镜头</dt><dd>{{ image.exif.lens or '未知' }}</dd><dt>ISO</dt><dd>{{ image.exif.iso or '未知' }}</dd><dt>光圈 / 快门</dt><dd>{{ image.exif.f_number or '未知' }} / {{ image.exif.shutter or '未知' }}</dd><dt>焦距</dt><dd>{{ image.exif.focal_length or '未知' }}</dd>
       <dt>索引年份</dt><dd>{{ image.year }}<span class="hint">优先采用 EXIF 拍摄时间，无则文件 mtime</span></dd>
     </dl>
     <details class="exif-details"><summary>原始 EXIF</summary>{% if image.exif %}<dl class="image-meta">{% for key,value in image.exif.items() %}<dt>{{ key }}</dt><dd class="wrap">{{ value }}</dd>{% endfor %}</dl>{% else %}<p class="hint">无可读 EXIF。</p>{% endif %}</details>
   </aside>
 </div>
-<dialog id="image-lightbox" class="image-lightbox" aria-label="图片放大预览"><button type="button" class="image-lightbox-close" id="image-close-lightbox" aria-label="关闭放大预览">×</button><img src="{{ url_for('image_file', image_id=image.id) }}" alt="{{ image.title }}"></dialog>
+<dialog id="image-lightbox" class="image-lightbox" aria-label="图片放大预览">
+  <div class="image-lightbox-toolbar" aria-label="图片缩放工具">
+    <button type="button" id="image-zoom-fit" title="适应窗口（0）" aria-label="适应窗口"><span class="ic" data-icon="ph:resize"></span></button>
+    <button type="button" id="image-zoom-out" title="缩小（−）" aria-label="缩小"><span class="ic" data-icon="ph:magnifying-glass-minus"></span></button>
+    <output id="image-zoom-value" aria-live="polite">100%</output>
+    <button type="button" id="image-zoom-in" title="放大（+）" aria-label="放大"><span class="ic" data-icon="ph:magnifying-glass-plus"></span></button>
+    <button type="button" id="image-zoom-actual" title="原始像素尺寸；双击图片也可切换" aria-label="原始尺寸">1:1</button>
+    <button type="button" class="image-lightbox-close" id="image-close-lightbox" title="关闭（Esc）" aria-label="关闭放大预览"><span class="ic" data-icon="ph:x"></span></button>
+  </div>
+  <div class="image-lightbox-stage" id="image-lightbox-stage"><img id="image-lightbox-image" src="{{ url_for('image_file', image_id=image.id) }}" alt="{{ image.title }}" draggable="false"></div>
+</dialog>
 <div id="image-toast" class="toast" role="status"></div>
 <script>
 (() => {
@@ -41,21 +59,71 @@
   document.getElementById('image-personal-form').addEventListener('submit', async (event) => {
     event.preventDefault(); const button = document.getElementById('image-save'); button.disabled = true;
     try {
-      const response = await fetch('/image/{{ image.id }}/meta', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({title:document.getElementById('image-title').value,rating:document.getElementById('image-rating').value,favorite:document.getElementById('image-favorite').checked,notes:document.getElementById('image-notes').value})});
+      const response = await fetch('/image/{{ image.id }}/meta', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({title:document.getElementById('image-title').value,notes:document.getElementById('image-notes').value})});
       const data = await response.json(); if (!data.ok) throw new Error(data.error || '保存失败');
       notify(data.message); document.querySelector('.image-detail-head h1').textContent = data.image.title;
     } catch (error) { notify(error.message + '；请刷新核对当前值。', true); } finally { button.disabled = false; }
   });
   const dialog = document.getElementById('image-lightbox');
-  document.getElementById('image-open-lightbox').addEventListener('click', () => dialog.showModal());
+  const lightboxImage = document.getElementById('image-lightbox-image');
+  const stage = document.getElementById('image-lightbox-stage');
+  let scale = 1, panX = 0, panY = 0, drag = null;
+  function clampPan() {
+    const x = Math.max(0, (lightboxImage.offsetWidth * scale - stage.clientWidth) / 2 + 24);
+    const y = Math.max(0, (lightboxImage.offsetHeight * scale - stage.clientHeight) / 2 + 24);
+    panX = Math.max(-x, Math.min(x, panX)); panY = Math.max(-y, Math.min(y, panY));
+  }
+  function renderZoom() {
+    clampPan(); lightboxImage.style.transform = `translate(${panX}px,${panY}px) scale(${scale})`;
+    lightboxImage.style.cursor = scale > 1 ? 'grab' : 'zoom-in';
+    document.getElementById('image-zoom-value').textContent = `${Math.round(scale * 100)}%`;
+    document.getElementById('image-zoom-out').disabled = scale <= 1;
+  }
+  function setZoom(next) { scale = Math.max(1, Math.min(12, next)); if (scale === 1) { panX = 0; panY = 0; } renderZoom(); }
+  function fitZoom() { scale = 1; panX = 0; panY = 0; renderZoom(); }
+  function actualZoom() { if (scale !== 1) { fitZoom(); return; } setZoom(lightboxImage.naturalWidth / Math.max(1, lightboxImage.offsetWidth)); }
+  document.getElementById('image-open-lightbox').addEventListener('click', () => { fitZoom(); dialog.showModal(); });
   document.getElementById('image-close-lightbox').addEventListener('click', () => dialog.close());
-  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  document.getElementById('image-zoom-in').addEventListener('click', () => setZoom(scale * 1.25));
+  document.getElementById('image-zoom-out').addEventListener('click', () => setZoom(scale / 1.25));
+  document.getElementById('image-zoom-fit').addEventListener('click', fitZoom);
+  document.getElementById('image-zoom-actual').addEventListener('click', actualZoom);
+  lightboxImage.addEventListener('dblclick', actualZoom);
+  stage.addEventListener('wheel', event => { event.preventDefault(); setZoom(scale * (event.deltaY < 0 ? 1.15 : 1 / 1.15)); }, {passive:false});
+  lightboxImage.addEventListener('pointerdown', event => { if (scale <= 1) return; drag = {x:event.clientX,y:event.clientY,panX,panY}; lightboxImage.setPointerCapture(event.pointerId); lightboxImage.style.cursor = 'grabbing'; });
+  lightboxImage.addEventListener('pointermove', event => { if (!drag) return; panX = drag.panX + event.clientX - drag.x; panY = drag.panY + event.clientY - drag.y; renderZoom(); });
+  const stopDrag = () => { drag = null; renderZoom(); };
+  lightboxImage.addEventListener('pointerup', stopDrag); lightboxImage.addEventListener('pointercancel', stopDrag);
+  dialog.addEventListener('click', event => { if (event.target === dialog || event.target === stage) dialog.close(); });
+  dialog.addEventListener('close', () => { drag = null; fitZoom(); });
+  const favorite = document.getElementById('image-detail-favorite');
+  favorite.addEventListener('click', async () => {
+    favorite.disabled = true;
+    try {
+      const next = favorite.getAttribute('aria-pressed') !== 'true';
+      const response = await fetch('/api/image_personal/{{ image.id }}', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({field:'favorite',value:next})});
+      const data = await response.json(); if (!response.ok || !data.ok) throw new Error(data.message || '收藏保存失败');
+      favorite.setAttribute('aria-pressed', String(!!data.favorite)); favorite.classList.toggle('active', !!data.favorite);
+      favorite.title = data.favorite ? '取消收藏' : '收藏'; favorite.setAttribute('aria-label', favorite.title);
+      const icon = favorite.querySelector('.ic'); icon.dataset.icon = data.favorite ? 'ph:heart-fill' : 'ph:heart'; icon.classList.remove('ic-loaded'); loadIcon(icon); notify(data.favorite ? '已收藏' : '已取消收藏');
+    } catch (error) { notify(error.message + '；请刷新核对。', true); } finally { favorite.disabled = false; }
+  });
+  document.getElementById('image-open-folder').addEventListener('click', async event => {
+    const button = event.currentTarget; button.disabled = true;
+    try { const response = await fetch('/api/image_open_folder/{{ image.id }}', {method:'POST'}); const data = await response.json(); if (!response.ok || !data.ok) throw new Error(data.message || '打开失败'); notify(data.message); }
+    catch (error) { notify(error.message, true); } finally { button.disabled = false; }
+  });
   document.addEventListener('keydown', event => {
-    if (dialog.open || ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) return;
+    if (dialog.open) {
+      if (['+','=','-','0'].includes(event.key)) { event.preventDefault(); if (event.key === '0') fitZoom(); else setZoom(scale * (event.key === '-' ? 1 / 1.25 : 1.25)); }
+      return;
+    }
+    if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable || event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'ArrowLeft') document.getElementById('image-previous')?.click();
     if (event.key === 'ArrowRight') document.getElementById('image-next')?.click();
     if (event.key === 'Escape') document.getElementById('image-back').click();
   });
 })();
 </script>
+{{ personal_rating.script() }}
 {% endblock %}

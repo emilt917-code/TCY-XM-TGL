@@ -132,6 +132,7 @@
   });
   _icObserver.observe(document.body, {childList: true, subtree: true});
   </script>
+  <button type="button" class="back-to-top" id="back-to-top" hidden title="返回当前展开卡片的顶部；没有展开卡片时返回页面顶部" aria-label="返回顶部"><span class="ic" data-icon="ph:arrow-up"></span> 返回顶部</button>
   <footer class="foot">TGL v{{ version }} — TCY's General Library · 作者 {{ author }} · 数据存本地，联网抓取由你触发</footer>
   {% if active_library in ('game', 'video', 'image') %}
   <script>
@@ -196,5 +197,55 @@
   })();
   </script>
   {% endif %}
+  <script>
+  /* 墙页普通左右键翻页：不抢输入控件、弹窗、灯箱与组合键。 */
+  (() => {
+    if (!/^\/(wall|videos|images)(?:$|\?)/.test(location.pathname)) return;
+    const pager = document.querySelector('.pager-bottom .pager') || document.querySelector('.pager');
+    const buttons = pager ? [...pager.querySelectorAll('.pager-btn')] : [];
+    if (!buttons.length) return;
+    document.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return;
+      if (document.querySelector('#tgl-lightbox.show, dialog[open]')) return;
+      const link = buttons.find(button => button.dataset.page === (event.key === 'ArrowLeft' ? 'prev' : 'next'));
+      if (!link || getComputedStyle(link).visibility === 'hidden') return;
+      event.preventDefault();
+      location.href = link.href;
+    });
+  })();
+  /* 长列表返回顶部：优先当前展开卡片，否则页面顶部；仅保存滚动 UI，不写媒体数据。 */
+  (() => {
+    const button = document.getElementById('back-to-top');
+    let scheduled = false, lastDetails = null;
+    document.addEventListener('focusin', event => {
+      const details = event.target.closest?.('details[open]');
+      if (details) lastDetails = details;
+    });
+    document.addEventListener('click', event => {
+      const details = event.target.closest?.('details');
+      if (!details) return;
+      // summary 的 open 在 click 默认行为后才切换；只记录最终仍展开的卡片。
+      setTimeout(() => {
+        if (details.open) lastDetails = details;
+        else if (lastDetails === details) lastDetails = null;
+      }, 0);
+    });
+    function sync() { scheduled = false; button.hidden = window.scrollY <= Math.max(480, window.innerHeight); }
+    window.addEventListener('scroll', () => {
+      if (!scheduled) { scheduled = true; requestAnimationFrame(sync); }
+    }, {passive:true});
+    button.addEventListener('click', () => {
+      const focused = document.activeElement?.closest?.('details[open]');
+      const current = focused || (lastDetails?.open ? lastDetails : null) || [...document.querySelectorAll('details[open]')].find(details => {
+        const rect = details.getBoundingClientRect();
+        return rect.top <= innerHeight / 2 && rect.bottom >= innerHeight / 2;
+      });
+      (current || document.querySelector('main.container') || document.body).scrollIntoView({behavior:'smooth', block:'start'});
+    });
+    sync();
+  })();
+  </script>
 </body>
 </html>

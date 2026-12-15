@@ -881,16 +881,43 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         try:
             if field is None:
                 image = idb.set_personal(image_id, title_manual=data.get("title", ""),
-                                         rating=data.get("rating", 0), favorite=data.get("favorite", False),
+                                         rating=data.get("rating"), favorite=data.get("favorite"),
                                          notes=data.get("notes", ""))
             elif field in {"title_manual", "rating", "favorite", "notes"}:
                 image = idb.set_personal(image_id, **{field: value})
             else:
                 raise ValueError("不支持的图片字段")
             oplog.log("IMAGE-PERSONAL", f"#{image_id} 更新 {field}")
-            return jsonify({"ok": True, "image": image, "message": "已保存"})
+            return jsonify({"ok": True, "image": image, "rating": image["rating"],
+                            "favorite": image["favorite"], "message": "已保存"})
         except (ValueError, TypeError) as exc:
             return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/image_open_folder/<int:image_id>", methods=["POST"])
+    def api_image_open_folder(image_id: int):
+        """只打开扫描根内仍存在的图片；系统文件管理器失败时不写源目录。"""
+        import subprocess
+        path = _image_source(idb.get(image_id))
+        if not path:
+            return jsonify({"ok": False, "message": "图片不存在、已不可读或不在扫描根内，未打开目录"}), 400
+        folder = os.path.dirname(path)
+        try:
+            if sys.platform == "win32":
+                try:
+                    subprocess.Popen(f'explorer.exe /select,"{path}"',  # noqa: S606 — 固定 Explorer + 库内文件
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                except OSError:
+                    os.startfile(folder)  # noqa: S606 — 仅回退所在目录
+                    return jsonify({"ok": True, "message": "选中文件调用失败，已回退打开图片所在目录", "path": folder})
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", "-R", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                subprocess.Popen(["xdg-open", folder], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            oplog.log("IMAGE-OPEN-FOLDER", f"#{image_id} 打开图片所在目录")
+            message = "已调用系统文件管理器打开目录" + ("（Linux 是否选中文件由桌面环境决定）" if not sys.platform.startswith(("win", "darwin")) else "并选中当前图片")
+            return jsonify({"ok": True, "message": message, "path": path})
+        except OSError as exc:
+            return jsonify({"ok": False, "message": f"打开目录失败：{exc}"}), 500
 
     @app.route("/api/image_thumb_cache")
     def api_image_thumb_cache():
@@ -1168,7 +1195,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def api_video_batch_scrape_start():
         data = request.get_json(silent=True) or {}
         try:
-            ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))[:200]
+            ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))
             started = video_batch_scraper.start(str(data.get("provider") or ""), ids, bool(data.get("apply_title")),
                                                 bool(data.get("download_poster", True)))
             if not started:
@@ -1184,8 +1211,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/video_batch_scrape/stop", methods=["POST"])
     def api_video_batch_scrape_stop():
+        applying = video_batch_scraper.status()["applying"]
         video_batch_scraper.stop()
-        return jsonify({"ok": True, "message": "已停止后续预览；未应用的数据未改变"})
+        message = "已请求停止应用；当前项完成后保留结果，其余未应用项可重试" if applying else "已停止后续预览；未应用的数据未改变"
+        return jsonify({"ok": True, "message": message})
 
     @app.route("/api/video_batch_scrape/resume", methods=["POST"])
     def api_video_batch_scrape_resume():
@@ -1220,7 +1249,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         """后台逐项应用，前端轮询 /status 拿进度（TCY 2026-12-11：应用要有进度闭环）。"""
         data = request.get_json(silent=True) or {}
         try:
-            ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))[:200]
+            ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))
             from tgl.core.video_scrapers import VideoScraperRegistry
             def apply_selected(video_id, provider, candidate, apply_title, download_poster):
                 detail = VideoScraperRegistry.details(provider, candidate["id"], settings)
@@ -1237,7 +1266,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     def api_video_batch_scrape_apply():
         data = request.get_json(silent=True) or {}
         try:
-            ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))[:200]
+            ids = list(dict.fromkeys(int(x) for x in data.get("video_ids") or []))
             from tgl.core.video_scrapers import VideoScraperRegistry
             def apply_selected(video_id, provider, candidate, apply_title, download_poster):
                 detail = VideoScraperRegistry.details(provider, candidate["id"], settings)
@@ -1394,7 +1423,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                     "auto_applied": True, "scrape": detail.meta,
                                     "message": "已自动绑定首选：" + detail.meta["title"] + "；" + poster["poster_message"], **poster})
                 return jsonify({"ok": True, "provider": provider, "query": query,
-                                "candidates": candidates, "cached": result.cached})
+                                "candidates": candidates, "cached": result.cached,
+                                "source_errors": result.meta.get("source_errors") or []})
             if action == "apply":
                 result = VideoScraperRegistry.details(provider, str(data.get("id") or ""), settings)
                 if not result.ok:

@@ -19,7 +19,7 @@ def normalize_media_title(value: str, provider: str = "", parent: str = "") -> s
     name = re.sub(r"\.[A-Za-z][A-Za-z0-9]{1,4}$", "", name).strip()
     if EPISODE_ONLY.fullmatch(name) and parent:
         name = os.path.basename(parent)
-    if provider in {"javbus", "javdb"}:
+    if provider in {"javbus", "javdb", "auto_jav"}:
         from .video_scrapers import extract_unique_jav_code
         code = extract_unique_jav_code(name)
         if code:

@@ -238,6 +238,7 @@ class VideoBatchScrapeRunner:
                         return
                     item = data["items"][pending]
                     item["candidates"] = candidates
+                    item["source_errors"] = result.meta.get("source_errors") or []
                     if candidates:
                         item["confidence"], item["reason"] = match_confidence(query, candidates[0])
                         item["state"] = "ready" if item["confidence"] >= 95 else "review"
@@ -334,10 +335,30 @@ class VideoBatchScrapeRunner:
     def _apply_run(self, batch_id, run_token, ordered_ids):
         applied = 0
         failed = 0
+
+        def finish(cancelled=False):
+            with self._lock:
+                data = self._read()
+                if data.get("id") != batch_id or data.get("run_token") != run_token:
+                    return
+                remaining = 0
+                if cancelled:
+                    for target in data["items"]:
+                        if target["video_id"] in ordered_ids and target.get("apply_status") == "applying":
+                            target["apply_status"] = ""
+                            target["apply_error"] = "人工停止，未应用；可重新勾选重试"
+                            remaining += 1
+                data["status"] = "interrupted" if remaining else "ready"
+                data["run_token"] = ""
+                self._log(data, f"应用结束：成功 {applied} 部，失败 {failed} 部"
+                          + (f"；人工停止，{remaining} 部未应用" if remaining else "；失败项可勾选重试"))
+                self._write(data)
+
         for video_id in ordered_ids:
             with self._lock:
                 data = self._read()
                 if data.get("id") != batch_id or data.get("run_token") != run_token or self._cancel:
+                    finish(self._cancel)
                     return
                 item = next((x for x in data["items"] if x["video_id"] == video_id), None)
             if item is None:
@@ -349,18 +370,21 @@ class VideoBatchScrapeRunner:
                 failed += 1
                 with self._lock:
                     data = self._read()
-                    if data.get("id") == batch_id and data.get("run_token") == run_token and not self._cancel:
+                    if data.get("id") == batch_id and data.get("run_token") == run_token:
                         target = next((x for x in data["items"] if x["video_id"] == video_id), None)
                         if target:
                             target["apply_status"] = "error"
                             target["apply_error"] = str(e)[:300]
                             self._log(data, f"#{video_id} 应用失败：{target['apply_error']}（其余项继续）")
                             self._write(data)
+                if self._cancel:
+                    finish(True)
+                    return
                 continue
             applied += 1
             with self._lock:
                 data = self._read()
-                if data.get("id") == batch_id and data.get("run_token") == run_token and not self._cancel:
+                if data.get("id") == batch_id and data.get("run_token") == run_token:
                     target = next((x for x in data["items"] if x["video_id"] == video_id), None)
                     if target:
                         target["applied_at"] = _now()
@@ -368,10 +392,7 @@ class VideoBatchScrapeRunner:
                         target["apply_error"] = ""
                         self._log(data, f"#{video_id} 已明确应用候选 {target['selected'] + 1}")
                         self._write(data)
-        with self._lock:
-            data = self._read()
-            if data.get("id") == batch_id and data.get("run_token") == run_token:
-                data["status"] = "ready"
-                data["run_token"] = ""
-                self._log(data, f"应用结束：成功 {applied} 部，失败 {failed} 部；失败项可勾选重试")
-                self._write(data)
+            if self._cancel:
+                finish(True)
+                return
+        finish()

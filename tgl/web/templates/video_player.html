@@ -841,6 +841,7 @@ document.getElementById('scrape-search').addEventListener('click', async () => {
       return;
     }
     scrapeStatus.textContent = result.candidates.length ? `找到 ${result.candidates.length} 个候选，请核对后点击绑定` : '没有匹配候选，可调整标题/年份或数据源';
+    if (result.source_errors?.length) scrapeStatus.textContent += `；部分数据源未成功：${result.source_errors.join('；')}`;
     renderScrapeCandidates(result.candidates);
   } catch (error) { scrapeStatus.textContent = `请求失败：${error.message}`; }
 });

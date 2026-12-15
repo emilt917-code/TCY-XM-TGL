@@ -579,7 +579,8 @@ class AutoJavScraper(VideoScraper):
             raise ValueError("；".join(errors) or "两个源都没有候选")
         normalized = re.sub(r"[-_ ]", "", code).casefold()
         candidates.sort(key=lambda c: re.sub(r"[-_ ]", "", c.get("original_title") or "").casefold() != normalized)
-        return FetchResult(ok=True, platform="auto_jav", code=code, meta={"candidates": candidates[:10]})
+        return FetchResult(ok=True, platform="auto_jav", code=code,
+                           meta={"candidates": candidates[:10], "source_errors": errors})
 
     def details(self, ident):
         ident = str(ident or "")
@@ -588,26 +589,39 @@ class AutoJavScraper(VideoScraper):
         return self._javbus.fetch_with_retry(ident, detail=True, max_retries=2)
 
     def rating_completion(self, code, meta):
-        """JavBus 候选绑定后补 JavDB 评分；失败静默（评分留空不阻塞绑定）。"""
+        """JavBus 候选绑定后补 JavDB 评分；失败留空不阻塞绑定，并记录具体诊断。"""
         meta = dict(meta or {})
         if meta.get("rating_value") is not None:
             return meta
         normalized = re.sub(r"[-_ ]", "", str(code or "")).casefold()
         if not normalized:
             return meta
+        reason = ""
+        matched = False
         try:
             r = self._javdb.fetch_with_retry(str(code), max_retries=1)
             if not r.ok:
-                return meta
+                reason = r.error or "搜索失败"
             for c in r.meta.get("candidates", []):
                 if re.sub(r"[-_ ]", "", c.get("original_title") or "").casefold() == normalized:
+                    matched = True
                     d = self._javdb.fetch_with_retry(c["id"], detail=True, max_retries=1)
-                    if d.ok and d.meta.get("rating_value") is not None:
+                    if not d.ok:
+                        reason = d.error or "详情获取失败"
+                    elif d.meta.get("rating_value") is None:
+                        reason = "详情页未解析到评分"
+                    else:
                         for key in ("rating_value", "rating_scale", "rating_votes", "rating_source"):
                             meta[key] = d.meta[key]
+                        reason = ""
                     break
-        except (ValueError, TypeError):
-            pass
+            if not matched and not reason:
+                reason = "搜索结果没有同番号候选，未擅自借用其他作品评分"
+        except (ValueError, TypeError) as exc:
+            reason = str(exc)
+        if reason:
+            from . import oplog
+            oplog.log("VIDEO-SCRAPE-RATING", f"JavDB 评分补全未成功：{reason[:240]}")
         return meta
 
 
