@@ -138,7 +138,7 @@
   <script>
   /* 库滚动位置：按完整路径/筛选/页码分别记忆；后续图片库沿用同一机制。 */
   (() => {
-    if (!/^\/(wall|videos|images)(?:$|\?)/.test(location.pathname + location.search)) return;
+    if (!/^\/(wall|videos|images|books)(?:$|\?)/.test(location.pathname + location.search)) return;
     const key = `tgl:scroll:${location.pathname}${location.search}`;
     let saved = 0, restoring = true, scheduled = false, restoreFrame = 0;
     function readSaved() {
@@ -200,7 +200,7 @@
   <script>
   /* 墙页普通左右键翻页：不抢输入控件、弹窗、灯箱与组合键。 */
   (() => {
-    if (!/^\/(wall|videos|images)(?:$|\?)/.test(location.pathname)) return;
+    if (!/^\/(wall|videos|images|books)(?:$|\?)/.test(location.pathname)) return;
     const pager = document.querySelector('.pager-bottom .pager') || document.querySelector('.pager');
     const buttons = pager ? [...pager.querySelectorAll('.pager-btn')] : [];
     if (!buttons.length) return;

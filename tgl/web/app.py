@@ -798,8 +798,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/books")
     def books_page():
-        filters = {key: request.args.get(key, "").strip() for key in ("q", "reading", "rating", "favorite", "sort")}
-        if filters["reading"] not in {"", "unread", "reading", "completed"}:
+        filters = {key: request.args.get(key, "").strip() for key in ("q", "reading", "rating", "favorite", "sort", "kind")}
+        if filters["reading"] not in {"", "unread", "reading", "completed", "error"}:
             filters["reading"] = ""
         if filters["sort"] not in {"", "name", "rating", "pages"}:
             filters["sort"] = ""
@@ -809,20 +809,38 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError:
                 filters["rating"] = ""
         filters["favorite"] = "1" if filters["favorite"] == "1" else ""
-        items = bdb.list(filters)
-        return render_template("books.html", items=items, total=len(items), filters=filters,
+        if filters["kind"] not in {"", "folder", "cbz", "cbr"}:
+            filters["kind"] = ""
+        try:
+            page = max(1, int(request.args.get("page", 1)))
+        except ValueError:
+            page = 1
+        per_page = max(12, min(500, int(settings.get("image_page_size") or 60)))
+        items, total = bdb.list(filters, page=page, per_page=per_page)
+        pages = max(1, (total + per_page - 1) // per_page)
+        if page > pages and total:
+            return redirect(url_for("books_page", **filters, page=pages))
+        return render_template("books.html", items=items, total=total, filters=filters,
+                               page=page, pages=pages,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     def _book_source(book, page):
-        if not book or book["status"] != "active" or book["kind"] != "folder" or isinstance(page, bool):
+        if not book or book["status"] != "active" or book["kind"] not in {"folder", "cbz"} or isinstance(page, bool):
             return ""
         if not isinstance(page, int) or not 1 <= page <= book["page_count"]:
             return ""
-        path = os.path.realpath(book["pages"][page - 1])
-        if not os.path.isfile(path) or os.path.splitext(path)[1].lower() not in {".jpg", ".jpeg", ".png", ".webp", ".gif"}:
+        path = os.path.realpath(book["pages"][page - 1] if book["kind"] == "folder" else book["path"])
+        if not os.path.isfile(path) or os.path.splitext(path)[1].lower() not in ({".cbz"} if book["kind"] == "cbz" else {".jpg", ".jpeg", ".png", ".webp", ".gif"}):
             return ""
+        if book["kind"] == "cbz":
+            try:
+                stat = os.stat(path)
+                if int(stat.st_size) != int(book["size_bytes"]) or float(stat.st_mtime) != float(book["file_mtime"]):
+                    return ""
+            except OSError:
+                return ""
         try:
-            inside_book = os.path.commonpath([os.path.realpath(book["path"]), path]) == os.path.realpath(book["path"])
+            inside_book = book["kind"] == "cbz" or os.path.commonpath([os.path.realpath(book["path"]), path]) == os.path.realpath(book["path"])
         except ValueError:
             return ""
         return path if inside_book and any(pathguard.path_within(path, root) for root in settings.get("image_scan_roots") or []) else ""
@@ -850,9 +868,17 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.route("/book/<int:book_id>/page/<int:page>")
     def book_page_file(book_id, page):
         import mimetypes
-        path = _book_source(bdb.get(book_id), page)
+        book = bdb.get(book_id)
+        path = _book_source(book, page)
         if not path:
             return Response("页图不存在、越界或已不可读", status=404)
+        if book["kind"] == "cbz":
+            from tgl.core.comic_archive import read_cbz_page
+            try:
+                data, mime = read_cbz_page(path, book["pages"][page - 1])
+            except (OSError, ValueError) as exc:
+                return Response(f"CBZ 页读取失败：{exc}", status=422)
+            return Response(data, mimetype=mime)
         return send_file(path, mimetype=mimetypes.guess_type(path)[0] or "application/octet-stream")
 
     @app.route("/book_cover/<int:book_id>")
@@ -894,6 +920,32 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": True, "book": book, "message": "书籍资料已保存"})
         except (ValueError, TypeError) as exc:
             return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/book_work_cancel/<int:book_id>", methods=["POST"])
+    def book_work_cancel(book_id):
+        book_cover_runner.cancel(book_id)
+        return jsonify({"ok": True, "message": "已取消本书未完成的离屏封面任务"})
+
+    @app.route("/api/book_open_external/<int:book_id>", methods=["POST"])
+    def book_open_external(book_id):
+        import subprocess
+        book = bdb.get(book_id)
+        if not book or book["kind"] != "cbr" or book["status"] != "unsupported":
+            return jsonify({"ok": False, "message": "仅未验证内置解码的 CBR 支持此操作"}), 400
+        path = os.path.realpath(book["path"])
+        if not os.path.isfile(path) or not any(pathguard.path_within(path, root) for root in settings.get("image_scan_roots") or []):
+            return jsonify({"ok": False, "message": "CBR 不存在或不在扫描根内"}), 400
+        try:
+            if sys.platform == "win32":
+                os.startfile(path)  # noqa: S606 — 用户显式选择库内 CBR
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            else:
+                subprocess.Popen(["xdg-open", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            oplog.log("BOOK-EXTERNAL", f"#{book_id} 系统外部打开 CBR")
+            return jsonify({"ok": True, "message": "已调用系统外部程序打开 CBR"})
+        except OSError as exc:
+            return jsonify({"ok": False, "message": f"外部打开失败：{exc}"}), 500
 
     @app.route("/images")
     def images_page():

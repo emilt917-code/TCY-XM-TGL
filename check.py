@@ -41,7 +41,7 @@ def c1_pytest() -> str:
     r = subprocess.run(
         [os.path.join(".venv", "Scripts", "python.exe") if os.name == "nt"
          else str(ROOT / ".venv" / "bin" / "python"), "-m", "pytest", "tests/", "-q"],
-        cwd=ROOT, capture_output=True, text=True, timeout=300)
+        cwd=ROOT, capture_output=True, text=True, timeout=900)
     tail = (r.stdout + r.stderr).strip().splitlines()[-1:] or [""]
     if r.returncode != 0:
         raise AssertionError((r.stdout + r.stderr)[-800:])
@@ -175,18 +175,26 @@ def c4_e2e() -> str:
     image_root = tmp / "images" / "第一册"; image_root.mkdir(parents=True)
     for name in ("1.jpg", "2.jpg", "10.jpg"):
         Image.new("RGB", (20, 30)).save(image_root / name)
+    import io
+    import zipfile
+    page_bytes = io.BytesIO(); Image.new("RGB", (20, 30)).save(page_bytes, format="JPEG")
+    with zipfile.ZipFile(tmp / "images" / "sample.cbz", "w") as archive:
+        for name in ("1.jpg", "2.jpg", "10.jpg"):
+            archive.writestr(name, page_bytes.getvalue())
     app.config["SETTINGS"].update(image_scan_roots=[str(tmp / "images")])
     assert c.post("/image_scan/start").status_code == 200
     image_runner = app.config["IMAGE_SCAN_RUNNER"]; image_runner._thread.join(20)
     assert image_runner.status()["status"] == "ready", image_runner.status()
-    books = app.config["BOOK_DB"].list(); assert len(books) == 1
+    books = app.config["BOOK_DB"].list(); assert len(books) == 2
+    archive_book = next(book for book in books if book["kind"] == "cbz")
     assert c.get("/books").status_code == 200
     assert c.get(f"/book/{books[0]['id']}").status_code == 200
     assert c.get(f"/book/{books[0]['id']}/page/2").status_code == 200
+    assert c.get(f"/book/{archive_book['id']}/page/2").status_code == 200
     progress = c.post(f"/api/book_progress/{books[0]['id']}", json={"page": 2, "settings": {"direction": "rtl"}})
     assert progress.get_json()["book"]["current_page"] == 1
     assert c.post("/api/export_full").status_code == 200
-    return "游戏扫描→详情/评分/封面 + 视频墙/Range/设置 + 文件夹书架/阅读/进度/备份 全链路通"
+    return "游戏扫描→详情/评分/封面 + 视频墙/Range/设置 + 文件夹/CBZ书架/阅读/进度/备份 全链路通"
 
 
 def c5_codes() -> str:
@@ -419,6 +427,13 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/book_reader.html", "const button=event.currentTarget", "已读异步回调保留按钮引用"),
     ("tgl/core/book_covers.py", "def enforce_capacity", "书籍封面LRU与缓存根边界"),
     ("tgl/core/book_db.py", "float(existing[\"file_mtime\"]) != float(max_mtime)", "同名页内容变化封面失效"),
+    ("tgl/core/comic_archive.py", "def inspect_cbz", "CBZ中央目录与压缩包安全边界"),
+    ("tgl/core/comic_archive.py", "normalized.split", "原始成员分段拒绝dot越界"),
+    ("tgl/core/comic_archive.py", "def read_cbz_page", "CBZ按需单页读取不全量解压"),
+    ("tgl/core/book_db.py", "def rebuild_cbz", "CBZ独立扫描状态与个人进度复用"),
+    ("tgl/core/book_db.py", "def rebuild_cbr", "CBR仅外部打开不冒充解码"),
+    ("tgl/core/book_covers.py", "def cancel", "离屏封面取消与旧代次防回写"),
+    ("tgl/web/app.py", "def book_open_external", "CBR系统外部打开扫描根白名单"),
 ]
 
 

@@ -136,9 +136,97 @@ class BookDB:
         self.conn.commit()
         return {"books": len(seen), "missing": changed}
 
-    def list(self, filters=None):
+    def rebuild_cbz(self, paths, readable_roots, protected_roots=(), force=False):
+        from .comic_archive import inspect_cbz
+        seen = set()
+        result = {"cbz_books": 0, "cbz_failed": 0, "cbz_skipped": 0, "book_missing": 0}
+        now = time.time()
+        for candidate in paths:
+            path = os.path.realpath(candidate)
+            if not any(_path_within(path, root) for root in readable_roots):
+                continue
+            if path in seen:
+                result["cbz_skipped"] += 1
+                continue
+            seen.add(path)
+            existing = self.get_by_path(path)
+            try:
+                stat = os.stat(path)
+                if existing and existing["kind"] == "cbz" and not force and int(existing["size_bytes"]) == stat.st_size and float(existing["file_mtime"]) == stat.st_mtime:
+                    if existing["status"] in {"active", "error"}:
+                        result["cbz_skipped"] += 1
+                        result["cbz_books"] += int(existing["status"] == "active")
+                        result["cbz_failed"] += int(existing["status"] == "error")
+                        continue
+                meta = inspect_cbz(path)
+                pages_json = json.dumps(meta["pages"], ensure_ascii=False)
+                valid = bool(meta["pages"])
+                status = "active" if valid else "error"
+                current = existing["current_page"] if existing else 0
+                if valid:
+                    current = min(current, max(0, len(meta["pages"]) - 1))
+                # 错误包没有可信新页序：保留旧页码，修复/重扫后再按新页数收敛。
+                cover_status = existing["cover_status"] if existing else "pending"
+                cover_path = existing["cover_path"] if existing else ""
+                if not existing or existing["kind"] != "cbz" or existing["page_paths"] != pages_json or float(existing["file_mtime"]) != float(meta["file_mtime"]):
+                    cover_status, cover_path = "pending", ""
+                values = ("cbz", meta["parent_path"], meta["title"], pages_json, len(meta["pages"]), meta["size_bytes"], meta["file_mtime"], current, cover_status, cover_path, meta["error"], status, now)
+                if existing:
+                    self.conn.execute("UPDATE books SET kind=?,parent_path=?,title=?,page_paths=?,page_count=?,size_bytes=?,file_mtime=?,current_page=?,cover_status=?,cover_path=?,scan_error=?,status=?,updated_at=? WHERE id=?", (*values, existing["id"]))
+                else:
+                    self.conn.execute("INSERT INTO books(kind,parent_path,title,page_paths,page_count,size_bytes,file_mtime,current_page,cover_status,cover_path,scan_error,status,updated_at,path,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (*values, path, now))
+                result["cbz_books"] += int(valid)
+                result["cbz_failed"] += int(not valid)
+            except OSError as exc:
+                result["cbz_failed"] += 1
+                self.conn.execute("INSERT INTO books(kind,path,parent_path,title,status,scan_error,created_at,updated_at) VALUES('cbz',?,?,?,'error',?,?,?) ON CONFLICT(path) DO UPDATE SET status='error',scan_error=excluded.scan_error,updated_at=excluded.updated_at", (path, os.path.dirname(path), os.path.basename(path), str(exc)[:400], now, now))
+        for row in self.conn.fetchall("SELECT id,path FROM books WHERE kind='cbz' AND status IN ('active','error')"):
+            if row["path"] not in seen and not any(_path_within(row["path"], root) for root in protected_roots):
+                self.conn.execute("UPDATE books SET status='missing',updated_at=? WHERE id=?", (now, row["id"]))
+                result["book_missing"] += 1
+        self.conn.commit()
+        return result
+
+    def rebuild_cbr(self, paths, readable_roots, protected_roots=()):
+        """CBR 仅登记外部打开，不把 CBZ 的成功冒称 RAR 解码能力。"""
+        seen = set()
+        missing = 0
+        now = time.time()
+        for candidate in paths:
+            path = os.path.realpath(candidate)
+            if not any(_path_within(path, root) for root in readable_roots):
+                continue
+            if path in seen:
+                continue
+            seen.add(path)
+            stat = os.stat(path)
+            existing = self.get_by_path(path)
+            values = ("cbr", os.path.dirname(path), os.path.splitext(os.path.basename(path))[0], stat.st_size, stat.st_mtime, now)
+            if existing:
+                self.conn.execute("UPDATE books SET kind=?,parent_path=?,title=?,size_bytes=?,file_mtime=?,status='unsupported',scan_error='CBR 尚未验证内置解码；请使用系统外部打开',updated_at=? WHERE id=?", (*values, existing["id"]))
+            else:
+                self.conn.execute("INSERT INTO books(kind,parent_path,title,size_bytes,file_mtime,status,scan_error,updated_at,path,created_at) VALUES(?,?,?,?,?,'unsupported','CBR 尚未验证内置解码；请使用系统外部打开',?,?,?)", (*values, path, now))
+        for row in self.conn.fetchall("SELECT id,path FROM books WHERE kind='cbr' AND status='unsupported'"):
+            if row["path"] not in seen and not any(_path_within(row["path"], root) for root in protected_roots):
+                self.conn.execute("UPDATE books SET status='missing',updated_at=? WHERE id=?", (now, row["id"]))
+                missing += 1
+        self.conn.commit()
+        return {"cbr_books": len(seen), "cbr_missing": missing}
+
+    def list(self, filters=None, page=None, per_page=60):
         filters = filters or {}
-        where, params = ["status='active'", "kind='folder'"], []
+        where, params = ["status='active'", "kind IN ('folder','cbz')"], []
+        if filters.get("kind") == "folder":
+            where.append("kind='folder'")
+        elif filters.get("kind") == "cbz":
+            where.append("kind='cbz'")
+        elif filters.get("kind") == "cbr":
+            where = ["kind='cbr'", "status='unsupported'"]
+        if filters.get("reading") == "error":
+            if filters.get("kind") in {"folder", "cbr"}:
+                where.append("0")  # 不兼容的格式与错误筛选应无结果，不能改返回 CBZ。
+            else:
+                where = ["kind='cbz'", "status='error'"]
         if filters.get("q"):
             where.append("(title LIKE ? OR title_manual LIKE ? OR path LIKE ?)")
             q = "%" + filters["q"] + "%"
@@ -157,7 +245,14 @@ class BookDB:
         orders = {"recent": "last_read_at DESC,title COLLATE NOCASE ASC", "name": "COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE ASC",
                   "rating": "rating DESC,title COLLATE NOCASE ASC", "pages": "page_count DESC,title COLLATE NOCASE ASC"}
         order = orders.get(filters.get("sort"), orders["recent"])
-        return [self._dict(r) for r in self.conn.fetchall(f"SELECT * FROM books WHERE {' AND '.join(where)} ORDER BY {order}", params)]
+        sql = f"SELECT * FROM books WHERE {' AND '.join(where)} ORDER BY {order}"
+        if page is not None:
+            page = max(1, int(page))
+            per_page = max(12, min(500, int(per_page)))
+            total = int(self.conn.fetchone(f"SELECT COUNT(*) n FROM books WHERE {' AND '.join(where)}", params)["n"])
+            rows = self.conn.fetchall(sql + " LIMIT ? OFFSET ?", (*params, per_page, (page - 1) * per_page))
+            return [self._dict(row) for row in rows], total
+        return [self._dict(r) for r in self.conn.fetchall(sql, params)]
 
     def set_progress(self, book_id, page=None, completed=None, settings=None):
         book = self.get(book_id)
@@ -235,7 +330,7 @@ class BookDB:
                 continue
             fields = {key: record[key] for key in ("title_manual", "rating", "favorite", "notes", "tags_manual", "completed", "last_read_at", "reader_mode", "fit_mode", "direction", "double_page") if key in record}
             if "current_page" in record:
-                fields["current_page"] = max(0, min(book["page_count"] - 1, int(record["current_page"] or 0)))
+                fields["current_page"] = max(0, min(max(0, book["page_count"] - 1), int(record["current_page"] or 0)))
             if "tags_manual" in fields:
                 tags = json.loads(fields["tags_manual"] or "[]")
                 if not isinstance(tags, list):
@@ -244,10 +339,12 @@ class BookDB:
             if "double_page" in fields:
                 fields["double_page"] = bool(fields["double_page"])
             self.set_personal(book["id"], fields)
-            self.set_progress(book["id"], completed=bool(fields.pop("completed", book["completed"])), settings=fields)
-            if "current_page" in fields:
-                self.conn.execute("UPDATE books SET current_page=? WHERE id=?", (fields["current_page"], book["id"]))
-            self.conn.execute("UPDATE books SET last_read_at=? WHERE id=?", (float(record.get("last_read_at") or 0), book["id"]))
-            self.conn.commit()
+            if book["status"] == "active":
+                self.set_progress(book["id"], completed=bool(fields.pop("completed", book["completed"])), settings=fields)
+                if "current_page" in fields:
+                    self.conn.execute("UPDATE books SET current_page=? WHERE id=?", (fields["current_page"], book["id"]))
+                self.conn.execute("UPDATE books SET last_read_at=? WHERE id=?", (float(record.get("last_read_at") or 0), book["id"]))
+                self.conn.commit()
+            # CBR/错误包只恢复个人资料，不伪造页码、已读或最后阅读时间。
             updated += 1
         return {"updated": updated, "missing": missing}

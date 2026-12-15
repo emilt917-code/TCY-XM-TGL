@@ -9,6 +9,7 @@ import time
 from PIL import Image, IptcImagePlugin
 
 SUPPORTED = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
+ARCHIVE_SUPPORTED = {".cbz", ".cbr"}
 SKIP_DIRS = {"$RECYCLE.BIN", "System Volume Information", "__MACOSX", ".git", ".svn", "node_modules"}
 
 
@@ -87,6 +88,16 @@ def iter_image_files(root):
                 yield path
 
 
+def iter_archive_files(root):
+    for current, dirs, files in os.walk(root, followlinks=False):
+        dirs[:] = [d for d in dirs if d not in SKIP_DIRS and not d.startswith(".")]
+        for name in sorted(files):
+            path = os.path.join(current, name)
+            if os.path.splitext(name)[1].lower() in ARCHIVE_SUPPORTED and not name.startswith(".") \
+                    and os.path.isfile(path) and not os.path.islink(path):
+                yield path
+
+
 class ImageScanRunner:
     def __init__(self, idb, settings, data_file_fn, book_db=None):
         self.idb = idb
@@ -157,6 +168,7 @@ class ImageScanRunner:
         seen = set()
         try:
             files = []
+            archives = []
             unreadable_roots = []
             readable_roots = []
             for root in roots:
@@ -168,6 +180,7 @@ class ImageScanRunner:
                     found = list(iter_image_files(root))
                     readable_roots.append(root)
                     files.extend((root, path) for path in found)
+                    archives.extend(iter_archive_files(root))
                     self._log(f"发现 {len(found)} 个支持文件：{root}")
                 except OSError as exc:
                     unreadable_roots.append(root)
@@ -212,12 +225,27 @@ class ImageScanRunner:
                     if not readable_roots or any(os.path.commonpath([root, os.path.realpath(path)]) == root for root in unreadable_roots):
                         keep.add(path)
                 self._state["missing"] = self.idb.mark_missing(keep)
+                self._state["image_missing"] = self._state["missing"]
                 if self.book_db and readable_roots:
                     images = [dict(row) for row in self.idb.conn.fetchall(
                         "SELECT path,file_mtime,size_bytes FROM images WHERE status='active'")]
                     book_result = self.book_db.rebuild(images, readable_roots, protected_roots=unreadable_roots)
                     self._state.update(book_result)
                     self._log(f"文件夹书籍已更新：{book_result['books']} 本，缺失 {book_result['missing']} 本")
+                    archive_result = self.book_db.rebuild_cbz(
+                        [path for path in archives if os.path.splitext(path)[1].lower() == ".cbz"],
+                        readable_roots, protected_roots=unreadable_roots, force=force)
+                    self._state.update(archive_result)
+                    self._state["books"] = book_result["books"] + archive_result["cbz_books"]
+                    self._state["book_missing"] = book_result["missing"] + archive_result["book_missing"]
+                    self._state["missing"] = self._state["image_missing"] + self._state["book_missing"]
+                    self._log(f"CBZ 已更新：{archive_result['cbz_books']} 本可读，{archive_result['cbz_failed']} 本失败，{archive_result['cbz_skipped']} 本未变化")
+                    external_result = self.book_db.rebuild_cbr(
+                        [path for path in archives if os.path.splitext(path)[1].lower() == ".cbr"],
+                        readable_roots, protected_roots=unreadable_roots)
+                    self._state.update(external_result)
+                    self._state["book_missing"] += external_result["cbr_missing"]
+                    self._state["missing"] = self._state["image_missing"] + self._state["book_missing"]
                 if not readable_roots:
                     self._state["error"] = "没有可读图片根；已保留旧记录，未判定缺失"
                     self._log(self._state["error"])
