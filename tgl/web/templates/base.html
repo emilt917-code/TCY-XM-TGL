@@ -198,6 +198,17 @@
   </script>
   {% endif %}
   <script>
+  /* 三库共用跳页：保留完整筛选与目录现场，页码收敛到有效范围。 */
+  document.querySelectorAll('.jump-input').forEach(input => {
+    input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); input.blur(); } });
+    input.addEventListener('change', () => {
+      const total = Number(input.dataset.total || 1);
+      const page = Math.max(1, Math.min(total, Number.parseInt(input.value || '1', 10) || 1));
+      const params = new URLSearchParams(location.search);
+      params.set('page', String(page));
+      location.assign(`${location.pathname}?${params}`);
+    });
+  });
   /* 墙页普通左右键翻页：不抢输入控件、弹窗、灯箱与组合键。 */
   (() => {
     if (!/^\/(wall|videos|images|books)(?:$|\?)/.test(location.pathname)) return;
@@ -219,6 +230,11 @@
   (() => {
     const button = document.getElementById('back-to-top');
     let scheduled = false, lastDetails = null;
+    const wallPage = /^\/(wall|videos|images|books)(?:$|\?)/.test(location.pathname);
+    if (wallPage) {
+      button.title = '返回整个页面顶部，不以任何筛选或批量面板的顶部为终点';
+      button.setAttribute('aria-label', '返回整个页面顶部');
+    }
     document.addEventListener('focusin', event => {
       const details = event.target.closest?.('details[open]');
       if (details) lastDetails = details;
@@ -237,11 +253,21 @@
       if (!scheduled) { scheduled = true; requestAnimationFrame(sync); }
     }, {passive:true});
     button.addEventListener('click', () => {
-      const focused = document.activeElement?.closest?.('details[open]');
-      const current = focused || (lastDetails?.open ? lastDetails : null) || [...document.querySelectorAll('details[open]')].find(details => {
-        const rect = details.getBoundingClientRect();
-        return rect.top <= innerHeight / 2 && rect.bottom >= innerHeight / 2;
-      });
+      if (wallPage) {
+        window.scrollTo({top:0, behavior:'smooth'});
+        return;
+      }
+      function visibleOpenDetails(element) {
+        return element?.open && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden';
+      }
+      const focused = wallPage ? null : document.activeElement?.closest?.('details[open]');
+      const current = wallPage ? null : (visibleOpenDetails(focused) ? focused : null)
+        || (visibleOpenDetails(lastDetails) ? lastDetails : null)
+        || [...document.querySelectorAll('details[open]')].find(details => {
+          if (!visibleOpenDetails(details)) return false;
+          const rect = details.getBoundingClientRect();
+          return rect.top <= innerHeight / 2 && rect.bottom >= innerHeight / 2;
+        });
       (current || document.querySelector('main.container') || document.body).scrollIntoView({behavior:'smooth', block:'start'});
     });
     sync();

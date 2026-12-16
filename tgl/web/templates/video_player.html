@@ -28,6 +28,7 @@
       <button class="mini" id="video-mute" title="静音/取消静音"><span class="ic" data-icon="ph:speaker-x"></span></button>
       <label class="volume-control">音量 <input type="range" id="video-volume" min="0" max="100" value="{{ preview_volume }}"><span id="video-volume-value">{{ preview_volume }}</span>%</label>
       <button class="mini" id="video-fullscreen" title="全屏"><span class="ic" data-icon="ph:arrows-out"></span> 全屏</button>
+      <button class="mini" id="video-pip" title="手动进入/退出画中画；自动画中画可在设置页关闭，浮窗位置由浏览器/系统管理">画中画</button>
       <button class="mini b-blue" id="video-mpv" title="启动或接管外部 mpv；通过 JSON IPC 控制，Windows 实际效果需实机验证"><span class="ic" data-icon="ph:play-circle"></span> 使用 mpv 播放</button>
       <button class="mini" id="bookmark-add" title="在当前播放时间添加内部书签，快捷键 P / B"><span class="ic" data-icon="ph:bookmark-simple"></span> 添加书签</button>
       <button class="mini" id="ab-loop" title="A-B 区间循环：首次按设 A 点，第二次设 B 点并开始循环，第三次清除。快捷键 Shift+\\。仅当前次播放有效，不写库、不备份"><span class="ic" data-icon="ph:repeat"></span> <span id="ab-loop-label">A-B 循环</span></button>
@@ -165,6 +166,55 @@ const playlistData = {{ playlist | map(attribute='title') | list | tojson }};
 const playlistIds = {{ playlist | map(attribute='id') | list | tojson }};
 const queueQuery = {{ queue_query | tojson }};
 const player = document.getElementById('main-video');
+const autoPipEnabled = {{ auto_pip | tojson }};
+const playerStage = document.getElementById('video-stage');
+let autoPipActive = false, autoPipPending = false, playerStageVisible = true, autoPipBlocked = false;
+async function exitAutoPip() {
+  if (!autoPipActive || document.pictureInPictureElement !== player) return;
+  autoPipActive = false;
+  try { await document.exitPictureInPicture(); } catch (_) { /* 浏览器已退出时不重复报错 */ }
+}
+async function enterAutoPip() {
+  if (!autoPipEnabled || autoPipBlocked || autoPipPending || autoPipActive || playerStageVisible
+      || player.paused || player.ended || player.readyState < 2 || document.fullscreenElement
+      || document.pictureInPictureElement || !document.pictureInPictureEnabled) return;
+  autoPipPending = true;
+  try {
+    await player.requestPictureInPicture();
+    autoPipActive = true;
+    if (playerStageVisible || player.paused) await exitAutoPip();
+  } catch (_) {
+    // Chrome 可能要求一次显式播放交互；不反复弹错，手动按钮仍可用。
+    autoPipBlocked = true;
+  } finally { autoPipPending = false; }
+}
+document.getElementById('video-pip').addEventListener('click', async () => {
+  try {
+    if (document.pictureInPictureElement === player) {
+      autoPipActive = false;
+      await document.exitPictureInPicture();
+    } else {
+      autoPipBlocked = false;
+      await player.requestPictureInPicture();
+      autoPipActive = false;  // 手动开启不由滚动自动关闭。
+    }
+  } catch (_) { tglToast('当前浏览器无法开启画中画，请使用浏览器自带菜单或 mpv', false); }
+});
+if (document.pictureInPictureEnabled && player.requestPictureInPicture && window.IntersectionObserver) {
+  const pipObserver = new IntersectionObserver(entries => {
+    const entry = entries[0];
+    playerStageVisible = entry.isIntersecting && entry.intersectionRatio > 0;
+    if (playerStageVisible) exitAutoPip();
+    else enterAutoPip();
+  }, {threshold:[0, .05]});
+  pipObserver.observe(playerStage);
+  player.addEventListener('play', () => { autoPipBlocked = false; if (!playerStageVisible) enterAutoPip(); });
+  player.addEventListener('pause', exitAutoPip);
+  player.addEventListener('leavepictureinpicture', () => { autoPipActive = false; });
+  window.addEventListener('pagehide', exitAutoPip);
+} else {
+  document.getElementById('video-pip').hidden = true;
+}
 const volume = document.getElementById('video-volume');
 const statusEl = document.getElementById('video-status');
 let countedPlay = false;

@@ -766,7 +766,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     def _image_filters(params):
         result = {key: params.get(key, "").strip() for key in
-                  ("q", "format", "orientation", "aspect", "resolution", "year", "rating", "favorite", "tag", "sort")}
+                  ("q", "format", "orientation", "aspect", "resolution", "year", "rating", "favorite", "tag", "sort", "folder", "recursive")}
         if result["format"].lower() not in {"", "jpg", "jpeg", "png", "webp", "gif"}:
             result["format"] = ""
         else:
@@ -786,6 +786,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError:
                 result["rating"] = ""
         result["favorite"] = "1" if result["favorite"] == "1" else ""
+        result["recursive"] = "0" if result["recursive"] == "0" else ""
         if result["sort"] not in image_sort_options:
             result["sort"] = ""
         return result
@@ -820,8 +821,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         pages = max(1, (total + per_page - 1) // per_page)
         if page > pages and total:
             return redirect(url_for("books_page", **filters, page=pages))
+        pager_qs = {key: value for key, value in filters.items() if value}
+        page_info = {"page": page, "total_pages": pages, "total": total, "page_size": per_page}
         return render_template("books.html", items=items, total=total, filters=filters,
-                               page=page, pages=pages,
+                               page=page, pages=pages, pager_qs=pager_qs, page_info=page_info,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     def _book_source(book, page):
@@ -950,18 +953,43 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.route("/images")
     def images_page():
         filters = _image_filters(request.args)
+        from tgl.core.video_collections import folder_tree, unique_roots
+        roots = unique_roots(settings.get("image_scan_roots") or [])
+        folders = folder_tree([{"path": path} for path in idb.active_paths()], roots)
+        selected_folder = filters.get("folder") or ""
+        folder_prefix = ""
+        if selected_folder:
+            selected_node = None
+            def find_folder(nodes):
+                for node in nodes:
+                    if node["key"] == selected_folder:
+                        return node
+                    found = find_folder(node["children"])
+                    if found:
+                        return found
+                return None
+            selected_node = find_folder(folders)
+            if selected_node:
+                root_index = int(selected_node["key"].split(":", 1)[0])
+                folder_prefix = os.path.realpath(os.path.join(roots[root_index], selected_node["path"])).replace("\\", "/").rstrip("/") + "/"
+            else:
+                folder_prefix = None  # 无效/旧目录 key 安全返回空，不退回整库
         try:
             page = max(1, int(request.args.get("page", 1)))
         except ValueError:
             page = 1
         per_page = max(12, min(500, int(settings.get("image_page_size") or 60)))
-        items, total = idb.list(filters, page=page, per_page=per_page)
+        items, total = idb.list(filters, page=page, per_page=per_page,
+                                folder_prefix=folder_prefix,
+                                recursive=filters.get("recursive") != "0")
         pages = max(1, (total + per_page - 1) // per_page)
         if page > pages and total:
             return redirect(url_for("images_page", **filters, page=pages))
+        pager_qs = {key: value for key, value in filters.items() if value}
+        page_info = {"page": page, "total_pages": pages, "total": total, "page_size": per_page}
         return render_template("images.html", items=items, total=total, pages=pages, page=page,
                                filters=filters, facets=idb.facets(), scan=image_scan_runner.status(),
-                               roots=settings.get("image_scan_roots") or [],
+                               roots=roots, folders=folders, pager_qs=pager_qs, page_info=page_info,
                                sort_options=image_sort_options,
                                query_string=_image_query(filters, page),
                                version=tgl.VERSION, author=tgl.AUTHOR)
@@ -1552,6 +1580,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                bookmarks=vdb.bookmarks(video_id),
                                mime_type=mimetypes.guess_type(video["path"])[0] or "application/octet-stream",
                                preview_volume=int(settings.get("video_preview_volume") or 0),
+                               auto_pip=bool(settings.get("video_auto_pip")),
                                playlist=_video_query(request.args)[0] if any(request.args.get(k) for k in ("playlist","folder","smart")) else vdb.list(filters={"library": str(video.get("library_id") or 0)}),
                                queue_query=_video_query(request.args)[1]["queue_query"],
                                playlists=vdb.playlists(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
@@ -2613,6 +2642,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 **({"video_scan_roots": video_roots} if "video_scan_roots" in request.form else {}),
                 steam_client_roots=steam_roots,
                 video_preview_volume=preview_volume,
+                video_auto_pip=request.form.get("video_auto_pip") == "1",
                 video_proxy_cache_limit_mb=proxy_cache_limit,
                 image_scan_roots=image_roots,
                 image_page_size=image_page_size,
@@ -2711,6 +2741,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 normalized = validated_video_proxy_cache_limit(value)
             elif field == "video_preview_volume":
                 normalized = integer(0, 100)
+            elif field == "video_auto_pip":
+                if not isinstance(value, bool):
+                    raise ValueError("自动画中画开关必须是布尔值")
+                normalized = value
             elif field == "video_seek_seconds":
                 if not isinstance(value, dict):
                     raise ValueError("跳转秒数格式无效")
@@ -3971,7 +4005,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                    "settings": {k: settings.get(k) for k in
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts", "active_library", "video_scan_roots",
-                                 "video_preview_volume", "mpv_path", "library_platforms",
+                                 "video_preview_volume", "video_auto_pip", "mpv_path", "library_platforms",
                                  "steam_client_roots", "media_shortcuts", "video_seek_seconds", "batch_platforms",
                                  "page_size", "video_proxy_cache_limit_mb",
                                  "image_scan_roots", "image_page_size", "image_thumb_cache_limit_mb") + cred_keys
@@ -4098,7 +4132,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             settings.update(**{k: v for k, v in st.items()
                                if k in ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                         "port", "dlsite_cookie", "proxy", "cover_exts",
-                                        "active_library", "video_scan_roots", "video_preview_volume",
+                                        "active_library", "video_scan_roots", "video_preview_volume", "video_auto_pip",
                                         "mpv_path", "library_platforms", "steam_client_roots",
                                         "media_shortcuts", "video_seek_seconds", "batch_platforms",
                                         "page_size", "video_proxy_cache_limit_mb",

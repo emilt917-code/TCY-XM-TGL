@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% import '_media_pager.html' as shared_pager %}
+{% import '_image_navigation.html' as image_nav %}
 {% block content %}
 <section class="page-head">
   <div><h1>图片库 <span class="muted">静态图 / 动图</span></h1><p class="hint">只读索引 JPG / PNG / WebP / GIF；原图不写，缩略图与 EXIF 缓存在工具目录。</p></div>
@@ -10,6 +12,7 @@
   </div>
 </section>
 <nav class="image-view-tabs" aria-label="图片库视图"><a class="active" href="{{ url_for('images_page') }}">单图</a><a href="{{ url_for('books_page') }}">漫画书架</a></nav>
+{{ image_nav.navigation('image-organization-panel', folders, filters.folder, filters.recursive != '0', total, filters) }}
 <section class="glass page-card">
   <form method="get" class="image-filters" id="image-filter-form">
     <input name="q" value="{{ filters.q }}" placeholder="标题 / 目录 / 完整路径" aria-label="搜索图片">
@@ -21,7 +24,7 @@
     <select name="year" aria-label="拍摄或文件年份"><option value="">全部年份</option>{% for value in facets.years %}<option value="{{ value }}" {% if filters.year==value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select>
     <select name="rating" aria-label="最低评分"><option value="">评分不限</option>{% for value in range(1,6) %}<option value="{{ value }}" {% if filters.rating==value|string %}selected{% endif %}>{{ value }} 星及以上</option>{% endfor %}</select>
     <select name="tag" aria-label="图片标签"><option value="">全部标签</option>{% for value in facets.tags %}<option value="{{ value }}" {% if filters.tag==value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select>
-    <label class="fenable"><input type="checkbox" name="favorite" value="1" {% if filters.favorite %}checked{% endif %}>仅收藏</label>
+    <label class="fenable image-favorite-filter"><input type="checkbox" name="favorite" value="1" {% if filters.favorite %}checked{% endif %}><span class="ic" data-icon="ph:heart{{ '-fill' if filters.favorite else '' }}"></span>仅收藏</label>
     <button type="submit" class="b-blue"><span class="ic" data-icon="ph:funnel"></span> 筛选</button>
     <a href="{{ url_for('images_page') }}" class="b-gray"><span class="ic" data-icon="ph:arrow-counter-clockwise"></span> 清空</a>
   </form>
@@ -31,14 +34,15 @@
 {% if not roots %}<section class="glass page-card empty"><h2>先配置图片扫描根</h2><p class="hint">图片库不会按目录名猜测分类，也不会主动写入图片目录。请到设置添加一个或多个只读根目录。</p><a class="b-blue" href="{{ url_for('settings_page') }}#settings-image">去配置</a></section>
 {% elif not items %}<section class="glass page-card empty"><h2>当前筛选没有图片</h2><p class="hint">可清空筛选或重新扫描。仅支持 JPG/JPEG/PNG/WebP/GIF；含两张以上直接子图片的目录可在漫画书架阅读。CBZ、PDF 和 DjVu 不在本片范围。</p></section>
 {% else %}
+{{ shared_pager.pager('images_page', page_info, pager_qs, '张') }}
 <section class="image-grid" id="image-wall" aria-label="按原始宽高比密排的图片墙">
   {% for image in items %}
   <article class="image-card" data-id="{{ image.id }}" data-path="{{ image.path }}" data-width="{{ image.width }}" data-height="{{ image.height }}" style="--image-ratio:{{ image.aspect_ratio or 1.333333 }}" title="右键：打开目录、设为桌面、复制路径；Ctrl+右键使用浏览器菜单">
     <a class="image-card-link" href="{{ url_for('image_page', image_id=image.id) }}{% if query_string %}?{{ query_string }}{% endif %}" title="查看 {{ image.title }}&#10;{{ image.path }}">
-      <div class="image-thumb-wrap"><img class="image-thumb" src="{{ url_for('image_file', image_id=image.id) if image.format == 'gif' else url_for('image_cover', image_id=image.id) }}" data-fallback-src="{{ url_for('image_cover', image_id=image.id) }}" alt="{{ image.title }}" loading="lazy" decoding="async" width="{{ image.width or 400 }}" height="{{ image.height or 300 }}"><span class="image-format">{{ image.format|upper }}</span></div>
+      <div class="image-thumb-wrap"><img class="image-thumb {% if image.format == 'gif' %}image-gif-thumb{% endif %}" src="{{ url_for('image_cover', image_id=image.id) }}" {% if image.format == 'gif' %}data-gif-src="{{ url_for('image_file', image_id=image.id) }}"{% endif %} data-fallback-src="{{ url_for('image_cover', image_id=image.id) }}" alt="{{ image.title }}" loading="lazy" decoding="async" width="{{ image.width or 400 }}" height="{{ image.height or 300 }}"><span class="image-format">{{ image.format|upper }}</span></div>
       <div class="image-card-overlay">
         <strong>{{ image.title }}</strong>
-        <span class="image-card-meta">{% if image.width and image.height %}{{ image.width }}×{{ image.height }}{% else %}尺寸未知{% endif %} · {{ '%.1f'|format(image.megapixels) }} MP</span>
+        <span class="image-card-meta" title="MP=百万像素；文件大小是原文件体积">{% if image.width and image.height %}{{ image.width }}×{{ image.height }}{% else %}尺寸未知{% endif %} · {{ '%.1f'|format(image.megapixels) }} MP · {{ image.size_bytes|filesizeformat }}</span>
         <div class="image-card-personal">
           <span class="image-card-folder" title="{{ image.folder_name }}"><span class="ic" data-icon="ph:folder"></span>{{ image.folder_name }}</span>
           <span class="image-card-stars" title="个人评分 {{ image.rating }}/5" aria-label="个人评分 {{ image.rating }}/5">{% for n in range(1,6) %}<span class="ic {% if n <= image.rating %}active{% endif %}" data-icon="ph:star{{ '-fill' if n <= image.rating else '' }}"></span>{% endfor %}</span>
@@ -49,15 +53,25 @@
   </article>
   {% endfor %}
 </section>
-<nav class="pager" aria-label="图片分页">
-  {% if page > 1 %}<a class="pager-btn" data-page="prev" href="{{ url_for('images_page', page=page-1, **filters) }}">上一页</a>{% endif %}
-  <span>第 {{ page }} / {{ pages }} 页，共 {{ total }} 张</span>
-  {% if page < pages %}<a class="pager-btn" data-page="next" href="{{ url_for('images_page', page=page+1, **filters) }}">下一页</a>{% endif %}
-</nav>
+<div class="pager-bottom">{{ shared_pager.pager('images_page', page_info, pager_qs, '张') }}</div>
 {% endif %}
 <script>
 (() => {
   const wall = document.getElementById('image-wall');
+  const gifImages = [...document.querySelectorAll('.image-gif-thumb[data-gif-src]')];
+  function showGifFrame(image, animated) {
+    const target = animated ? image.dataset.gifSrc : image.dataset.fallbackSrc;
+    if (image.getAttribute('src') !== target) image.src = target;
+  }
+  if ('IntersectionObserver' in window) {
+    // 原文件只在视口及附近播放；远离视口卸回首帧，避免整页 GIF 持续解码。
+    const gifObserver = new IntersectionObserver(entries => entries.forEach(entry => {
+      showGifFrame(entry.target, entry.isIntersecting);
+    }), {rootMargin:'80px 0px', threshold:0.01});
+    gifImages.forEach(image => gifObserver.observe(image));
+  } else {
+    gifImages.forEach(image => showGifFrame(image, true));
+  }
   document.querySelectorAll('.image-thumb[data-fallback-src]').forEach(image => {
     image.addEventListener('error', () => {
       if (image.src === image.dataset.fallbackSrc) return;

@@ -181,8 +181,19 @@ class ImageDB:
         self.conn.execute("UPDATE images SET thumb_used_at=? WHERE id=?", (when or time.time(), image_id))
         self.conn.commit()
 
-    def _where(self, filters):
+    def _where(self, filters, folder_prefix="", recursive=True):
         where, params = ["status='active'"], []
+        if folder_prefix is None:
+            where.append("0")
+        elif folder_prefix:
+            # 目录 key 由应用层按扫描根解析；LIKE 通配符转义，不把目录名当模式。
+            escaped = folder_prefix.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            normalized_path = "REPLACE(path,'\\','/')"
+            where.append(f"{normalized_path} LIKE ? ESCAPE '\\'")
+            params.append(escaped + "%")
+            if not recursive:
+                where.append(f"instr(substr({normalized_path},?),'/')=0")
+                params.append(len(folder_prefix) + 1)
         if filters.get("q"):
             where.append("(title LIKE ? OR title_manual LIKE ? OR folder_name LIKE ? OR path LIKE ?)")
             q = f"%{filters['q']}%"
@@ -234,9 +245,9 @@ class ImageDB:
             params.append(filters["tag"])
         return " AND ".join(where), params
 
-    def list(self, filters=None, page=1, per_page=60):
+    def list(self, filters=None, page=1, per_page=60, folder_prefix="", recursive=True):
         filters = filters or {}
-        where, params = self._where(filters)
+        where, params = self._where(filters, folder_prefix=folder_prefix, recursive=recursive)
         page = max(1, int(page))
         per_page = max(12, min(500, int(per_page)))
         orders = {

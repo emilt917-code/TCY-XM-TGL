@@ -1250,6 +1250,9 @@ body.library-image .b-gray:hover { border-color:var(--library-accent);color:var(
 .image-filters>input[name=q],.image-filters>select[name=sort] { grid-column:span 2; }
 .image-filters input,.image-filters select { min-width:0;width:100%; }
 .image-filters .fenable { white-space:nowrap;display:flex;align-items:center;gap:6px; }
+.image-filters .image-favorite-filter { justify-self:start;width:auto!important;min-height:38px;padding:7px 12px;border:1px solid var(--border);border-radius:8px;background:var(--card-bg);color:var(--text); }
+.image-favorite-filter input { flex:none;width:14px;height:14px;margin:0;padding:0;box-sizing:border-box; }
+.image-favorite-filter input:checked + .ic { color:var(--library-accent); }
 .image-scan-summary { justify-content:space-between;margin-top:12px; }
 .image-grid { display:flex;flex-direction:column;gap:4px;width:100%;min-width:0; }
 .image-wall-row { display:flex;gap:4px;width:100%;min-width:0; }
@@ -1279,7 +1282,8 @@ body.library-image .b-gray:hover { border-color:var(--library-accent);color:var(
 .image-view-modes { display:flex;justify-content:flex-end;gap:6px;margin-bottom:8px; }
 .image-view-modes button { min-height:34px;padding:5px 10px;background:var(--card-bg2);color:var(--muted);font-size:12px; }
 .image-view-modes button[aria-pressed=true] { border-color:var(--library-accent);color:var(--library-accent);background:rgba(var(--library-accent-rgb),.12); }
-.image-original-button.image-mode-fit img { max-width:100%;max-height:75vh;object-fit:contain; }
+.image-original-button.image-mode-fit { height:75vh; }
+.image-original-button.image-mode-fit img { width:100%;height:100%;max-width:100%;max-height:75vh;object-fit:contain; }
 .image-original-button.image-mode-actual { display:block;overflow:auto;text-align:center; }
 .image-original-button.image-mode-actual img { max-width:none;max-height:none;margin:0 auto;object-fit:contain; }
 .image-context-menu { position:fixed;z-index:10000;min-width:220px;padding:6px;border:1px solid var(--border);border-radius:10px;background:rgba(17,24,36,.98);box-shadow:0 12px 36px #000a; }
@@ -1324,6 +1328,13 @@ body.library-image .b-gray:hover { border-color:var(--library-accent);color:var(
 .pager { flex-wrap:wrap;gap:10px; }
 @media(max-width:1280px) { .image-filters .b-blue,.image-filters .b-gray { justify-content:center; } .image-detail-layout { grid-template-columns:minmax(0,1.6fr) minmax(270px,1fr); } }
 @media(max-width:760px) { body.library-image main.container { padding:10px 6px 22px; } .image-filters { grid-template-columns:repeat(2,minmax(0,1fr)); } .image-filters>input[name=q],.image-filters>select[name=sort],.image-filters>.fenable { grid-column:1/-1; } .image-card-overlay { padding:32px 7px 6px; } .image-card-overlay>strong { font-size:12px; } .image-card-folder { display:none; } .image-card-personal { justify-content:flex-end;margin-top:3px; } .image-detail-layout { grid-template-columns:minmax(0,1fr); } .image-properties { padding:14px; } .image-detail-head { align-items:flex-start; } .image-detail-head .opsrow { flex-wrap:wrap; } .image-original-button,.image-original-button img { max-height:60vh; } .image-primary-actions { align-items:flex-start; } .image-primary-actions .opsrow { width:100%; } .image-lightbox-toolbar { top:8px;gap:2px;padding:4px; } .image-lightbox-toolbar button { min-width:38px;height:42px;padding:0 7px; } .image-lightbox-stage img { max-width:calc(100vw - 20px);max-height:calc(100vh - 104px); } }
+.image-original-button.image-mode-fit { min-height:0; }
+.image-organization-toggle { display:inline-flex;margin:0 auto 10px;justify-content:center; }
+.image-organization { display:none; }
+.image-organization.is-open { display:block;position:fixed;left:50%;transform:translateX(-50%);top:96px;width:min(360px,calc(100vw - 24px));max-height:min(64vh,620px);overflow-y:auto;overscroll-behavior:contain;z-index:70;box-shadow:0 16px 50px #0008; }
+.image-organization .organization-close { display:inline-flex; }
+@media(min-width:1281px) { .image-organization.is-open { left:16px;transform:none;width:288px; } }
+@media(max-width:760px) { .image-original-button.image-mode-fit { height:60vh; } .image-filters .image-favorite-filter { justify-self:start; } }
 @media(max-width:390px) { .image-meta { grid-template-columns:80px minmax(0,1fr); } .image-lightbox-toolbar output { min-width:44px;font-size:12px; } }
 @media(prefers-reduced-motion:reduce) { .image-card { transition:none; } .image-card:hover { transform:none; } }
 

@@ -106,7 +106,7 @@
   <article class="video-card" data-vid="{{ v.id }}">
     <label class="video-batch-check fenable" title="勾选此视频，供分区移动或批量刮削使用"><input type="checkbox" class="video-batch-select" value="{{ v.id }}" aria-label="选择 {{ v.title }}"></label>
     <div class="video-thumb-wrap">
-    <a class="video-thumb-link {% if v.thumb_status != 'ok' %}loading{% endif %}" href="/video/{{ v.id }}/info{{ '?' + queue_query[1:] if queue_query else '' }}" data-thumb-id="{{ v.id }}" title="查看视频信息、继续播放与相似推荐">
+    <a class="video-thumb-link {% if v.thumb_status != 'ok' %}loading{% endif %}" href="/video/{{ v.id }}/info{{ '?' + queue_query[1:] if queue_query else '' }}" data-thumb-id="{{ v.id }}" aria-label="查看 {{ v.title }} 的视频信息、继续播放与相似推荐">
       <img class="video-poster" src="/video_cover/{{ v.id }}" alt="{{ v.title }} 缩略图" loading="lazy">
       <video class="video-thumb" muted playsinline preload="none" data-src="/media/video/{{ v.id }}" data-preview-seconds="{{ v.preview_seconds or 0 }}" data-duration="{{ v.duration_seconds or 0 }}" aria-label="{{ v.title }} 悬停预览，从上次预览位置继续"></video>
       <span class="video-duration">{{ v.duration_seconds | durationfmt }}</span>
@@ -130,13 +130,6 @@
 {{ video_pager() }}
 {% if not videos %}<div class="empty">当前没有视频。请先在设置页添加视频扫描根目录并扫描，或放宽筛选条件。</div>{% endif %}
 <script>
-document.querySelectorAll('.jump-input').forEach(input => {
-  input.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); input.blur(); } });
-  input.addEventListener('change', () => {
-    const total = Number(input.dataset.total || 1); const page = Math.max(1, Math.min(total, Number.parseInt(input.value || '1', 10) || 1));
-    const params = new URLSearchParams(location.search); params.set('page', String(page)); location.assign(`${location.pathname}?${params}`);
-  });
-});
 const wallUiKey = 'tgl_video_wall_ui_v1';
 function readWallUi() {
   try { return JSON.parse(localStorage.getItem(wallUiKey) || '{}') || {}; } catch (_) { return {}; }

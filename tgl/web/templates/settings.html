@@ -81,6 +81,7 @@
       <span class="hint">自定义 mpv 完整路径优先；留默认 mpv 时依次查找随包 vendor/mpv.exe 与系统 PATH。网页预览无需 mpv，IPC/逐帧需实际播放器。</span>
       <label class="fenable" for="settings-preview-volume" title="拖动滑块选择音量；墙内预览默认静音">预览音量（0–100）</label>
       <div class="opsrow settings-volume-row"><input type="range" id="settings-preview-volume" name="video_preview_volume" min="0" max="100" step="1" value="{{ s.video_preview_volume }}" aria-label="预览音量"><output id="settings-preview-volume-value" for="settings-preview-volume">{{ s.video_preview_volume }}%</output></div>
+      <label class="fenable" title="网页视频正在播放且原播放器完全滚出视口时自动进入画中画；回到播放器区域退出自动画中画。浏览器可能要求先有一次播放交互，浮窗位置由系统管理。关闭后仍可手动点播放器里的画中画。"><input type="checkbox" name="video_auto_pip" value="1" {% if s.video_auto_pip %}checked{% endif %}>播放器滚出视口时自动画中画</label>
     </div>
     <div class="field">
       <span class="field-title">浏览器兼容预览缓存上限（MiB）</span>
@@ -539,6 +540,7 @@ pollOps();
       return value;
     }
     if (field === 'batch_platforms') return batchControls.filter(el => el.checked).map(el => el.value);
+    if (field === 'video_auto_pip') return !!elementsOf(field)[0]?.checked;
     const el = elementsOf(field)[0];
     return el ? el.value : '';
   }
@@ -560,6 +562,8 @@ pollOps();
       });
     } else if (field === 'batch_platforms') {
       batchControls.forEach(el => { el.checked = value.includes(el.value); });
+    } else if (field === 'video_auto_pip') {
+      const el = elementsOf(field)[0]; if (el) el.checked = !!value;
     } else {
       const el = elementsOf(field)[0];
       if (el) el.value = Array.isArray(value) ? value.join('\n') : String(value);

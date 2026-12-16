@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% import '_media_pager.html' as shared_pager %}
 {% block title %}漫画书架{% endblock %}
 {% block content %}
 <section class="page-head">
@@ -32,7 +33,7 @@
   </div>
 </article>{% endfor %}
 </section>
-{% if pages > 1 %}<nav class="pager" aria-label="书籍分页">{% if page > 1 %}<a class="pager-btn" data-page="prev" href="{{ url_for('books_page', page=page-1, **filters) }}">上一页</a>{% endif %}<span>第 {{ page }} / {{ pages }} 页，共 {{ total }} 本</span>{% if page < pages %}<a class="pager-btn" data-page="next" href="{{ url_for('books_page', page=page+1, **filters) }}">下一页</a>{% endif %}</nav>{% endif %}
+<div class="pager-bottom">{{ shared_pager.pager('books_page', page_info, pager_qs, '本') }}</div>
 <p class="hint book-count">共 {{ total }} 本</p>
 {% endif %}
 <script>

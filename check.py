@@ -55,6 +55,7 @@ def c2_assets() -> str:
         "tgl/web/templates/settings.html", "tgl/web/templates/videos.html",
         "tgl/web/templates/video_player.html", "tgl/web/templates/images.html", "tgl/web/templates/image_detail.html",
         "tgl/web/templates/books.html", "tgl/web/templates/book_reader.html",
+        "tgl/web/templates/_image_navigation.html", "tgl/web/templates/_media_pager.html",
         "tgl/web/templates/stats.html", "tgl/web/static/style.css",
         "tgl/web/static/chart.umd.min.js",
     ]
@@ -434,6 +435,16 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/book_db.py", "def rebuild_cbr", "CBR仅外部打开不冒充解码"),
     ("tgl/core/book_covers.py", "def cancel", "离屏封面取消与旧代次防回写"),
     ("tgl/web/app.py", "def book_open_external", "CBR系统外部打开扫描根白名单"),
+    ("tgl/core/settings.py", '"video_auto_pip": True', "自动画中画默认设置与旧库默认值"),
+    ("tgl/web/app.py", 'field == "video_auto_pip"', "自动画中画设置即时保存白名单"),
+    ("tgl/web/templates/video_player.html", "async function enterAutoPip", "播放中滚出视口才请求自动画中画"),
+    ("tgl/web/templates/video_player.html", "pipObserver.observe(playerStage)", "回到播放器区域退出自动画中画"),
+    ("tgl/web/templates/base.html", "window.scrollTo({top:0", "墙页返回整个页面顶部而非面板或主内容顶部"),
+    ("tgl/web/templates/images.html", "const gifObserver", "GIF仅视口附近读取原文件离屏卸回首帧"),
+    ("tgl/web/templates/images.html", "shared_pager.pager('images_page'", "图片墙复用三库共享跳页器"),
+    ("tgl/web/templates/_image_navigation.html", 'id="image-organization-toggle"', "图片只读物理目录抽屉导航"),
+    ("tgl/core/image_db.py", "def list(self, filters=None, page=1, per_page=60, folder_prefix", "图片目录SQL筛选仍在服务端分页"),
+    ("tgl/web/static/style.css", ".image-original-button.image-mode-fit { height:75vh; }", "适应窗口放大完整显示且不产生滚动条"),
 ]
 
 
