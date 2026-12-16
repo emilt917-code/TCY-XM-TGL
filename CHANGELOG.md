@@ -37,6 +37,7 @@
 - 扫描启动后持续轮询，刷新恢复真实进度，错误/取消/中断不伪装完成；非法筛选参数安全降级，修正年份筛选依赖导入
 
 校验：
+- PDF 依赖实测：Windows 同机对比 PDF.js v6.5.438 与 PyMuPDF 2.2，4 份真实 PDF（187/428/304/9890 页）冷/热两遍，含首中末页、文本、Range、内存、图像及源哈希。PDF.js 核心资源约5.1MB，PyMuPDF 解压109.7MB；230MB 文件 Range 首传13.13MiB，448MB 扫描书 Range 超时后整文件回退。详见 `docs/实测对比-PDFjs-PyMuPDF-Windows-20261216.md`。仅建议批准C1受控原型，未集成
 - 视频图片十项反馈：新增反馈专项 **4 passed**，全量 **478 passed、2 deselected，check.py 11/11**（C9 138 锚点、C10 156 路由）；真实 Chrome **23 项，pageErrors=[]，nativePip=true**，含返回整页顶部、PiP 开关、GIF 视口调度、目录、跳页与详情往返。详见 `docs/验证记录-视频图片十项反馈-20261216.md`。真实大 GIF 满帧率、Windows 与系统浮窗位置仍待现场验收
 - 图片库 B2：B1/B2 联合专项 **22 passed**，全量 **474 passed、2 deselected，check.py 11/11**（C9 128 锚点、C10 156 路由）；真实 Chrome **24 项，pageErrors=[]**，含自动封面、自然页序、进度、连续/双页/右翻、错误包、CBR 状态、分页及源文件哈希不变。详见 `docs/验证记录-图片库B2-CBZ-20261216.md`。图片模型不可用，独立视觉复核未完成；真实大库、Windows 与真实 CBR 系统关联仍待验收
 - 图片库 B1：书籍/封面专项 **9 passed**，全量 **459 passed、2 deselected，check.py 11/11**（C9 121 锚点、C10 154 路由）；真实 Chrome **25 项，pageErrors=[]**，含刷新进度、双页/右翻、已读与四档布局。详见 `docs/验证记录-图片库B1文件夹漫画-20261215.md`。真实大库、书架分页与 Windows 便携 exe 仍待验收
