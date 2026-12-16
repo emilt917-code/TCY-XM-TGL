@@ -54,7 +54,10 @@ def c2_assets() -> str:
         "tgl/web/templates/game.html", "tgl/web/templates/_platform_card.html",
         "tgl/web/templates/settings.html", "tgl/web/templates/videos.html",
         "tgl/web/templates/video_player.html", "tgl/web/templates/images.html", "tgl/web/templates/image_detail.html",
-        "tgl/web/templates/books.html", "tgl/web/templates/book_reader.html",
+        "tgl/web/templates/books.html", "tgl/web/templates/book_reader.html", "tgl/web/templates/pdf_reader.html",
+        "tgl/web/static/pdf_reader.js", "tgl/web/static/pdfjs/build/pdf.mjs", "tgl/web/static/pdfjs/build/pdf.worker.mjs",
+        "tgl/web/static/pdfjs/LICENSE", "tgl/web/static/pdfjs/SOURCE.json",
+        "tgl/web/static/pdfjs/web/cmaps/UniGB-UCS2-H.bcmap",
         "tgl/web/templates/_image_navigation.html", "tgl/web/templates/_media_pager.html",
         "tgl/web/templates/stats.html", "tgl/web/static/style.css",
         "tgl/web/static/chart.umd.min.js",
@@ -98,7 +101,7 @@ def c3_schema() -> str:
     book_cols = {r["name"] for r in db.conn.execute("PRAGMA table_info(books)")}
     book_need = {"kind", "path", "parent_path", "title", "title_manual", "page_paths", "page_count", "status",
                  "rating", "favorite", "notes", "tags_manual", "current_page", "completed", "last_read_at",
-                 "reader_mode", "fit_mode", "direction", "double_page", "cover_path", "cover_status", "cover_used_at", "scan_error"}
+                 "reader_mode", "fit_mode", "direction", "double_page", "reader_rotation", "cover_path", "cover_status", "cover_used_at", "scan_error"}
     assert not book_need - book_cols, f"books 缺列: {book_need - book_cols}"
     assert "video_bookmarks" in tables, "缺少独立视频书签表"
     assert "video_libraries" in tables, "缺少可配置视频分区表"
@@ -435,6 +438,14 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/book_db.py", "def rebuild_cbr", "CBR仅外部打开不冒充解码"),
     ("tgl/core/book_covers.py", "def cancel", "离屏封面取消与旧代次防回写"),
     ("tgl/web/app.py", "def book_open_external", "CBR系统外部打开扫描根白名单"),
+    ("tgl/core/book_db.py", "def rebuild_pdf", "PDF只登记来源不全库预渲染"),
+    ("tgl/core/book_db.py", "def assert_pdf_source", "PDF来源签名隔离旧任务回写"),
+    ("tgl/web/app.py", "def pdf_file", "PDF扫描根与来源签名Range文件路由"),
+    ("tgl/web/app.py", "def pdf_open_external", "PDF大文件显式系统浏览器出口"),
+    ("tgl/web/static/pdf_reader.js", "class LocalRangeTransport", "PDF本地Range请求与超时"),
+    ("tgl/web/static/pdf_reader.js", "Promise.race([loadTask.promise, transportFailure])", "Range错误显式终止并进入整文件回退"),
+    ("tgl/web/static/pdf_reader.js", "MAX_CANVAS_PIXELS", "PDF Canvas像素上限"),
+    ("tgl/web/templates/pdf_reader.html", "pdf-text-toggle", "PDF当前页文本入口"),
     ("tgl/core/settings.py", '"video_auto_pip": True', "自动画中画默认设置与旧库默认值"),
     ("tgl/web/app.py", 'field == "video_auto_pip"', "自动画中画设置即时保存白名单"),
     ("tgl/web/templates/video_player.html", "async function enterAutoPip", "播放中滚出视口才请求自动画中画"),

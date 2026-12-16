@@ -1399,3 +1399,22 @@ body.library-image .b-gray:hover { border-color:var(--library-accent);color:var(
 .book-personal-form { display:grid;gap:7px;margin-top:9px; }
 .book-personal-form input,.book-personal-form textarea,.book-personal-form select { box-sizing:border-box;width:100%;min-width:0; }
 .book-personal-form label { display:grid;gap:4px; }
+/* PDF C1：与既有书籍阅读器分离；只限制局部画布，不给整库容器加透明度/滤镜。 */
+.pdf-hint { margin:8px 2px; }
+.pdf-runtime { padding:7px 10px;border:1px solid var(--border);border-radius:7px;background:var(--reader-bar);color:var(--muted);font-size:12px; }
+.pdf-viewport { margin-top:8px;min-height:480px; }
+.pdf-pages { align-items:flex-start; }
+.pdf-pages.mode-single { align-items:center; }
+.pdf-page-slot { width:100%; }
+.pdf-canvas-slot { display:flex;justify-content:center;align-items:center;min-width:0;min-height:120px; }
+.pdf-pages.mode-continuous .pdf-page-slot { min-height:45vh; }
+.pdf-canvas-slot canvas { display:block;max-width:none;background:#fff;box-shadow:0 2px 12px #0008; }
+.pdf-drawer { position:fixed;z-index:182;top:50%;left:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;width:min(760px,calc(100vw - 32px));max-height:min(76dvh,760px);border:1px solid var(--border);border-radius:12px;background:#121a27;box-shadow:0 15px 50px #000c; }
+.pdf-drawer[hidden],.pdf-drawer-scrim[hidden] { display:none; }
+.pdf-drawer-scrim { position:fixed;z-index:181;inset:0;background:#060910b8; }
+.pdf-drawer-head { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-bottom:1px solid var(--border); }
+.pdf-drawer-body { flex:1;min-height:0;overflow:auto;margin:0;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text);font:14px/1.7 system-ui,sans-serif; }
+.pdf-outline-item { display:block;width:100%;padding:8px 12px;border:0;border-bottom:1px solid var(--border);background:transparent;color:var(--text);text-align:left;overflow-wrap:anywhere; }
+.pdf-outline-item:hover { background:#273449; }
+@media(max-width:1280px){.pdf-viewport{height:calc(100dvh - 320px);min-height:360px;}}
+@media(max-width:760px){.reader-tools #pdf-mode,.reader-tools #pdf-fit{grid-column:span 3;}.pdf-hint{font-size:11px;}.pdf-runtime{font-size:11px;overflow-wrap:anywhere;}.pdf-viewport{height:calc(100dvh - 390px);min-height:320px;}.pdf-controls #pdf-open-external{grid-column:span 3;font-size:11px;}.pdf-controls #pdf-outline-toggle,.pdf-controls #pdf-text-toggle{font-size:11px;}.pdf-controls #pdf-zoom-label{display:none;}.pdf-drawer{width:calc(100vw - 20px);max-height:78dvh;}.pdf-drawer-body{font-size:13px;}.pdf-canvas-slot{min-height:100px;}}

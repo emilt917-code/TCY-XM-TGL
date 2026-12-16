@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 from urllib.parse import urlencode, urlsplit
 
+import hashlib
 import json
 import os
 import re
@@ -810,7 +811,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError:
                 filters["rating"] = ""
         filters["favorite"] = "1" if filters["favorite"] == "1" else ""
-        if filters["kind"] not in {"", "folder", "cbz", "cbr"}:
+        if filters["kind"] not in {"", "folder", "cbz", "cbr", "pdf"}:
             filters["kind"] = ""
         try:
             page = max(1, int(request.args.get("page", 1)))
@@ -851,8 +852,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.route("/book/<int:book_id>")
     def book_reader(book_id):
         book = bdb.get(book_id)
-        if not book or book["status"] != "active":
+        if not book or book["status"] not in {"active", "error"}:
             return redirect(url_for("books_page"))
+        if book["kind"] == "pdf":
+            return render_template("pdf_reader.html", book=book, version=tgl.VERSION, author=tgl.AUTHOR)
         try:
             start_page = int(request.args.get("page", book["current_page"] + 1))
         except ValueError:
@@ -887,12 +890,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.route("/book_cover/<int:book_id>")
     def book_cover(book_id):
         book = bdb.get(book_id)
-        if not book or book["status"] != "active":
+        if not book or book["status"] not in {"active", "error"}:
             return Response(placeholder_svg("书籍不存在"), mimetype="image/svg+xml", status=404)
         path = os.path.realpath(book.get("cover_path") or "")
         if book["cover_status"] == "ok" and pathguard.path_within(path, book_cover_runner.root) and os.path.isfile(path):
             bdb.touch_cover(book_id)
             return send_file(path, mimetype="image/jpeg")
+        if book["kind"] == "pdf":
+            return Response(placeholder_svg("PDF 封面待打开生成"), mimetype="image/svg+xml", status=202)
         if book["cover_status"] == "error" and not request.args.get("force"):
             return Response(placeholder_svg("封面生成失败，请检查首页图片"), mimetype="image/svg+xml", status=422)
         if _book_source(book, 1):
@@ -904,6 +909,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.route("/api/book_progress/<int:book_id>", methods=["POST"])
     def book_progress(book_id):
         data = request.get_json(silent=True) or {}
+        book = bdb.get(book_id)
+        if book and book["kind"] == "pdf" and "source" in data and not _pdf_source(book, data.get("source")):
+            return jsonify({"ok": False, "message": "PDF 来源签名已过期；旧页面未覆盖新文件进度"}), 409
         try:
             book = bdb.set_progress(book_id, page=data.get("page"), completed=data.get("completed"), settings=data.get("settings") or {})
             return jsonify({"ok": True, "book": book, "message": "阅读进度已保存"})
@@ -923,6 +931,116 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": True, "book": book, "message": "书籍资料已保存"})
         except (ValueError, TypeError) as exc:
             return jsonify({"ok": False, "message": str(exc)}), 400
+
+    def _pdf_source(book, source=None):
+        if not book or book["kind"] != "pdf" or book["status"] not in {"active", "error"}:
+            return ""
+        if source is not None:
+            try:
+                bdb.assert_pdf_source(book, source)
+            except (ValueError, TypeError):
+                return ""
+        path = os.path.realpath(book["path"])
+        try:
+            stat = os.stat(path)
+            if int(stat.st_size) != int(book["size_bytes"]) or float(stat.st_mtime) != float(book["file_mtime"]):
+                return ""
+        except OSError:
+            return ""
+        if not os.path.isfile(path) or os.path.splitext(path)[1].lower() != ".pdf":
+            return ""
+        return path if any(pathguard.path_within(path, root) for root in settings.get("image_scan_roots") or []) else ""
+
+    @app.route("/pdf/<int:book_id>/file")
+    def pdf_file(book_id):
+        signature = {"size_bytes": request.args.get("size", -1), "file_mtime": request.args.get("mtime", -1)}
+        path = _pdf_source(bdb.get(book_id), signature)
+        if not path:
+            return Response("PDF 不存在、已变化或不在扫描根内，请重新扫描", status=404)
+        return send_file(path, mimetype="application/pdf", conditional=True, max_age=0)
+
+    @app.route("/api/pdf_metadata/<int:book_id>", methods=["POST"])
+    def pdf_metadata(book_id):
+        data = request.get_json(silent=True) or {}
+        if not _pdf_source(bdb.get(book_id), data.get("source")):
+            return jsonify({"ok": False, "message": "PDF 已变化、来源签名过期或越界，请刷新重扫"}), 409
+        page_count = data.get("page_count")
+        if isinstance(page_count, bool) or not isinstance(page_count, int):
+            return jsonify({"ok": False, "message": "页数必须是整数"}), 400
+        try:
+            book = bdb.update_pdf_metadata(book_id, page_count, data.get("source"))
+            return jsonify({"ok": True, "book": book})
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/pdf_cover/<int:book_id>", methods=["POST"])
+    def pdf_cover(book_id):
+        data = request.get_json(silent=True) or {}
+        book = bdb.get(book_id)
+        if not _pdf_source(book, data.get("source")):
+            return jsonify({"ok": False, "message": "PDF 已变化、来源签名过期或越界，请刷新重扫"}), 409
+        import base64
+        import io
+        from PIL import Image, ImageOps
+        encoded = str(data.get("jpeg") or "")
+        if encoded.startswith("data:"):
+            encoded = encoded.split(",", 1)[-1]
+        try:
+            blob = base64.b64decode(encoded, validate=True)
+        except ValueError:
+            return jsonify({"ok": False, "message": "封面不是有效 Base64"}), 400
+        if not blob or len(blob) > 2 * 1024 * 1024:
+            return jsonify({"ok": False, "message": "封面 JPEG 必须小于 2MiB"}), 400
+        try:
+            with Image.open(io.BytesIO(blob)) as source:
+                if source.format != "JPEG":
+                    raise ValueError("仅接受 PDF.js 生成的 JPEG")
+                if source.width * source.height > 8_000_000:
+                    raise ValueError("封面像素过大")
+                source.verify()
+            with Image.open(io.BytesIO(blob)) as source:
+                image = ImageOps.exif_transpose(source)
+                image.thumbnail((600, 850), Image.Resampling.LANCZOS)
+                if image.mode != "RGB":
+                    image = image.convert("RGB")
+                digest = hashlib.sha256(f"{book['path']}|{book['size_bytes']}|{book['file_mtime']}".encode()).hexdigest()[:20]
+                output = os.path.join(book_cover_runner.root, f"book_{book_id}_{digest}.jpg")
+                temp = output + ".tmp"
+                image.save(temp, format="JPEG", quality=84, optimize=True)
+            os.replace(temp, output)
+            bdb.set_pdf_cover(book_id, output, data.get("source"))
+            bdb.touch_cover(book_id)
+            return jsonify({"ok": True, "cover_status": "ok"})
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+            return jsonify({"ok": False, "message": f"封面校验失败：{exc}"}), 400
+
+    @app.route("/api/pdf_error/<int:book_id>", methods=["POST"])
+    def pdf_error(book_id):
+        data = request.get_json(silent=True) or {}
+        if not _pdf_source(bdb.get(book_id), data.get("source")):
+            return jsonify({"ok": False, "message": "PDF 已变化、来源签名过期或越界"}), 409
+        message = str(data.get("message") or "PDF 读取失败")[:400]
+        book = bdb.set_pdf_error(book_id, message, data.get("source"))
+        return jsonify({"ok": True, "book": book})
+
+    @app.route("/api/pdf_open_external/<int:book_id>", methods=["POST"])
+    def pdf_open_external(book_id):
+        """大文件只交给已安装的 Chrome/Edge，不随工具复制浏览器，也不写媒体目录。"""
+        import subprocess
+        from tgl.core.browser_html import find_browser
+        from tgl.core.media_tools import NO_WINDOW
+        data = request.get_json(silent=True) or {}
+        path = _pdf_source(bdb.get(book_id), data.get("source"))
+        if not path:
+            return jsonify({"ok": False, "message": "PDF 已变化、来源签名过期或不在扫描根内"}), 409
+        try:
+            browser = find_browser()
+            subprocess.Popen([browser, path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             creationflags=NO_WINDOW)
+            oplog.log("PDF-EXTERNAL", f"#{book_id} 使用系统 Chrome/Edge 打开")
+            return jsonify({"ok": True, "message": "已调用系统 Chrome/Edge；实际打开效果请在浏览器中确认"})
+        except (OSError, ValueError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 500
 
     @app.route("/api/book_work_cancel/<int:book_id>", methods=["POST"])
     def book_work_cancel(book_id):

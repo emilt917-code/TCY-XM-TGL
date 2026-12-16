@@ -49,6 +49,7 @@ class BookDB:
             "completed": "INTEGER NOT NULL DEFAULT 0", "last_read_at": "REAL NOT NULL DEFAULT 0",
             "reader_mode": "TEXT NOT NULL DEFAULT 'single'", "fit_mode": "TEXT NOT NULL DEFAULT 'page'",
             "direction": "TEXT NOT NULL DEFAULT 'ltr'", "double_page": "INTEGER NOT NULL DEFAULT 0",
+            "reader_rotation": "INTEGER NOT NULL DEFAULT 0",
             "scan_error": "TEXT NOT NULL DEFAULT ''", "cover_used_at": "REAL NOT NULL DEFAULT 0",
         }
         for name, ddl in migrations.items():
@@ -213,20 +214,86 @@ class BookDB:
         self.conn.commit()
         return {"cbr_books": len(seen), "cbr_missing": missing}
 
+    def rebuild_pdf(self, paths, readable_roots, protected_roots=()):
+        """只登记 PDF 来源；页数和封面由当前阅读任务按需获取，不做全库预渲染。"""
+        seen = set()
+        missing = 0
+        now = time.time()
+        for candidate in paths:
+            path = os.path.realpath(candidate)
+            if not any(_path_within(path, root) for root in readable_roots) or path in seen:
+                continue
+            seen.add(path)
+            try:
+                stat = os.stat(path)
+            except OSError:
+                continue
+            existing = self.get_by_path(path)
+            if existing:
+                changed = int(existing["size_bytes"]) != stat.st_size or float(existing["file_mtime"]) != float(stat.st_mtime)
+                cover_status = "pending" if changed else existing["cover_status"]
+                cover_path = "" if changed else existing["cover_path"]
+                self.conn.execute("UPDATE books SET kind='pdf',parent_path=?,title=?,size_bytes=?,file_mtime=?,cover_status=?,cover_path=?,status='active',scan_error=?,updated_at=? WHERE id=?",
+                                  (os.path.dirname(path), os.path.splitext(os.path.basename(path))[0], stat.st_size, stat.st_mtime,
+                                   cover_status, cover_path, "" if changed else existing["scan_error"], now, existing["id"]))
+            else:
+                self.conn.execute("INSERT INTO books(kind,path,parent_path,title,page_paths,page_count,size_bytes,file_mtime,status,scan_error,created_at,updated_at) VALUES('pdf',?,?,?, '[]',0,?,?,'active','页数待打开读取',?,?)",
+                                  (path, os.path.dirname(path), os.path.splitext(os.path.basename(path))[0], stat.st_size, stat.st_mtime, now, now))
+        for row in self.conn.fetchall("SELECT id,path FROM books WHERE kind='pdf' AND status IN ('active','error')"):
+            if row["path"] not in seen and not any(_path_within(row["path"], root) for root in protected_roots):
+                self.conn.execute("UPDATE books SET status='missing',updated_at=? WHERE id=?", (now, row["id"]))
+                missing += 1
+        self.conn.commit()
+        return {"pdf_books": len(seen), "pdf_missing": missing}
+
+    @staticmethod
+    def assert_pdf_source(book, source):
+        if not isinstance(source, dict) or int(source.get("size_bytes", -1)) != int(book["size_bytes"]) \
+                or float(source.get("file_mtime", -1)) != float(book["file_mtime"]):
+            raise ValueError("PDF 来源签名已过期；旧阅读页不能回写，请刷新后重试")
+
+    def update_pdf_metadata(self, book_id, page_count, source):
+        page_count = int(page_count)
+        if not 1 <= page_count <= 200000:
+            raise ValueError("PDF 页数必须在 1–200000 之间")
+        book = self.get(book_id)
+        if not book or book["kind"] != "pdf":
+            raise ValueError("PDF 书籍不存在")
+        self.assert_pdf_source(book, source)
+        current = min(book["current_page"], page_count - 1)
+        self.conn.execute("UPDATE books SET page_count=?,current_page=?,status='active',scan_error='',updated_at=? WHERE id=?",
+                          (page_count, current, time.time(), book_id))
+        self.conn.commit()
+        return self.get(book_id)
+
+    def set_pdf_error(self, book_id, message, source):
+        book = self.get(book_id)
+        if not book or book["kind"] != "pdf":
+            raise ValueError("PDF 书籍不存在")
+        self.assert_pdf_source(book, source)
+        self.conn.execute("UPDATE books SET status='error',scan_error=?,updated_at=? WHERE id=?",
+                          (str(message)[:400], time.time(), book_id))
+        self.conn.commit()
+        return self.get(book_id)
+
     def list(self, filters=None, page=None, per_page=60):
         filters = filters or {}
-        where, params = ["status='active'", "kind IN ('folder','cbz')"], []
+        where, params = ["status='active'", "kind IN ('folder','cbz','pdf')"], []
         if filters.get("kind") == "folder":
             where.append("kind='folder'")
         elif filters.get("kind") == "cbz":
             where.append("kind='cbz'")
         elif filters.get("kind") == "cbr":
             where = ["kind='cbr'", "status='unsupported'"]
+        elif filters.get("kind") == "pdf":
+            where.append("kind='pdf'")
         if filters.get("reading") == "error":
             if filters.get("kind") in {"folder", "cbr"}:
                 where.append("0")  # 不兼容的格式与错误筛选应无结果，不能改返回 CBZ。
+            elif filters.get("kind") == "pdf":
+                where = ["kind='pdf'", "status='error'"]
             else:
-                where = ["kind='cbz'", "status='error'"]
+                where = ["kind IN ('cbz','pdf')", "status='error'"]
         if filters.get("q"):
             where.append("(title LIKE ? OR title_manual LIKE ? OR path LIKE ?)")
             q = "%" + filters["q"] + "%"
@@ -278,6 +345,11 @@ class BookDB:
                 if not isinstance(settings["double_page"], bool):
                     raise ValueError("双页设置必须是布尔值")
                 values["double_page"] = int(settings["double_page"])
+            if "reader_rotation" in settings:
+                rotation = settings["reader_rotation"]
+                if isinstance(rotation, bool) or not isinstance(rotation, int) or rotation not in {0, 90, 180, 270}:
+                    raise ValueError("PDF 旋转角度无效")
+                values["reader_rotation"] = rotation
         self.conn.execute(f"UPDATE books SET {','.join(k + '=?' for k in values)} WHERE id=?", (*values.values(), book_id))
         self.conn.commit()
         return self.get(book_id)
@@ -307,6 +379,13 @@ class BookDB:
             self.conn.commit()
         return self.get(book_id)
 
+    def set_pdf_cover(self, book_id, path, source):
+        book = self.get(book_id)
+        if not book or book["kind"] != "pdf":
+            raise ValueError("PDF 书籍不存在")
+        self.assert_pdf_source(book, source)
+        self.set_cover(book_id, "ok", path)
+
     def set_cover(self, book_id, status, path="", error=""):
         self.conn.execute("UPDATE books SET cover_status=?,cover_path=?,cover_error=? WHERE id=?", (status, path, error[:400], book_id))
         self.conn.commit()
@@ -319,7 +398,7 @@ class BookDB:
         return [dict(row) for row in self.conn.fetchall("SELECT id,cover_path,cover_used_at FROM books WHERE cover_status='ok' AND cover_path!=''")]
 
     def export_personal(self):
-        return [dict(r) for r in self.conn.execute("SELECT path,title_manual,rating,favorite,notes,tags_manual,current_page,completed,last_read_at,reader_mode,fit_mode,direction,double_page FROM books WHERE status!='deleted' ORDER BY id")]
+        return [dict(r) for r in self.conn.execute("SELECT path,title_manual,rating,favorite,notes,tags_manual,current_page,completed,last_read_at,reader_mode,fit_mode,direction,double_page,reader_rotation FROM books WHERE status!='deleted' ORDER BY id")]
 
     def restore_personal(self, records):
         updated = missing = 0
@@ -328,7 +407,7 @@ class BookDB:
             if not book:
                 missing += 1
                 continue
-            fields = {key: record[key] for key in ("title_manual", "rating", "favorite", "notes", "tags_manual", "completed", "last_read_at", "reader_mode", "fit_mode", "direction", "double_page") if key in record}
+            fields = {key: record[key] for key in ("title_manual", "rating", "favorite", "notes", "tags_manual", "completed", "last_read_at", "reader_mode", "fit_mode", "direction", "double_page", "reader_rotation") if key in record}
             if "current_page" in record:
                 fields["current_page"] = max(0, min(max(0, book["page_count"] - 1), int(record["current_page"] or 0)))
             if "tags_manual" in fields:

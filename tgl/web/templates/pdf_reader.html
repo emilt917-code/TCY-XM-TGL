@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}{{ book.title }} — PDF 阅读{% endblock %}
+{% block content %}
+<section class="book-reader pdf-reader" id="pdf-reader" data-book-id="{{ book.id }}" data-pdf-state="loading">
+  <header class="reader-toolbar">
+    <a class="icon-btn" href="{{ url_for('books_page') }}" title="返回书架（Esc）" aria-label="返回书架"><span class="ic" data-icon="ph:arrow-left"></span></a>
+    <div class="reader-title"><strong>{{ book.title }}</strong><span id="pdf-save-state">正在连接本地 PDF…</span></div>
+    <div class="reader-tools pdf-controls">
+      <button class="icon-btn" id="pdf-prev" title="上一页（←）" aria-label="上一页" disabled><span class="ic" data-icon="ph:caret-left"></span></button>
+      <form id="pdf-jump" class="reader-page-form"><input id="pdf-page" type="number" min="1" value="{{ book.current_page + 1 }}" aria-label="当前 PDF 页码" disabled><span id="pdf-total">/ {{ book.page_count or '?' }}</span><button class="b-gray" type="submit" disabled>跳转</button></form>
+      <button class="icon-btn" id="pdf-next" title="下一页（→）" aria-label="下一页" disabled><span class="ic" data-icon="ph:caret-right"></span></button>
+      <select id="pdf-mode" aria-label="PDF 阅读模式" title="单页或连续纵向" disabled><option value="single" {% if book.reader_mode=='single' %}selected{% endif %}>单页</option><option value="continuous" {% if book.reader_mode=='continuous' %}selected{% endif %}>连续纵向</option></select>
+      <select id="pdf-fit" aria-label="PDF 适应方式" title="适合页面或适合宽度；手动缩放优先" disabled><option value="page" {% if book.fit_mode=='page' %}selected{% endif %}>适合页面</option><option value="width" {% if book.fit_mode=='width' %}selected{% endif %}>适合宽度</option></select>
+      <button class="icon-btn" id="pdf-zoom-out" title="缩小" aria-label="缩小 PDF" disabled><span class="ic" data-icon="ph:magnifying-glass-minus"></span></button><span id="pdf-zoom-label">100%</span><button class="icon-btn" id="pdf-zoom-in" title="放大" aria-label="放大 PDF" disabled><span class="ic" data-icon="ph:magnifying-glass-plus"></span></button>
+      <button class="icon-btn" id="pdf-rotate" title="顺时针旋转 90°，旋转设置保存在本书" aria-label="顺时针旋转 PDF" disabled><span class="ic" data-icon="ph:arrow-clockwise"></span></button>
+      <button class="b-gray" id="pdf-outline-toggle" aria-expanded="false" disabled>目录</button>
+      <button class="b-gray" id="pdf-text-toggle" aria-expanded="false" disabled>当前页文本</button>
+      <button class="b-gray" id="pdf-open-external" title="交给系统 Chrome/Edge 阅读，不复制浏览器、不修改 PDF">系统浏览器打开</button>
+    </div>
+  </header>
+  <p class="hint pdf-hint">PDF.js 按需渲染；Range 请求与解析分别限时。仅当前页和相邻页进入 Canvas 缓存，离屏任务随翻页取消。原文件只读，封面仅写工具目录。</p>
+  <div class="pdf-runtime" id="pdf-runtime" role="status">正在初始化本地 PDF.js…</div>
+  <div class="reader-viewport pdf-viewport" id="pdf-viewport" tabindex="0" aria-label="PDF 阅读区"><div id="pdf-pages" class="reader-pages pdf-pages"></div></div>
+  <aside class="pdf-drawer" id="pdf-outline" hidden aria-label="PDF 目录"><div class="pdf-drawer-head"><strong>目录</strong><button class="icon-btn" data-close-drawer aria-label="关闭目录"><span class="ic" data-icon="ph:x"></span></button></div><div id="pdf-outline-list" class="pdf-drawer-body"></div></aside>
+  <aside class="pdf-drawer" id="pdf-text" hidden aria-label="当前页文本"><div class="pdf-drawer-head"><strong>当前页文本</strong><button class="icon-btn" data-close-drawer aria-label="关闭当前页文本"><span class="ic" data-icon="ph:x"></span></button></div><pre id="pdf-text-content" class="pdf-drawer-body"></pre></aside>
+  <div class="pdf-drawer-scrim" id="pdf-drawer-scrim" hidden></div>
+</section>
+<script type="application/json" id="pdf-reader-config">{{ {
+  'id': book.id, 'page_count': book.page_count, 'current_page': book.current_page + 1,
+  'source': {'size_bytes': book.size_bytes, 'file_mtime': book.file_mtime},
+  'settings': {'reader_mode': book.reader_mode, 'fit_mode': book.fit_mode, 'reader_rotation': book.reader_rotation},
+  'max_bytes': 402653184, 'max_pages': 50000, 'range_timeout_ms': 20000,
+  'parse_timeout_ms': 60000, 'full_timeout_ms': 90000
+}|tojson }}</script>
+<script type="module" src="{{ url_for('static', filename='pdf_reader.js') }}"></script>
+{% endblock %}

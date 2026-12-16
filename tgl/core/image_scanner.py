@@ -9,7 +9,7 @@ import time
 from PIL import Image, IptcImagePlugin
 
 SUPPORTED = {".jpg", ".jpeg", ".png", ".webp", ".gif"}
-ARCHIVE_SUPPORTED = {".cbz", ".cbr"}
+ARCHIVE_SUPPORTED = {".cbz", ".cbr", ".pdf"}
 SKIP_DIRS = {"$RECYCLE.BIN", "System Volume Information", "__MACOSX", ".git", ".svn", "node_modules"}
 
 
@@ -240,6 +240,14 @@ class ImageScanRunner:
                     self._state["book_missing"] = book_result["missing"] + archive_result["book_missing"]
                     self._state["missing"] = self._state["image_missing"] + self._state["book_missing"]
                     self._log(f"CBZ 已更新：{archive_result['cbz_books']} 本可读，{archive_result['cbz_failed']} 本失败，{archive_result['cbz_skipped']} 本未变化")
+                    pdf_result = self.book_db.rebuild_pdf(
+                        [path for path in archives if os.path.splitext(path)[1].lower() == ".pdf"],
+                        readable_roots, protected_roots=unreadable_roots)
+                    self._state.update(pdf_result)
+                    self._state["books"] += pdf_result["pdf_books"]
+                    self._state["book_missing"] += pdf_result["pdf_missing"]
+                    self._state["missing"] = self._state["image_missing"] + self._state["book_missing"]
+                    self._log(f"PDF 已登记：{pdf_result['pdf_books']} 本（页数按需读取），缺失 {pdf_result['pdf_missing']} 本")
                     external_result = self.book_db.rebuild_cbr(
                         [path for path in archives if os.path.splitext(path)[1].lower() == ".cbr"],
                         readable_roots, protected_roots=unreadable_roots)
