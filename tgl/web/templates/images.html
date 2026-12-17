@@ -6,14 +6,13 @@
 <section class="page-head">
   <div><h1>图片库 <span class="muted">静态图 / 动图</span></h1><p class="hint">只读索引 JPG / PNG / WebP / GIF；原图不写，缩略图与 EXIF 缓存在工具目录。</p></div>
   <div class="opsrow">
-    <a class="b-gray" href="{{ url_for('image_slideshow') }}{% if query_string %}?{{ query_string }}{% endif %}" title="按当前完整筛选顺序播放单图；不包含漫画/PDF，后台标签页不自动切换"><span class="ic" data-icon="ph:slideshow"></span> 幻灯片</a>
-    <button class="b-green" id="image-scan-start" {% if scan.running %}disabled{% endif %} title="递归读取设置中的图片根目录，只更新变化文件；不会写入原目录"><span class="ic" data-icon="ph:arrows-clockwise"></span> 扫描图片</button>
-    <button class="b-danger" id="image-scan-stop" {% if not scan.running %}disabled{% endif %}><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
-    <a class="b-gray" href="{{ url_for('settings_page') }}#settings-image" title="配置只读扫描根、分页与缩略图缓存"><span class="ic" data-icon="ph:gear-six"></span> 图片设置</a>
+    <a class="icon-btn" href="{{ url_for('image_slideshow') }}{% if query_string %}?{{ query_string }}{% endif %}" title="幻灯片：按当前完整筛选顺序播放单图；不包含漫画/PDF，后台标签页不自动切换" aria-label="幻灯片"><span class="ic" data-icon="ph:slideshow"></span></a>
+    <button class="icon-btn" id="image-scan-start" {% if scan.running %}disabled{% endif %} title="扫描图片：递归读取设置中的图片根目录，只更新变化文件；不会写入原目录" aria-label="扫描图片"><span class="ic" data-icon="ph:arrows-clockwise"></span></button>
+    <button class="icon-btn danger" id="image-scan-stop" {% if not scan.running %}disabled{% endif %} title="停止当前扫描；已完成部分保留" aria-label="停止扫描"><span class="ic" data-icon="ph:stop-circle"></span></button>
+    <a class="icon-btn" href="{{ url_for('settings_page') }}#settings-image" title="图片设置：配置只读扫描根、分页与缩略图缓存" aria-label="图片设置"><span class="ic" data-icon="ph:gear-six"></span></a>
   </div>
 </section>
-<nav class="image-view-tabs" aria-label="图片库视图"><a class="active" href="{{ url_for('images_page') }}">单图</a><a href="{{ url_for('books_page') }}">漫画书架</a></nav>
-{{ image_nav.navigation('image-organization-panel', folders, filters.folder, filters.recursive != '0', total, filters) }}
+<div class="image-view-bar">{{ image_nav.navigation('image-organization-panel', folders, filters.folder, filters.recursive != '0', total, filters) }}<nav class="image-view-tabs" aria-label="图片库视图"><a class="active" href="{{ url_for('images_page') }}">单图</a><a href="{{ url_for('books_page') }}">漫画书架</a></nav></div>
 {{ image_organization.panel('images', 'image-filter-form') }}
 <section class="glass page-card">
   <form method="get" class="image-filters" id="image-filter-form">
@@ -33,7 +32,7 @@
     <input name="tags_not" value="{{ filters.tags_not|join(', ') }}" placeholder="排除标签，逗号分隔" aria-label="NOT 排除标签" title="排除含任一标签的图片，不修改标签">
     <input name="tag_namespace" value="{{ filters.tag_namespace }}" placeholder="命名空间，如 作者" aria-label="标签命名空间" title="填写中文或 ASCII 命名空间前缀；也可在标签中直接写 作者:名字">
     <label class="fenable image-favorite-filter"><input type="checkbox" name="favorite" value="1" {% if filters.favorite %}checked{% endif %}><span class="ic" data-icon="ph:heart{{ '-fill' if filters.favorite else '' }}"></span>仅收藏</label>
-    <button type="submit" class="b-blue"><span class="ic" data-icon="ph:funnel"></span> 筛选</button>
+    <button type="submit" class="icon-btn" title="按当前条件筛选图片" aria-label="筛选"><span class="ic" data-icon="ph:funnel"></span></button>
     <a href="{{ url_for('images_page') }}" class="b-gray"><span class="ic" data-icon="ph:arrow-counter-clockwise"></span> 清空</a>
   </form>
   <div class="opsrow image-scan-summary"><span id="image-scan-status">{% if scan.running %}扫描中 {{ scan.done }}/{{ scan.total }}{% else %}共 {{ total }} 张{% endif %}</span><span class="hint" id="image-cache-note">缩略图按需后台生成，首屏不读取屏外原图。</span></div>

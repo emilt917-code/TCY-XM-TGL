@@ -307,7 +307,9 @@ class BookDB:
     def list(self, filters=None, page=None, per_page=60):
         filters = filters or {}
         where, params = ["status='active'", "kind IN ('folder','cbz','pdf')"], []
-        if filters.get("kind") == "folder":
+        if filters.get("kind") == "comic":
+            where.append("kind IN ('folder','cbz')")  # 漫画分组：文件夹与 CBZ 一起排除 PDF
+        elif filters.get("kind") == "folder":
             where.append("kind='folder'")
         elif filters.get("kind") == "cbz":
             where.append("kind='cbz'")
@@ -316,7 +318,9 @@ class BookDB:
         elif filters.get("kind") == "pdf":
             where.append("kind='pdf'")
         if filters.get("reading") == "error":
-            if filters.get("kind") in {"folder", "cbr"}:
+            if filters.get("kind") == "comic":
+                where = ["kind='cbz'", "status='error'"]  # 漫画分组不含 PDF 错误
+            elif filters.get("kind") in {"folder", "cbr"}:
                 where.append("0")  # 不兼容的格式与错误筛选应无结果，不能改返回 CBZ。
             elif filters.get("kind") == "pdf":
                 where = ["kind='pdf'", "status='error'"]

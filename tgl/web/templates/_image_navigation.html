@@ -6,7 +6,7 @@
 {% endmacro %}
 {% macro navigation(nav_id, folders, selected_folder, recursive, total, filters) %}
 {% set all_query = filters.copy() %}{% set _ = all_query.pop('folder', none) %}{% set _ = all_query.pop('recursive', none) %}
-<button class="mini organization-toggle image-organization-toggle" id="image-organization-toggle" type="button" aria-controls="{{ nav_id }}" aria-expanded="false"><span class="ic" data-icon="ph:folder-open"></span> 图片目录</button>
+<button class="organization-toggle image-organization-toggle" id="image-organization-toggle" type="button" aria-controls="{{ nav_id }}" aria-expanded="false" title="打开只读物理目录导航：按目录筛选，不移动文件"><span class="ic" data-icon="ph:folder-open"></span> 图片目录</button>
 <div class="organization-scrim" id="image-organization-scrim" hidden></div>
 <div class="video-organization image-organization glass" id="{{ nav_id }}" aria-label="图片物理目录导航">
   <div class="organization-heading" id="image-organization-drag-handle" title="拖动标题栏可移动目录卡片；Esc 或点击空白关闭"><strong>图片目录</strong><button class="mini organization-close" id="image-organization-close" type="button" title="关闭目录导航">关闭</button></div>

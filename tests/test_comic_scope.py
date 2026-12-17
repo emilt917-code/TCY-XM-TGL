@@ -117,3 +117,27 @@ def test_comic_rule_settings_roundtrip_full_backup(tmp_path, monkeypatch):
     assert client.post("/api/import_full").status_code == 200
     for field, value in values.items():
         assert app.config["SETTINGS"].get(field) == value
+
+
+def test_book_kind_tabs_group_comic_and_keep_filter(tmp_path):
+    from tgl.core.db import GameDB as DB
+    db = DB(":memory:")
+    bdb = BookDB(db.conn)
+    rows = [("folder", "/lib/a", "active"), ("cbz", "/lib/b.cbz", "active"),
+            ("pdf", "/lib/c.pdf", "active"), ("cbr", "/lib/d.cbr", "unsupported"),
+            ("cbz", "/lib/bad.cbz", "error"), ("pdf", "/lib/bad.pdf", "error")]
+    for kind, path, status in rows:
+        db.conn.execute("INSERT INTO books(kind,path,parent_path,title,status,created_at,updated_at) VALUES(?,?,?,?,?,0,0)",
+                        (kind, path, "/lib", os.path.basename(path), status))
+
+    def paths(**filters):
+        items, total = bdb.list(filters, page=1, per_page=50)
+        return {b["path"] for b in items}, total
+
+    assert paths(kind="comic") == ({"/lib/a", "/lib/b.cbz"}, 2)
+    assert paths(kind="pdf") == ({"/lib/c.pdf"}, 1)
+    assert paths(kind="comic", reading="error") == ({"/lib/bad.cbz"}, 1)
+    assert paths(kind="pdf", reading="error") == ({"/lib/bad.pdf"}, 1)
+    assert paths(kind="cbr") == ({"/lib/d.cbr"}, 1)
+    assert paths(kind="") == ({"/lib/a", "/lib/b.cbz", "/lib/c.pdf"}, 3)
+    db.close()

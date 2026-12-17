@@ -957,7 +957,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         for key in ("collection", "reading_list"):
             if filters[key] and not filters[key].isdigit():
                 filters[key] = "0"
-        if filters["kind"] not in {"", "folder", "cbz", "cbr", "pdf"}:
+        if filters["kind"] not in {"", "comic", "folder", "cbz", "cbr", "pdf"}:
             filters["kind"] = ""
         try:
             page = max(1, int(request.args.get("page", 1)))

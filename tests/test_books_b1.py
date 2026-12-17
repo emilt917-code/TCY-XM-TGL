@@ -207,3 +207,27 @@ def test_reader_toolbar_states_and_book_favorite_style(book_setup):
     style = (Path(__file__).parents[1] / "tgl/web/static/style.css").read_text(encoding="utf-8")
     assert "white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere" in style
     assert ".reader-tools .icon-btn .ic,.reader-tools .icon-btn .ic svg { width:22px;height:22px; }" in style
+
+
+def test_books_kind_tabs_and_icon_only_toolbar(book_setup):
+    root, tool, db, idb, bdb, settings = book_setup
+    _book(root, "alpha")
+    app = create_app(str(tool / "tabs.sqlite"), str(tool / "tabs-settings.json"))
+    app.config["SETTINGS"].update(image_scan_roots=[str(root)])
+    _scan(tool, app.config["IMAGE_DB"], app.config["BOOK_DB"], app.config["SETTINGS"])
+    client = app.test_client()
+    html = client.get("/books?kind=comic").get_data(as_text=True)
+    assert 'class="book-kind-tabs"' in html
+    assert '<input type="hidden" name="kind" value="comic">' in html
+    assert 'name="kind"><option' not in html  # 类型只由分段标签承载，不再与下拉重复
+    assert '只看漫画：文件夹与 CBZ，不含 PDF' in html
+    assert '只看 PDF，不含漫画' in html
+    assert 'aria-label="加入虚拟合集：alpha"' in html
+    assert 'aria-label="开始阅读：alpha"' in html
+    assert '> 开始阅读</a>' not in html and '> 加入合集</button>' not in html
+    active = client.get("/books?kind=comic").get_data(as_text=True)
+    assert 'href="/books?kind=pdf"' in active or 'kind=pdf' in active
+    wall = client.get("/images").get_data(as_text=True)
+    assert 'class="image-view-bar"' in wall
+    assert 'aria-label="扫描图片"' in wall and 'aria-label="幻灯片"' in wall
+    assert '> 扫描图片</button>' not in wall and '> 幻灯片</a>' not in wall
