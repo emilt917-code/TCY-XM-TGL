@@ -24,6 +24,9 @@ covers/
 # --- 构建产物（dist/build 目录不入库，但 .spec 打包配置入库以复现构建）---
 dist/
 build/
+# PDF.js 的 build 是随源码分发的静态资源，不是 PyInstaller 构建产物。
+!tgl/web/static/pdfjs/build/
+!tgl/web/static/pdfjs/build/**
 # 注意：不再忽略 *.spec —— TGL.spec 是 PyInstaller 打包配置，属源码，应入库
 
 # --- OpenClaw agent 工作区文件（绝不入任何项目 git）---

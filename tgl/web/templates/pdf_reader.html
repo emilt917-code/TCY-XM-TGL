@@ -15,7 +15,7 @@
       <button class="icon-btn" id="pdf-rotate" title="顺时针旋转 90°，旋转设置保存在本书" aria-label="顺时针旋转 PDF" disabled><span class="ic" data-icon="ph:arrow-clockwise"></span></button>
       <button class="b-gray" id="pdf-outline-toggle" aria-expanded="false" disabled>目录</button>
       <button class="b-gray" id="pdf-text-toggle" aria-expanded="false" disabled>当前页文本</button>
-      <button class="b-gray" id="pdf-open-external" title="交给系统 Chrome/Edge 阅读，不复制浏览器、不修改 PDF">系统浏览器打开</button>
+      <a class="b-gray" id="pdf-open-external" href="{{ url_for('pdf_file', book_id=book.id, size=book.size_bytes, mtime=book.file_mtime) }}" target="_blank" rel="noopener" title="在当前默认浏览器的新标签页使用内置 PDF 阅读器；不调用 PDF.js，不修改原文件">浏览器新页打开</a>
     </div>
   </header>
   {% if reading_list %}<nav class="reader-book-nav" aria-label="阅读列表续读"><span>按显式阅读列表顺序</span><span>{% if next_book %}<a id="pdf-next-book" href="{{ url_for('book_reader', book_id=next_book.id, reading_list=reading_list) }}">下一本：{{ next_book.title }} →</a>{% else %}已到阅读列表末本{% endif %}</span></nav>{% endif %}

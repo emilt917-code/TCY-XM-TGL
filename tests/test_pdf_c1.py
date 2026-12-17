@@ -168,6 +168,22 @@ def test_pdf_external_open_is_explicit_signed_and_mocked(tmp_path, monkeypatch):
     assert '实际打开效果' in response.json['message']
 
 
+def test_pdf_core_assets_serve_javascript_and_reader_opens_direct_new_tab(tmp_path):
+    root, tool, app = _setup(tmp_path)
+    _, book = _register(root, tool, app)
+    client = app.test_client()
+    for name in ('pdf.mjs', 'pdf.worker.mjs'):
+        response = client.get(f'/static/pdfjs/build/{name}')
+        assert response.status_code == 200 and response.data
+        assert response.mimetype in {'text/javascript', 'application/javascript'}
+    html = client.get(f"/book/{book['id']}").get_data(as_text=True)
+    expected = f'/pdf/{book["id"]}/file?size={book["size_bytes"]}&amp;mtime={book["file_mtime"]}'
+    assert f'id="pdf-open-external" href="{expected}" target="_blank" rel="noopener"' in html
+    assert '浏览器新页打开' in html
+    script = client.get('/static/pdf_reader.js').get_data(as_text=True)
+    assert "/api/pdf_open_external/${cfg.id}" not in script
+
+
 def test_pdf_unreadable_root_does_not_mark_missing():
     # 与 CBZ 共用 protected_roots 策略；真实不可读根由扫描 runner 传入保护集合。
     conn = GameDB(':memory:').conn; bdb = BookDB(conn)

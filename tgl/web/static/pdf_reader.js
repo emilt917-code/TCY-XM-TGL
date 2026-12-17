@@ -35,7 +35,7 @@ function state(name, text) {
 }
 function fail(message) {
   root.dataset.pdfState = 'error';
-  if (runtime) runtime.textContent = `${message} 可刷新重试，或使用“系统浏览器打开”。`;
+  if (runtime) runtime.textContent = `${message} 可刷新重试，或点击“浏览器新页打开”。`;
   document.querySelectorAll('.pdf-controls button,.pdf-controls select,.pdf-controls input').forEach(el => { if (el.id !== 'pdf-open-external') el.disabled = true; });
 }
 function setStatus(text) { $('pdf-save-state').textContent = text; }
@@ -126,7 +126,7 @@ async function openPdf() {
   if (!pdfjs) return;
   if (cfg.source.size_bytes > cfg.max_bytes) {
     state('external', `文件 ${(cfg.source.size_bytes / 1048576).toFixed(1)}MiB 超过 384MiB 内部上限；不启动 PDF.js，不下载整文件。请使用系统 Chrome/Edge。`);
-    setStatus('大文件 · 仅系统浏览器打开'); return;
+    setStatus('大文件 · 请用浏览器新页打开'); return;
   }
   state('loading', '正在通过本地 Range 请求读取 PDF；尚未整文件下载…');
   try { doc = await rangeDocument(); }
@@ -144,7 +144,7 @@ async function openPdf() {
   total = doc.numPages;
   if (total > cfg.max_pages || total > 200000) {
     state('external', `共 ${total} 页，超过内部阅读 ${cfg.max_pages} 页边界；请使用系统 Chrome/Edge。`);
-    setStatus('超大页数 · 仅系统浏览器打开');
+    setStatus('超大页数 · 请用浏览器新页打开');
     await doc.destroy(); doc = null; return;
   }
   await post(`/api/pdf_metadata/${cfg.id}`, {page_count: total});
@@ -220,7 +220,7 @@ async function renderSlot(number, body, token) {
       setStatus(`第 ${current} / ${total} 页 · ${Math.round(zoom * 100)}%`);
     }
   } catch (error) {
-    if (error.name !== 'RenderingCancelledException' && isCurrent(token)) body.textContent = `第 ${number} 页渲染失败：${error.message}。可重试或使用系统浏览器。`;
+    if (error.name !== 'RenderingCancelledException' && isCurrent(token)) body.textContent = `第 ${number} 页渲染失败：${error.message}。可重试或用浏览器新页打开。`;
   } finally { renderTasks.delete(number); }
 }
 async function renderLayout() {
@@ -293,7 +293,6 @@ $('pdf-zoom-out').addEventListener('click', () => { zoom = Math.max(.5, Math.rou
 $('pdf-outline-toggle').addEventListener('click', event => toggleDrawer('pdf-outline', event.currentTarget));
 $('pdf-text-toggle').addEventListener('click', event => toggleDrawer('pdf-text', event.currentTarget));
 document.querySelectorAll('[data-close-drawer],#pdf-drawer-scrim').forEach(el => el.addEventListener('click', closeDrawers));
-$('pdf-open-external').addEventListener('click', async event => { const button = event.currentTarget; button.disabled = true; button.textContent = '正在调用系统浏览器…'; try { const data = await post(`/api/pdf_open_external/${cfg.id}`, {}); tglToast(data.message); } catch (error) { tglToast(error.message, false); } finally { button.disabled = false; button.textContent = '系统浏览器打开'; } });
 viewport.addEventListener('scroll', () => { if (mode !== 'continuous' || !doc) return; clearTimeout(scrollTimer); scrollTimer = setTimeout(() => { const slots = [...pages.querySelectorAll('.pdf-page-slot')]; if (!slots.length) return; const target = viewport.getBoundingClientRect().top + viewport.clientHeight / 2; const nearest = slots.reduce((a, b) => Math.abs(b.getBoundingClientRect().top + b.clientHeight / 2 - target) < Math.abs(a.getBoundingClientRect().top + a.clientHeight / 2 - target) ? b : a); const number = Number(nearest.dataset.page); if (number !== current) { current = number; updatePager(); scheduleSave(); if (!$('pdf-text').hidden) loadText(); } }, 180); }, {passive: true});
 document.addEventListener('keydown', event => { if (event.defaultPrevented || event.isComposing || event.ctrlKey || event.metaKey || event.altKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName) || document.activeElement?.isContentEditable) return; if (event.key === 'Escape') { if (!$('pdf-outline').hidden || !$('pdf-text').hidden) closeDrawers(); else location.href = document.querySelector('a[aria-label="返回书架"]').href; } else if (event.key === 'ArrowLeft') { event.preventDefault(); go(current - 1); } else if (event.key === 'ArrowRight') { event.preventDefault(); go(current + 1); } else if (event.key === '+' || event.key === '=') { event.preventDefault(); $('pdf-zoom-in').click(); } else if (event.key === '-') { event.preventDefault(); $('pdf-zoom-out').click(); } });
 let resizeTimer; window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (doc) renderLayout(); }, 220); });

@@ -66,7 +66,12 @@ def c2_assets() -> str:
                if not (ROOT / f).exists() or (ROOT / f).stat().st_size == 0]
     if missing:
         raise AssertionError(f"缺失/空文件: {missing}")
-    return f"{len(required)} 个资源齐"
+    tracked_required = ["tgl/web/static/pdfjs/build/pdf.mjs", "tgl/web/static/pdfjs/build/pdf.worker.mjs"]
+    tracked = subprocess.run(["git", "ls-files", "--error-unmatch", "--", *tracked_required],
+                             cwd=ROOT, capture_output=True, text=True, timeout=30)
+    if tracked.returncode != 0:
+        raise AssertionError("PDF.js 核心模块未进入 Git；本地 build/ 文件不能冒充可发布资源")
+    return f"{len(required)} 个资源齐，PDF.js 核心模块已纳入 Git"
 
 
 def c3_schema() -> str:
