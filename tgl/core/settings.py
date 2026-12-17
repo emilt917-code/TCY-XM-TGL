@@ -65,6 +65,10 @@ DEFAULTS = {
     "video_seek_seconds": {"short": 2, "medium": 5, "long": 10},  # 普通/Ctrl/Shift 方向键
     "video_proxy_cache_limit_mb": DEFAULT_VIDEO_PROXY_CACHE_LIMIT_MB,  # 可重建代理缓存；0=不限制
     "image_scan_roots": [],             # 图片库 A 只读扫描根
+    "comic_detection_mode": "auto",     # auto=兼容旧行为；roots=仅漫画根与人工指定
+    "comic_scan_roots": [],             # 仅文件夹漫画；CBZ/CBR/PDF 不收窄
+    "comic_include_paths": [],          # 人工指定，优先于范围限制但仍需至少两张直接子图
+    "comic_exclude_paths": [],          # 人工排除，优先级最高
     "image_page_size": 60,              # 图片墙分页，避免一次加载全库
     "image_thumb_cache_limit_mb": DEFAULT_IMAGE_THUMB_CACHE_LIMIT_MB,
     "mpv_path": "mpv",              # 完整播放器路径（未安装不阻塞扫描/预览）

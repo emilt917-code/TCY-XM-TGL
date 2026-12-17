@@ -308,6 +308,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     bdb = BookDB(db.conn)
     iorg = ImageOrganization(db.conn, idb, bdb)
     image_scan_runner = ImageScanRunner(idb, settings, data_file, book_db=bdb)
+    import threading
+    comic_rule_lock = threading.RLock()
     image_thumb_runner = ImageThumbRunner(idb, settings, data_file)
     book_cover_runner = BookCoverRunner(bdb, data_file, settings)
     app.config["BOOK_DB"] = bdb
@@ -1095,6 +1097,52 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": True, "book": book, "message": "书籍资料已保存"})
         except (ValueError, TypeError) as exc:
             return jsonify({"ok": False, "message": str(exc)}), 400
+
+    def _comic_rule_options():
+        return {"detection_mode": settings.get("comic_detection_mode") or "auto",
+                "comic_roots": settings.get("comic_scan_roots") or [],
+                "include_paths": settings.get("comic_include_paths") or [],
+                "exclude_paths": settings.get("comic_exclude_paths") or []}
+
+    def _normalized_comic_paths(values):
+        if not isinstance(values, list):
+            raise ValueError("漫画目录规则必须是逐行路径列表")
+        roots = [os.path.realpath(root) for root in settings.get("image_scan_roots") or [] if root]
+        normalized = []
+        for value in values:
+            if not isinstance(value, str) or not value.strip():
+                continue
+            path = os.path.realpath(value.strip())
+            if not any(pathguard.path_within(path, root) for root in roots):
+                raise ValueError(f"漫画根或人工目录必须位于图片扫描根内：{path}")
+            normalized.append(path)
+        return list(dict.fromkeys(normalized))
+
+    @app.route("/api/book_folder_exclude/<int:book_id>", methods=["POST"])
+    def book_folder_exclude(book_id):
+        book = bdb.get(book_id)
+        if not book or book["kind"] != "folder" or book["status"] != "active":
+            return jsonify({"ok": False, "message": "仅当前文件夹漫画可执行此操作"}), 400
+        path = os.path.realpath(book["path"])
+        if not any(pathguard.path_within(path, root) for root in settings.get("image_scan_roots") or []):
+            return jsonify({"ok": False, "message": "目录不在当前图片扫描根内"}), 409
+        with comic_rule_lock:
+            previous = {key: list(settings.get(key) or []) for key in ("comic_include_paths", "comic_exclude_paths")}
+            included = [p for p in previous["comic_include_paths"] if os.path.normcase(os.path.realpath(p)) != os.path.normcase(path)]
+            excluded = [p for p in previous["comic_exclude_paths"] if os.path.normcase(os.path.realpath(p)) != os.path.normcase(path)]
+            excluded.append(path)
+            try:
+                settings.update(comic_include_paths=_normalized_comic_paths(included),
+                                comic_exclude_paths=_normalized_comic_paths(excluded))
+                images = [dict(row) for row in idb.conn.fetchall("SELECT path,file_mtime,size_bytes FROM images WHERE status='active'")]
+                roots = list(dict.fromkeys(os.path.realpath(root) for root in settings.get("image_scan_roots") or [] if root))
+                result = bdb.rebuild(images, roots, protected_roots=roots, **_comic_rule_options())
+            except Exception:
+                settings.update(**previous)
+                raise
+        oplog.log("COMIC-FOLDER-EXCLUDE", f"#{book_id} 排除文件夹目录 {path}")
+        return jsonify({"ok": True, "book": bdb.get(book_id), "result": result,
+                        "message": "已标为非漫画并移出书架；单图与原文件未删除。可在图片设置移除该排除路径后重扫恢复。"})
 
     def _pdf_source(book, source=None):
         if not book or book["kind"] != "pdf" or book["status"] not in {"active", "error"}:
@@ -2941,6 +2989,19 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError as exc:
                 return jsonify({"ok": False, "message": str(exc)}), 400
             image_roots = [line.strip() for line in request.form.get("image_scan_roots", "").splitlines() if line.strip()]
+            comic_updates = {}
+            try:
+                for field in ("comic_scan_roots", "comic_include_paths", "comic_exclude_paths"):
+                    if field in request.form:
+                        comic_updates[field] = _normalized_comic_paths([
+                            line.strip() for line in request.form.get(field, "").splitlines() if line.strip()])
+                if "comic_detection_mode" in request.form:
+                    mode = request.form.get("comic_detection_mode", "auto")
+                    if mode not in {"auto", "roots"}:
+                        raise ValueError("无效的漫画识别方式")
+                    comic_updates["comic_detection_mode"] = mode
+            except ValueError as exc:
+                return jsonify({"ok": False, "message": str(exc)}), 400
             current_seek = validated_seek_seconds(settings.get("video_seek_seconds"))
             try:
                 seek_seconds = validated_seek_seconds({
@@ -2956,6 +3017,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 video_auto_pip=request.form.get("video_auto_pip") == "1",
                 video_proxy_cache_limit_mb=proxy_cache_limit,
                 image_scan_roots=image_roots,
+                **comic_updates,
                 image_page_size=image_page_size,
                 image_thumb_cache_limit_mb=image_cache_limit,
                 video_seek_seconds=seek_seconds,
@@ -3032,7 +3094,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return normalized
 
         try:
-            if field in {"scan_roots", "steam_client_roots", "whitelist_extra", "image_scan_roots"}:
+            if field in {"comic_scan_roots", "comic_include_paths", "comic_exclude_paths"}:
+                normalized = _normalized_comic_paths(lines())
+            elif field == "comic_detection_mode":
+                normalized = text()
+                if normalized not in {"auto", "roots"}:
+                    raise ValueError("无效的漫画识别方式")
+            elif field in {"scan_roots", "steam_client_roots", "whitelist_extra", "image_scan_roots"}:
                 normalized = lines()
             elif field == "mtool_path":
                 normalized = text()
@@ -4320,7 +4388,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                  "video_preview_volume", "video_auto_pip", "mpv_path", "library_platforms",
                                  "steam_client_roots", "media_shortcuts", "video_seek_seconds", "batch_platforms",
                                  "page_size", "video_proxy_cache_limit_mb",
-                                 "image_scan_roots", "image_page_size", "image_thumb_cache_limit_mb") + cred_keys
+                                 "image_scan_roots", "comic_detection_mode", "comic_scan_roots", "comic_include_paths", "comic_exclude_paths",
+                                 "image_page_size", "image_thumb_cache_limit_mb") + cred_keys
                                 if settings.get(k) is not None}}
         cover_bundles: dict[str, str] = {}   # basename -> 绝对路径（zip 收录）
         for g in db.list_games():
@@ -4448,7 +4517,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                         "mpv_path", "library_platforms", "steam_client_roots",
                                         "media_shortcuts", "video_seek_seconds", "batch_platforms",
                                         "page_size", "video_proxy_cache_limit_mb",
-                                        "image_scan_roots", "image_page_size", "image_thumb_cache_limit_mb")})
+                                        "image_scan_roots", "comic_detection_mode", "comic_scan_roots", "comic_include_paths", "comic_exclude_paths",
+                                        "image_page_size", "image_thumb_cache_limit_mb")})
         by_path = {g["path"]: g for g in db.list_games()}
         # A3（外部审查）：换盘/路径变后 path 匹配失效——加番号兑底匹配
         by_code = {}

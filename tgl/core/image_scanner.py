@@ -229,7 +229,12 @@ class ImageScanRunner:
                 if self.book_db and readable_roots:
                     images = [dict(row) for row in self.idb.conn.fetchall(
                         "SELECT path,file_mtime,size_bytes FROM images WHERE status='active'")]
-                    book_result = self.book_db.rebuild(images, readable_roots, protected_roots=unreadable_roots)
+                    book_result = self.book_db.rebuild(
+                        images, readable_roots, protected_roots=unreadable_roots,
+                        detection_mode=self.settings.get("comic_detection_mode") or "auto",
+                        comic_roots=self.settings.get("comic_scan_roots") or [],
+                        include_paths=self.settings.get("comic_include_paths") or [],
+                        exclude_paths=self.settings.get("comic_exclude_paths") or [])
                     self._state.update(book_result)
                     self._log(f"文件夹书籍已更新：{book_result['books']} 本，缺失 {book_result['missing']} 本")
                     archive_result = self.book_db.rebuild_cbz(

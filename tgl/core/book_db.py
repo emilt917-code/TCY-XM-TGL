@@ -19,6 +19,10 @@ def _path_within(path, root):
         return False
 
 
+def _rule_key(path):
+    return os.path.normcase(os.path.realpath(path))
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS books (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,8 +87,23 @@ class BookDB:
     def get_by_path(self, path):
         return self._dict(self.conn.fetchone("SELECT * FROM books WHERE path=?", (path,)))
 
-    def rebuild(self, images, readable_roots, protected_roots=()):
-        """只从成功扫描的当前图片重建目录书；不读/写源目录，不碰个人字段。"""
+    def rebuild(self, images, readable_roots, protected_roots=(), *, detection_mode="auto",
+                comic_roots=(), include_paths=(), exclude_paths=()):
+        """只重建文件夹书；人工排除 > 人工指定 > 漫画根，CBZ/CBR/PDF 不经过此规则。"""
+        if detection_mode not in {"auto", "roots"}:
+            raise ValueError("无效的漫画识别方式")
+        comic_root_keys = {_rule_key(root) for root in comic_roots}
+        include_keys = {_rule_key(path) for path in include_paths}
+        exclude_keys = {_rule_key(path) for path in exclude_paths}
+
+        def scoped_out(folder):
+            key = _rule_key(folder)
+            if key in exclude_keys:
+                return True
+            if key in include_keys or detection_mode == "auto":
+                return False
+            return not any(_path_within(folder, root) for root in comic_root_keys)
+
         groups = {}
         for image in images:
             folder = os.path.dirname(os.path.realpath(image["path"]))
@@ -94,6 +113,8 @@ class BookDB:
         now = time.time()
         for folder, pages in groups.items():
             if len(pages) < 2:  # 单图仍是单图，不伪装成一本两页漫画。
+                continue
+            if scoped_out(folder):
                 continue
             ordered = sorted(pages, key=lambda p: natural_key(os.path.basename(p["path"])))
             paths = [p["path"] for p in ordered]
@@ -123,7 +144,8 @@ class BookDB:
                 self.conn.execute("INSERT INTO books(parent_path,title,page_paths,page_count,size_bytes,file_mtime,current_page,cover_status,cover_path,scan_error,updated_at,path,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)", (*values, folder, now))
             seen.add(folder)
         changed = 0
-        for row in self.conn.fetchall("SELECT id,path FROM books WHERE kind='folder' AND status='active'"):
+        excluded = 0
+        for row in self.conn.fetchall("SELECT id,path,status FROM books WHERE kind='folder' AND status IN ('active','excluded')"):
             if row["path"] in seen:
                 continue
             try:
@@ -131,11 +153,17 @@ class BookDB:
                                 for root in protected_roots)
             except ValueError:
                 protected = True
-            if not protected:
-                self.conn.execute("UPDATE books SET status='missing',updated_at=? WHERE id=?", (now, row["id"]))
-                changed += 1
+            if scoped_out(row["path"]):
+                if row["status"] != "excluded":
+                    self.conn.execute("UPDATE books SET status='excluded',updated_at=? WHERE id=?", (now, row["id"]))
+                    excluded += 1
+                continue
+            if protected:
+                continue
+            self.conn.execute("UPDATE books SET status='missing',updated_at=? WHERE id=?", (now, row["id"]))
+            changed += 1
         self.conn.commit()
-        return {"books": len(seen), "missing": changed}
+        return {"books": len(seen), "missing": changed, "excluded": excluded}
 
     def rebuild_cbz(self, paths, readable_roots, protected_roots=(), force=False):
         from .comic_archive import inspect_cbz
