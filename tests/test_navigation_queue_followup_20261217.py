@@ -1,0 +1,95 @@
+"""2026-12-17：共享目录导航与详情上下链必须保留真实筛选排序。"""
+from html import unescape
+from pathlib import Path
+import re
+from urllib.parse import parse_qs, urlparse
+
+from PIL import Image
+
+from tgl.core.video_scanner import VideoEntry
+from tgl.web.app import create_app
+
+
+def _link(html, element_id):
+    match = re.search(rf'id="{re.escape(element_id)}" href="([^"]+)"', html)
+    assert match, f"缺少链接 {element_id}"
+    return urlparse(unescape(match.group(1)))
+
+
+def _add_image(idb, path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    Image.new("RGB", (24, 36), "navy").save(path)
+    stat = path.stat()
+    return idb.upsert({"path": str(path.resolve()), "folder_name": path.parent.name,
+                       "title": path.stem, "size_bytes": stat.st_size,
+                       "file_mtime": stat.st_mtime, "format": path.suffix.lower().lstrip("."),
+                       "width": 24, "height": 36})
+
+
+def test_image_neighbors_keep_folder_sort_and_cross_page(tmp_path):
+    root = tmp_path / "images"
+    app = create_app(str(tmp_path / "db.sqlite"), str(tmp_path / "settings.json"))
+    app.config["TESTING"] = True
+    app.config["SETTINGS"].update(image_scan_roots=[str(root)], image_page_size=12)
+    idb = app.config["IMAGE_DB"]
+    alpha = [_add_image(idb, root / "alpha" / f"{index:02}.jpg") for index in range(13)]
+    first, second = alpha[11], alpha[12]
+    _add_image(idb, root / "other" / "m.jpg")
+    client = app.test_client()
+    query = "folder=0:alpha&recursive=0&sort=name_asc"
+
+    first_html = client.get(f"/image/{first}?{query}").get_data(as_text=True)
+    next_link = _link(first_html, "image-next")
+    assert next_link.path == f"/image/{second}"
+    assert parse_qs(next_link.query) == {"folder": ["0:alpha"], "recursive": ["0"],
+                                         "sort": ["name_asc"], "page": ["2"]}
+
+    second_html = client.get(f"/image/{second}?{query}&page=2").get_data(as_text=True)
+    previous_link = _link(second_html, "image-previous")
+    assert previous_link.path == f"/image/{first}"
+    assert parse_qs(previous_link.query)["page"] == ["1"]
+    assert 'id="image-next"' not in second_html
+
+
+def _add_video(app, path, title, rating):
+    path.write_bytes(title.encode())
+    vid = app.config["VIDEO_DB"].upsert(VideoEntry(
+        path=str(path), folder_name=path.name, title=title,
+        size_bytes=path.stat().st_size, file_mtime=path.stat().st_mtime))
+    app.config["VIDEO_DB"].set(vid, rating=rating)
+    return vid
+
+
+def test_video_info_and_player_share_filtered_sorted_queue(tmp_path):
+    app = create_app(str(tmp_path / "db.sqlite"), str(tmp_path / "settings.json"))
+    app.config["TESTING"] = True
+    ids = {
+        "A": _add_video(app, tmp_path / "a.mp4", "A", 4),
+        "B": _add_video(app, tmp_path / "b.mp4", "B", 5),
+        "C": _add_video(app, tmp_path / "c.mp4", "C", 0),
+    }
+    client = app.test_client()
+    query = "library=all&rating_min=4&sort=rating&page=2"
+
+    info = client.get(f"/video/{ids['B']}/info?{query}").get_data(as_text=True)
+    assert 'id="info-organization"' in info
+    assert 'id="organization-toggle"' in info
+    assert 'id="video-info-previous"' not in info
+    next_link = _link(info, "video-info-next")
+    assert next_link.path == f"/video/{ids['A']}/info"
+    assert parse_qs(next_link.query) == {"library": ["all"], "rating_min": ["4"],
+                                         "sort": ["rating"], "page": ["2"]}
+    assert f"const videoIds = [{ids['B']}, {ids['A']}];" in info
+
+    player = client.get(f"/video/{ids['B']}?{query}").get_data(as_text=True)
+    assert f"const playlistIds = [{ids['B']}, {ids['A']}];" in player
+    assert re.search(rf'<option value="{ids["A"]}"\s*>A</option>', player)
+    assert f'<option value="{ids["C"]}">C</option>' not in player
+    assert 'id="player-organization"' in player
+
+
+def test_navigation_css_anchors():
+    css = (Path(__file__).parents[1] / "tgl/web/static/style.css").read_text(encoding="utf-8")
+    assert "transform:translate(-50%,-50%);top:50%" in css
+    assert "max-height:calc(100dvh - 32px)" in css
+    assert ".image-organization.is-dragged { transform:none; }" in css

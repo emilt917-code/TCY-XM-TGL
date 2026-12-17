@@ -19,7 +19,7 @@
   toggle.onclick = () => setOpen(!panel.classList.contains('is-open'));
   document.getElementById('organization-close').onclick = () => setOpen(false);
   scrim.onclick = () => setOpen(false);
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') setOpen(false); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && panel.classList.contains('is-open')) { event.preventDefault(); event.stopImmediatePropagation(); setOpen(false); toggle.focus(); } });
   panel.querySelectorAll('details').forEach(detail => detail.addEventListener('toggle', () => { if (detail.open) panel.querySelectorAll('details').forEach(other => { if (other !== detail) other.open = false; }); }));
   panel.querySelectorAll('.folder-toggle').forEach(button => button.addEventListener('click', () => {
     const children = button.closest('.folder-node').querySelector(':scope > .folder-tree');

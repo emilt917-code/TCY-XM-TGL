@@ -1068,9 +1068,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except OSError as exc:
             return jsonify({"ok": False, "message": f"外部打开失败：{exc}"}), 500
 
-    @app.route("/images")
-    def images_page():
-        filters = _image_filters(request.args)
+    def _image_folder_context(filters):
         from tgl.core.video_collections import folder_tree, unique_roots
         roots = unique_roots(settings.get("image_scan_roots") or [])
         folders = folder_tree([{"path": path} for path in idb.active_paths()], roots)
@@ -1092,14 +1090,24 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 folder_prefix = os.path.realpath(os.path.join(roots[root_index], selected_node["path"])).replace("\\", "/").rstrip("/") + "/"
             else:
                 folder_prefix = None  # 无效/旧目录 key 安全返回空，不退回整库
+        return roots, folders, folder_prefix
+
+    def _image_list(filters, page, per_page):
+        _roots, _folders, folder_prefix = _image_folder_context(filters)
+        return idb.list(filters, page=page, per_page=per_page,
+                        folder_prefix=folder_prefix,
+                        recursive=filters.get("recursive") != "0")
+
+    @app.route("/images")
+    def images_page():
+        filters = _image_filters(request.args)
+        roots, folders, _folder_prefix = _image_folder_context(filters)
         try:
             page = max(1, int(request.args.get("page", 1)))
         except ValueError:
             page = 1
         per_page = max(12, min(500, int(settings.get("image_page_size") or 60)))
-        items, total = idb.list(filters, page=page, per_page=per_page,
-                                folder_prefix=folder_prefix,
-                                recursive=filters.get("recursive") != "0")
+        items, total = _image_list(filters, page, per_page)
         pages = max(1, (total + per_page - 1) // per_page)
         if page > pages and total:
             return redirect(url_for("images_page", **filters, page=pages))
@@ -1123,7 +1131,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except ValueError:
             current_page = 1
         per_page = max(12, min(500, int(settings.get("image_page_size") or 60)))
-        items, total = idb.list(filters, page=current_page, per_page=per_page)
+        items, total = _image_list(filters, current_page, per_page)
         pages = max(1, (total + per_page - 1) // per_page)
         ids = [item["id"] for item in items]
         previous_link = next_link = ""
@@ -1132,13 +1140,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             if index:
                 previous_link = url_for("image_page", image_id=ids[index - 1], **filters, page=current_page)
             elif current_page > 1:
-                previous_items, _ = idb.list(filters, page=current_page - 1, per_page=per_page)
+                previous_items, _ = _image_list(filters, current_page - 1, per_page)
                 if previous_items:
                     previous_link = url_for("image_page", image_id=previous_items[-1]["id"], **filters, page=current_page - 1)
             if index + 1 < len(ids):
                 next_link = url_for("image_page", image_id=ids[index + 1], **filters, page=current_page)
             elif current_page < pages:
-                next_items, _ = idb.list(filters, page=current_page + 1, per_page=per_page)
+                next_items, _ = _image_list(filters, current_page + 1, per_page)
                 if next_items:
                     next_link = url_for("image_page", image_id=next_items[0]["id"], **filters, page=current_page + 1)
         return render_template("image_detail.html", image=image, previous_link=previous_link, next_link=next_link,
@@ -1335,6 +1343,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                         "page_info": page_info, "pager_qs": pager_qs,
                         "folders": folder_tree([v for v in vdb.all() if v.get("status") == "active" and (selected_library_id is None or v.get("library_id") == selected_library_id)], roots),
                         "queue_query": "&" + urlencode(queue) if queue else ""}
+
+    def _video_detail_query(video, params):
+        # 无显式条件的直达详情保持当前视频所在分区；一旦带来墙页筛选/排序，
+        # 信息页、播放器和上下链必须共用同一份完整有序队列。
+        values = params.to_dict() if hasattr(params, "to_dict") else dict(params)
+        if not any(values.get(key) not in (None, "") for key in VIDEO_FILTER_KEYS):
+            values["library"] = str(video.get("library_id") or 0)
+        return _video_query(values)
 
     @app.route("/videos")
     def videos_page():
@@ -1669,12 +1685,21 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         progress = round(seconds / duration * 100, 1) if duration else 0.0
         remaining = max(0.0, duration - seconds)
         watched = video.get("watch_status") == "watched" or (duration > 0 and seconds >= duration * .9)
-        nav = _video_query(request.args)[1]
+        try:
+            playlist, nav = _video_detail_query(video, request.args)
+        except (ValueError, TypeError) as e:
+            return str(e), 400
+        queue_ids = [item["id"] for item in playlist]
+        queue_index = queue_ids.index(video_id) if video_id in queue_ids else -1
+        previous_video = playlist[queue_index - 1] if queue_index > 0 else None
+        next_video = playlist[queue_index + 1] if 0 <= queue_index < len(playlist) - 1 else None
         scope = nav["selected_library_id"] if "library" in request.args else int(video.get("library_id") or 0)
         similar_pool = [v for v in vdb.all() if scope is None or int(v.get("library_id") or 0) == scope]
         return render_template(
             "video_info.html", v=video, scrape=meta, genres=metadata_genres(meta), people=metadata_people(meta),
             similar=similar_videos(video, similar_pool), queue_query=nav["queue_query"],
+            previous_video=previous_video, next_video=next_video,
+            playlists=vdb.playlists(), smart_folders=vdb.smart_folders(), video_nav_data=nav,
             progress_percent=progress, remaining_label=f"剩余 {_durationfmt(remaining)}" if duration and not watched else ("已看完" if watched else "时长未知"),
             play_label="重新播放" if watched else ("继续播放" if seconds > 0 else "播放"),
             watch_label="已看完" if watched else ("在看" if seconds > 0 else "未看"),
@@ -1694,18 +1719,22 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except ValueError:
             video["scrape"] = {}
         from tgl.core.video_scrapers import PROVIDERS as VIDEO_SCRAPE_PROVIDERS
+        try:
+            playlist, video_nav_data = _video_detail_query(video, request.args)
+        except (ValueError, TypeError) as e:
+            return str(e), 400
         return render_template("video_player.html", v=video,
                                bookmarks=vdb.bookmarks(video_id),
                                mime_type=mimetypes.guess_type(video["path"])[0] or "application/octet-stream",
                                preview_volume=int(settings.get("video_preview_volume") or 0),
                                auto_pip=bool(settings.get("video_auto_pip")),
-                               playlist=_video_query(request.args)[0] if any(request.args.get(k) for k in ("playlist","folder","smart")) else vdb.list(filters={"library": str(video.get("library_id") or 0)}),
-                               queue_query=_video_query(request.args)[1]["queue_query"],
+                               playlist=playlist,
+                               queue_query=video_nav_data["queue_query"],
                                playlists=vdb.playlists(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
                                seek_seconds=validated_seek_seconds(settings.get("video_seek_seconds")),
                                proxy_needed=browser_may_need_proxy(video), proxy_status=video_proxy_runner.status(video_id),
                                default_scrape_provider=(vdb.library(video.get("library_id") or 0) or {}).get("default_provider", ""),
-                               smart_folders=vdb.smart_folders(), video_nav_data=_video_query(request.args)[1],
+                               smart_folders=vdb.smart_folders(), video_nav_data=video_nav_data,
                                capabilities=capabilities(),
                                scrape_providers=VIDEO_SCRAPE_PROVIDERS,
                                javdb_base_url=settings.get("javdb_base_url") or "https://javdb.com",

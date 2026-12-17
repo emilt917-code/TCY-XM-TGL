@@ -454,6 +454,9 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/images.html", "const gifObserver", "GIF仅视口附近读取原文件离屏卸回首帧"),
     ("tgl/web/templates/images.html", "shared_pager.pager('images_page'", "图片墙复用三库共享跳页器"),
     ("tgl/web/templates/_image_navigation.html", 'id="image-organization-toggle"', "图片只读物理目录抽屉导航"),
+    ("tgl/web/templates/_image_navigation.html", 'id="image-organization-drag-handle"', "图片目录可拖动标题与视口边界"),
+    ("tgl/web/templates/video_info.html", "info-organization", "视频信息页复用共享目录导航"),
+    ("tgl/web/app.py", "def _video_detail_query", "详情与播放上下链共用筛选排序队列"),
     ("tgl/core/image_db.py", "def list(self, filters=None, page=1, per_page=60, folder_prefix", "图片目录SQL筛选仍在服务端分页"),
     ("tgl/web/static/style.css", ".image-original-button.image-mode-fit { height:75vh; }", "适应窗口放大完整显示且不产生滚动条"),
 ]

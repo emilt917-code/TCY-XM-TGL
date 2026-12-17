@@ -9,7 +9,7 @@
 <button class="mini organization-toggle image-organization-toggle" id="image-organization-toggle" type="button" aria-controls="{{ nav_id }}" aria-expanded="false"><span class="ic" data-icon="ph:folder-open"></span> 图片目录</button>
 <div class="organization-scrim" id="image-organization-scrim" hidden></div>
 <div class="video-organization image-organization glass" id="{{ nav_id }}" aria-label="图片物理目录导航">
-  <div class="organization-heading"><strong>图片目录</strong><button class="mini organization-close" id="image-organization-close" type="button" title="关闭目录导航">关闭</button></div>
+  <div class="organization-heading" id="image-organization-drag-handle" title="拖动标题栏可移动目录卡片；Esc 或点击空白关闭"><strong>图片目录</strong><button class="mini organization-close" id="image-organization-close" type="button" title="关闭目录导航">关闭</button></div>
   <p class="hint">只读物理目录；点击仅筛选单图墙，不移动文件，不与漫画合集混用。</p>
   <a class="organization-all {% if not selected_folder %}active{% endif %}" href="{{ url_for('images_page', **all_query) }}">全部图片（清除目录筛选）</a>
   {{ folder_nodes(folders, selected_folder, recursive, filters) }}
@@ -20,11 +20,33 @@
   const panel = document.getElementById({{ nav_id | tojson }});
   const toggle = document.getElementById('image-organization-toggle');
   const scrim = document.getElementById('image-organization-scrim');
-  function setOpen(open) { panel.classList.toggle('is-open', open); toggle.setAttribute('aria-expanded', String(open)); scrim.hidden = !open; }
+  function resetPosition() { panel.classList.remove('is-dragged'); panel.style.left = ''; panel.style.top = ''; }
+  function setOpen(open) {
+    if (open) { resetPosition(); panel.scrollTop = 0; }
+    panel.classList.toggle('is-open', open); toggle.setAttribute('aria-expanded', String(open)); scrim.hidden = !open;
+  }
   toggle.onclick = () => setOpen(!panel.classList.contains('is-open'));
   document.getElementById('image-organization-close').onclick = () => setOpen(false);
   scrim.onclick = () => setOpen(false);
-  document.addEventListener('keydown', event => { if (event.key === 'Escape') setOpen(false); });
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && panel.classList.contains('is-open')) { event.preventDefault(); event.stopImmediatePropagation(); setOpen(false); toggle.focus(); } });
+  const dragHandle = document.getElementById('image-organization-drag-handle');
+  let drag = null;
+  dragHandle.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || event.target.closest('button,a,input,select')) return;
+    const rect = panel.getBoundingClientRect();
+    drag = {x:event.clientX,y:event.clientY,left:rect.left,top:rect.top};
+    panel.classList.add('is-dragged');
+    panel.style.left = `${rect.left}px`; panel.style.top = `${rect.top}px`;
+    dragHandle.setPointerCapture(event.pointerId); event.preventDefault();
+  });
+  dragHandle.addEventListener('pointermove', event => {
+    if (!drag) return;
+    const rect = panel.getBoundingClientRect();
+    panel.style.left = `${Math.max(8,Math.min(window.innerWidth - rect.width - 8,drag.left + event.clientX - drag.x))}px`;
+    panel.style.top = `${Math.max(8,Math.min(window.innerHeight - rect.height - 8,drag.top + event.clientY - drag.y))}px`;
+  });
+  const stopDrag = () => { drag = null; };
+  dragHandle.addEventListener('pointerup', stopDrag); dragHandle.addEventListener('pointercancel', stopDrag);
   panel.querySelectorAll('.folder-toggle').forEach(button => button.addEventListener('click', () => {
     const children = button.closest('.folder-node').querySelector(':scope > .folder-tree');
     const expanded = button.getAttribute('aria-expanded') !== 'true';

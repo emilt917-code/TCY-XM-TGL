@@ -2,10 +2,14 @@
 {% block title %}{{ v.title }} · 视频信息{% endblock %}
 {% block content %}
 {% import '_personal_rating.html' as personal_rating %}
+{% import '_video_navigation.html' as video_nav %}
 <div class="video-info-back">
   <a class="back-btn" href="{{ url_for('videos_page') }}{{ '?' + queue_query[1:] if queue_query else '' }}"><span class="ic" data-icon="ph:arrow-left"></span> 返回视频库</a>
+  {% if previous_video %}<a class="back-btn" id="video-info-previous" href="{{ url_for('video_info_page', video_id=previous_video.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}" title="按当前筛选与排序查看上一部"><span class="ic" data-icon="ph:caret-left"></span> 上一部</a>{% endif %}
+  {% if next_video %}<a class="back-btn" id="video-info-next" href="{{ url_for('video_info_page', video_id=next_video.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}" title="按当前筛选与排序查看下一部">下一部 <span class="ic" data-icon="ph:caret-right"></span></a>{% endif %}
   <a class="back-btn" href="{{ url_for('video_page', video_id=v.id) }}{{ '?' + queue_query[1:] if queue_query else '' }}#video-scraper"><span class="ic" data-icon="ph:sliders-horizontal"></span> 播放与资料设置</a>
 </div>
+{{ video_nav.navigation('info-organization', video_nav_data.folders, video_nav_data.folder, video_nav_data.recursive, video_nav_data.playlist, playlists, video_nav_data.smart, smart_folders, video_nav_data.queue_videos | length, video_nav_data.queue_videos | map(attribute='id') | list, video_nav_data.filters) }}
 <p class="hint">Esc=返回视频墙；从播放页按 Esc 会先回到本信息页，再按一次才回视频墙。</p>
 <article class="video-info-hero" style="--info-backdrop:url('/video_cover/{{ v.id }}')" id="video-info" data-vid="{{ v.id }}">
   <div class="video-info-hero-clip"><div class="video-info-hero-backdrop"></div></div>
