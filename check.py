@@ -433,6 +433,8 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/core/wallpaper.py", "def apply_wallpaper", "图片设桌面复用系统能力且不写原图"),
     ("tgl/web/templates/images.html", "tglImageContextMenu", "图片墙右键操作与GIF原文件播放"),
     ("tgl/web/templates/image_detail.html", "image-mode-actual", "静态图原始尺寸与GIF适应窗口可切换"),
+    ("tgl/web/templates/image_detail.html", "let preferFit = true", "静态图与GIF默认适应窗口"),
+    ("tgl/web/templates/image_detail.html", 'id="image-info-toggle"', "单图合集资料EXIF可折叠信息抽屉"),
     ("tgl/web/templates/home.html", "url_for('image_cover', image_id=image.id)", "首页三库都有真实预览图"),
     ("tgl/core/book_db.py", "CREATE TABLE IF NOT EXISTS books", "文件夹书籍独立表与旧库迁移"),
     ("tgl/core/book_db.py", "def natural_key", "漫画自然页序"),

@@ -45,7 +45,7 @@ def test_gif_wall_original_home_preview_and_detail_defaults(tmp_path):
     assert f'src="/image/{gif["id"]}/file"' in wall
     assert f'src="/image_cover/{static["id"]}"' in wall
     assert "let preferFit = true" in client.get(f"/image/{gif['id']}").get_data(as_text=True)
-    assert "let preferFit = false" in client.get(f"/image/{static['id']}").get_data(as_text=True)
+    assert "let preferFit = true" in client.get(f"/image/{static['id']}").get_data(as_text=True)
     home = client.get("/").get_data(as_text=True)
     assert f'/image_cover/{static["id"]}' in home
     assert 'data-target="2">0</span> 张图片' in home

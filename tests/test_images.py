@@ -181,6 +181,15 @@ def test_routes_settings_personal_detail_and_full_backup(image_setup):
     assert detail.status_code == 200
     assert 'id="image-open-lightbox"' in detail.text
     assert 'id="image-back"' in detail.text
+    # 静态图与 GIF 均默认适应窗口；信息默认折叠，全部原有表单仍保留。
+    assert 'class="image-original-button image-mode-fit"' in detail.text
+    assert 'id="image-mode-fit" aria-pressed="true"' in detail.text
+    assert 'id="image-mode-actual" aria-pressed="false"' in detail.text
+    assert 'id="image-properties" hidden' in detail.text
+    assert 'id="image-info-toggle"' in detail.text and 'id="image-info-close"' in detail.text
+    assert 'id="image-chrome-toggle"' in detail.text and 'id="image-chrome-restore"' in detail.text
+    assert 'let preferFit = true;' in detail.text
+    assert 'id="image-personal-form"' in detail.text and 'class="exif-details"' in detail.text
     assert client.get("/images?rating=not-a-number&format=pdf&orientation=wrong&year=bad").status_code == 200
     response = client.post(f"/image/{image_id}/meta", json={"title": "Personal", "rating": 5, "favorite": True, "notes": "backup me"})
     assert response.json["ok"] is True
