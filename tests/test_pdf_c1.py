@@ -179,9 +179,24 @@ def test_pdf_core_assets_serve_javascript_and_reader_opens_direct_new_tab(tmp_pa
     html = client.get(f"/book/{book['id']}").get_data(as_text=True)
     expected = f'/pdf/{book["id"]}/file?size={book["size_bytes"]}&amp;mtime={book["file_mtime"]}'
     assert f'id="pdf-open-external" href="{expected}" target="_blank" rel="noopener"' in html
-    assert '浏览器新页打开' in html
+    assert 'aria-label="浏览器新页打开"' in html
+    assert 'title="目录"' in html and 'title="当前页文本"' in html
+    assert f'"cover_status": "{book["cover_status"]}"' in html
     script = client.get('/static/pdf_reader.js').get_data(as_text=True)
     assert "/api/pdf_open_external/${cfg.id}" not in script
+    assert "cfg.cover_status !== 'ok'" in script
+
+
+def test_pdf_wasm_decoders_ship_and_reader_points_to_them(tmp_path):
+    # 扫描版 PDF 的 JBig2/JPEG2000 图像缺 wasm 解码器时会整页空白且不报错（2026-12-18 白页事故）。
+    root, tool, app = _setup(tmp_path)
+    client = app.test_client()
+    for name in ('jbig2.wasm', 'openjpeg.wasm', 'qcms_bg.wasm'):
+        response = client.get(f'/static/pdfjs/web/wasm/{name}')
+        assert response.status_code == 200 and response.data[:4] == b'\x00asm', name
+    script = client.get('/static/pdf_reader.js').get_data(as_text=True)
+    assert "wasmUrl: new URL('./pdfjs/web/wasm/', import.meta.url).href" in script
+    assert 'cache.has(1)' not in script
 
 
 def test_pdf_unreadable_root_does_not_mark_missing():

@@ -58,6 +58,8 @@ def c2_assets() -> str:
         "tgl/web/static/pdf_reader.js", "tgl/web/static/pdfjs/build/pdf.mjs", "tgl/web/static/pdfjs/build/pdf.worker.mjs",
         "tgl/web/static/pdfjs/LICENSE", "tgl/web/static/pdfjs/SOURCE.json",
         "tgl/web/static/pdfjs/web/cmaps/UniGB-UCS2-H.bcmap",
+        "tgl/web/static/pdfjs/web/wasm/jbig2.wasm", "tgl/web/static/pdfjs/web/wasm/openjpeg.wasm",
+        "tgl/web/static/pdfjs/web/wasm/qcms_bg.wasm", "tgl/web/static/pdfjs/web/wasm/LICENSE_JBIG2",
         "tgl/web/templates/_image_navigation.html", "tgl/web/templates/_media_pager.html",
         "tgl/web/templates/stats.html", "tgl/web/static/style.css",
         "tgl/web/static/chart.umd.min.js",
@@ -66,12 +68,17 @@ def c2_assets() -> str:
                if not (ROOT / f).exists() or (ROOT / f).stat().st_size == 0]
     if missing:
         raise AssertionError(f"缺失/空文件: {missing}")
-    tracked_required = ["tgl/web/static/pdfjs/build/pdf.mjs", "tgl/web/static/pdfjs/build/pdf.worker.mjs"]
+    tracked_required = ["tgl/web/static/pdfjs/build/pdf.mjs", "tgl/web/static/pdfjs/build/pdf.worker.mjs",
+                       "tgl/web/static/pdfjs/web/wasm/jbig2.wasm", "tgl/web/static/pdfjs/web/wasm/openjpeg.wasm",
+                       "tgl/web/static/pdfjs/web/wasm/qcms_bg.wasm"]
     tracked = subprocess.run(["git", "ls-files", "--error-unmatch", "--", *tracked_required],
                              cwd=ROOT, capture_output=True, text=True, timeout=30)
     if tracked.returncode != 0:
-        raise AssertionError("PDF.js 核心模块未进入 Git；本地 build/ 文件不能冒充可发布资源")
-    return f"{len(required)} 个资源齐，PDF.js 核心模块已纳入 Git"
+        raise AssertionError("PDF.js 核心模块/wasm 解码器未进入 Git；本地文件不能冒充可发布资源")
+    reader = (ROOT / "tgl/web/static/pdf_reader.js").read_text(encoding="utf-8")
+    if "wasmUrl" not in reader:
+        raise AssertionError("PDF 阅读器未配置 wasmUrl；扫描版 JBig2 页会整页空白")
+    return f"{len(required)} 个资源齐，PDF.js 核心模块与 wasm 解码器已纳入 Git"
 
 
 def c3_schema() -> str:

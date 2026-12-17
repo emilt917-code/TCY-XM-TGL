@@ -193,8 +193,10 @@ def test_reader_toolbar_states_and_book_favorite_style(book_setup):
     book = app_books.get_by_path(str(directory))
     client = app.test_client()
     html = client.get(f"/book/{book['id']}").get_data(as_text=True)
-    assert 'class="reader-toggle-label">双页：关</span>' in html
-    assert 'class="reader-toggle-label">缩略图：关</span>' in html
+    assert 'title="双页：关（仅单页模式）"' in html
+    assert 'title="页缩略图：关"' in html
+    assert 'reader-toggle-label' not in html
+    assert 'title="跳转到输入页码"' in html
     assert '单页和双页均生效' in html
     assert "连续纵向无需双页" in html
     assert "单页':'连续纵向'" in html

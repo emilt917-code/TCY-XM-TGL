@@ -25,6 +25,8 @@ const clamp = value => Math.max(1, Math.min(total, value));
 const isCurrent = token => token === generation && !!doc;
 const options = () => ({cMapUrl: new URL('./pdfjs/web/cmaps/', import.meta.url).href,
   cMapPacked: true, standardFontDataUrl: new URL('./pdfjs/web/standard_fonts/', import.meta.url).href,
+  // 扫描版 PDF 的 JBig2/JPEG2000 图像与 ICC 色彩依赖官方 wasm 解码器；缺省会整页空白而不报错。
+  wasmUrl: new URL('./pdfjs/web/wasm/', import.meta.url).href,
   disableAutoFetch: true, disableStream: true, isEvalSupported: false});
 
 function state(name, text) {
@@ -152,7 +154,7 @@ async function openPdf() {
   root.dataset.pdfState = 'ready';
   state('ready', `${networkMode === 'range' ? 'Range 按需读取' : '整文件回退（已显式标记）'} · 已传输 ${(networkBytes / 1048576).toFixed(2)}MiB`);
   await renderLayout();
-  if (!cache.has(1)) await makeCover();
+  if (cfg.cover_status !== 'ok') await makeCover();
 }
 async function makeCover() {
   const token = generation;

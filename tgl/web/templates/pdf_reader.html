@@ -7,15 +7,15 @@
     <div class="reader-title"><strong>{{ book.title }}</strong><span id="pdf-save-state">正在连接本地 PDF…</span></div>
     <div class="reader-tools pdf-controls">
       <button class="icon-btn" id="pdf-prev" title="上一页（←）" aria-label="上一页" disabled><span class="ic" data-icon="ph:caret-left"></span></button>
-      <form id="pdf-jump" class="reader-page-form"><input id="pdf-page" type="number" min="1" value="{{ book.current_page + 1 }}" aria-label="当前 PDF 页码" disabled><span id="pdf-total">/ {{ book.page_count or '?' }}</span><button class="b-gray" type="submit" disabled>跳转</button></form>
+      <form id="pdf-jump" class="reader-page-form"><input id="pdf-page" type="number" min="1" value="{{ book.current_page + 1 }}" aria-label="当前 PDF 页码" disabled><span id="pdf-total">/ {{ book.page_count or '?' }}</span><button class="icon-btn" type="submit" title="跳转到输入页码" aria-label="跳转到输入页码" disabled><span class="ic" data-icon="ph:caret-right"></span></button></form>
       <button class="icon-btn" id="pdf-next" title="下一页（→）" aria-label="下一页" disabled><span class="ic" data-icon="ph:caret-right"></span></button>
       <select id="pdf-mode" aria-label="PDF 阅读模式" title="单页或连续纵向" disabled><option value="single" {% if book.reader_mode=='single' %}selected{% endif %}>单页</option><option value="continuous" {% if book.reader_mode=='continuous' %}selected{% endif %}>连续纵向</option></select>
       <select id="pdf-fit" aria-label="PDF 适应方式" title="适合页面或适合宽度；手动缩放优先" disabled><option value="page" {% if book.fit_mode=='page' %}selected{% endif %}>适合页面</option><option value="width" {% if book.fit_mode=='width' %}selected{% endif %}>适合宽度</option></select>
       <button class="icon-btn" id="pdf-zoom-out" title="缩小" aria-label="缩小 PDF" disabled><span class="ic" data-icon="ph:magnifying-glass-minus"></span></button><span id="pdf-zoom-label">100%</span><button class="icon-btn" id="pdf-zoom-in" title="放大" aria-label="放大 PDF" disabled><span class="ic" data-icon="ph:magnifying-glass-plus"></span></button>
       <button class="icon-btn" id="pdf-rotate" title="顺时针旋转 90°，旋转设置保存在本书" aria-label="顺时针旋转 PDF" disabled><span class="ic" data-icon="ph:arrow-clockwise"></span></button>
-      <button class="b-gray" id="pdf-outline-toggle" aria-expanded="false" disabled>目录</button>
-      <button class="b-gray" id="pdf-text-toggle" aria-expanded="false" disabled>当前页文本</button>
-      <a class="b-gray" id="pdf-open-external" href="{{ url_for('pdf_file', book_id=book.id, size=book.size_bytes, mtime=book.file_mtime) }}" target="_blank" rel="noopener" title="在当前默认浏览器的新标签页使用内置 PDF 阅读器；不调用 PDF.js，不修改原文件">浏览器新页打开</a>
+      <button class="icon-btn" id="pdf-outline-toggle" title="目录" aria-label="目录" aria-expanded="false" disabled><span class="ic" data-icon="ph:list-numbers"></span></button>
+      <button class="icon-btn" id="pdf-text-toggle" title="当前页文本" aria-label="当前页文本" aria-expanded="false" disabled><span class="ic" data-icon="ph:text-t"></span></button>
+      <a class="icon-btn" id="pdf-open-external" href="{{ url_for('pdf_file', book_id=book.id, size=book.size_bytes, mtime=book.file_mtime) }}" target="_blank" rel="noopener" title="浏览器新页打开：PDF.js 解析失败或超大文件时，改用当前默认浏览器的内置 PDF 阅读器；不修改原文件" aria-label="浏览器新页打开"><span class="ic" data-icon="ph:arrow-square-out"></span></a>
     </div>
   </header>
   {% if reading_list %}<nav class="reader-book-nav" aria-label="阅读列表续读"><span>按显式阅读列表顺序</span><span>{% if next_book %}<a id="pdf-next-book" href="{{ url_for('book_reader', book_id=next_book.id, reading_list=reading_list) }}">下一本：{{ next_book.title }} →</a>{% else %}已到阅读列表末本{% endif %}</span></nav>{% endif %}
@@ -27,7 +27,7 @@
   <div class="pdf-drawer-scrim" id="pdf-drawer-scrim" hidden></div>
 </section>
 <script type="application/json" id="pdf-reader-config">{{ {
-  'id': book.id, 'page_count': book.page_count, 'current_page': book.current_page + 1,
+  'id': book.id, 'page_count': book.page_count, 'current_page': book.current_page + 1, 'cover_status': book.cover_status,
   'source': {'size_bytes': book.size_bytes, 'file_mtime': book.file_mtime},
   'settings': {'reader_mode': book.reader_mode, 'fit_mode': book.fit_mode, 'reader_rotation': book.reader_rotation},
   'max_bytes': 402653184, 'max_pages': 50000, 'range_timeout_ms': 20000,

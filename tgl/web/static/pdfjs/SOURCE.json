@@ -3,6 +3,6 @@
   "version": "v6.5.438",
   "source": "https://github.com/mozilla/pdf.js/releases/download/v6.5.438/pdfjs-6.5.438-dist.zip",
   "zip_sha256": "fcbe9ba21d9911843e3502adc178a7f549a524a4055f887bedc942e5490c6ba1",
-  "files": 188,
-  "notes": "Only runtime core, cmaps and standard fonts; no viewer examples, source maps, browser or Node runtime."
+  "files": 200,
+  "notes": "Only runtime core, cmaps, standard fonts and the wasm image decoders (JBig2, OpenJPEG, QCMS) with their licenses; no viewer examples, source maps, JS no-wasm fallbacks, QuickJS, browser or Node runtime. The wasm decoders were added 2026-12-18: without wasmUrl scanned JBig2 pages render blank without any error."
 }
