@@ -5,7 +5,7 @@
 {% block content %}
 <section class="page-head">
   <div><h1>漫画与 PDF 书架 <span class="muted">文件夹 / CBZ / PDF</span></h1><p class="hint">文件夹与 CBZ 共用阅读进度；PDF 使用本地 PDF.js 按需渲染，原文件只读，CBR 仅系统外部打开。</p></div>
-  <div class="opsrow"><a class="b-gray" href="{{ url_for('images_page') }}"><span class="ic" data-icon="ph:images"></span> 单图墙</a><a class="b-gray" href="{{ url_for('settings_page') }}#settings-image"><span class="ic" data-icon="ph:gear-six"></span> 图片设置</a></div>
+  <div class="opsrow"><a class="b-gray" href="{{ url_for('settings_page') }}#settings-image"><span class="ic" data-icon="ph:gear-six"></span> 图片设置</a></div>
 </section>
 <nav class="image-view-tabs" aria-label="图片库视图"><a href="{{ url_for('images_page') }}">单图</a><a class="active" href="{{ url_for('books_page') }}">漫画书架</a></nav>
 {{ image_organization.panel('books', 'book-filter-form') }}

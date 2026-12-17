@@ -7,7 +7,6 @@
   <div><h1>图片库 <span class="muted">静态图 / 动图</span></h1><p class="hint">只读索引 JPG / PNG / WebP / GIF；原图不写，缩略图与 EXIF 缓存在工具目录。</p></div>
   <div class="opsrow">
     <a class="b-gray" href="{{ url_for('image_slideshow') }}{% if query_string %}?{{ query_string }}{% endif %}" title="按当前完整筛选顺序播放单图；不包含漫画/PDF，后台标签页不自动切换"><span class="ic" data-icon="ph:slideshow"></span> 幻灯片</a>
-    <a class="b-blue" href="{{ url_for('books_page') }}" title="文件夹漫画书架：按目录成书、阅读进度与每本阅读方式"><span class="ic" data-icon="ph:books"></span> 漫画书架</a>
     <button class="b-green" id="image-scan-start" {% if scan.running %}disabled{% endif %} title="递归读取设置中的图片根目录，只更新变化文件；不会写入原目录"><span class="ic" data-icon="ph:arrows-clockwise"></span> 扫描图片</button>
     <button class="b-danger" id="image-scan-stop" {% if not scan.running %}disabled{% endif %}><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
     <a class="b-gray" href="{{ url_for('settings_page') }}#settings-image" title="配置只读扫描根、分页与缩略图缓存"><span class="ic" data-icon="ph:gear-six"></span> 图片设置</a>

@@ -159,6 +159,20 @@ def test_book_routes_reader_source_boundary_and_progress(book_setup):
     assert client.get(f"/book/{book['id']}/page/1").status_code == 404
 
 
+def test_image_view_switch_is_not_duplicated_in_page_header(book_setup):
+    root, tool, *_ = book_setup
+    app = create_app(str(tool / "nav.sqlite"), str(tool / "nav-settings.json"))
+    app.config["SETTINGS"].update(image_scan_roots=[str(root)])
+    client = app.test_client()
+    for path, active in (("/images", "/images"), ("/books", "/books")):
+        html = client.get(path).get_data(as_text=True)
+        header = html.split('<section class="page-head">', 1)[1].split('</section>', 1)[0]
+        assert 'href="/images"' not in header and 'href="/books"' not in header
+        nav = html.split('<nav class="image-view-tabs"', 1)[1].split('</nav>', 1)[0]
+        assert nav.count('href="/images"') == 1 and nav.count('href="/books"') == 1
+        assert f'href="{active}">' in nav and nav.count('class="active"') == 1
+
+
 def test_old_database_gets_book_schema_without_replacing_existing_images(book_setup):
     root, tool, db, idb, bdb, settings = book_setup
     directory = _book(root, "旧书")
