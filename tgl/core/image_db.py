@@ -243,6 +243,19 @@ class ImageDB:
         if filters.get("tag"):
             where.append("EXISTS (SELECT 1 FROM json_each(CASE WHEN tags_manual!='' THEN tags_manual ELSE tags END) jt WHERE lower(jt.value)=lower(?))")
             params.append(filters["tag"])
+        from tgl.core.image_organization import tag_filters
+        for key in ("tags", "tags_not"):
+            if filters.get(key):
+                clause, values = tag_filters(filters[key], "tags_not" if key == "tags_not" else filters.get("tag_mode", "and"))
+                where.append(clause)
+                params.extend(values)
+        if filters.get("tag_namespace"):
+            where.append("EXISTS (SELECT 1 FROM json_each(CASE WHEN tags_manual!='' THEN tags_manual ELSE tags END) jt WHERE lower(jt.value) LIKE lower(?))")
+            params.append(filters["tag_namespace"] + ":%")
+        for key, kind in (("collection", "collection"), ("reading_list", "reading")):
+            if filters.get(key):
+                where.append("EXISTS (SELECT 1 FROM image_collections oc JOIN image_collection_items oi ON oi.collection_id=oc.id WHERE oc.id=? AND oc.target='images' AND oc.kind=? AND oi.item_type='image' AND oi.item_id=images.id)")
+                params.extend([int(filters[key]), kind])
         return " AND ".join(where), params
 
     def list(self, filters=None, page=1, per_page=60, folder_prefix="", recursive=True):

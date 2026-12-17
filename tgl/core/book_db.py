@@ -309,14 +309,33 @@ class BookDB:
             where.append("completed=0 AND (current_page>0 OR last_read_at>0)")
         elif filters.get("reading") == "completed":
             where.append("completed=1")
+        from tgl.core.image_organization import tag_filters
+        for key in ("tags", "tags_not"):
+            if filters.get(key):
+                clause, values = tag_filters(filters[key], "tags_not" if key == "tags_not" else filters.get("tag_mode", "and"), expression="tags_manual")
+                where.append(clause)
+                params.extend(values)
+        if filters.get("collection"):
+            where.append("EXISTS (SELECT 1 FROM image_collections oc JOIN image_collection_items oi ON oi.collection_id=oc.id WHERE oc.id=? AND oc.target='books' AND oc.kind='collection' AND oi.item_type='book' AND oi.item_id=books.id)")
+            params.append(int(filters["collection"]))
+        if filters.get("reading_list"):
+            where.append("EXISTS (SELECT 1 FROM image_collections oc JOIN image_collection_items oi ON oi.collection_id=oc.id WHERE oc.id=? AND oc.target='books' AND oc.kind='reading' AND oi.item_type='book' AND oi.item_id=books.id)")
+            params.append(int(filters["reading_list"]))
         orders = {"recent": "last_read_at DESC,title COLLATE NOCASE ASC", "name": "COALESCE(NULLIF(title_manual,''),title) COLLATE NOCASE ASC",
                   "rating": "rating DESC,title COLLATE NOCASE ASC", "pages": "page_count DESC,title COLLATE NOCASE ASC"}
         order = orders.get(filters.get("sort"), orders["recent"])
+        where_params = list(params)
+        if filters.get("reading_list"):
+            order = "(SELECT oi.position FROM image_collection_items oi WHERE oi.collection_id=? AND oi.item_type='book' AND oi.item_id=books.id) ASC"
+            params_for_order = [int(filters["reading_list"])]
+        else:
+            params_for_order = []
         sql = f"SELECT * FROM books WHERE {' AND '.join(where)} ORDER BY {order}"
+        params = [*params, *params_for_order]
         if page is not None:
             page = max(1, int(page))
             per_page = max(12, min(500, int(per_page)))
-            total = int(self.conn.fetchone(f"SELECT COUNT(*) n FROM books WHERE {' AND '.join(where)}", params)["n"])
+            total = int(self.conn.fetchone(f"SELECT COUNT(*) n FROM books WHERE {' AND '.join(where)}", where_params)["n"])
             rows = self.conn.fetchall(sql + " LIMIT ? OFFSET ?", (*params, per_page, (page - 1) * per_page))
             return [self._dict(row) for row in rows], total
         return [self._dict(r) for r in self.conn.fetchall(sql, params)]

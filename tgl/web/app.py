@@ -46,6 +46,7 @@ from tgl.core.image_db import ImageDB
 from tgl.core.image_scanner import ImageScanRunner
 from tgl.core.image_thumbs import ImageThumbRunner
 from tgl.core.book_db import BookDB, natural_key
+from tgl.core.image_organization import ImageOrganization
 from tgl.core.book_covers import BookCoverRunner
 
 _scan_runner: ScanRunner | None = None
@@ -305,12 +306,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     video_proxy_runner = VideoProxyRunner(vdb, data_file, settings)
     idb = ImageDB(db.conn)
     bdb = BookDB(db.conn)
+    iorg = ImageOrganization(db.conn, idb, bdb)
     image_scan_runner = ImageScanRunner(idb, settings, data_file, book_db=bdb)
     image_thumb_runner = ImageThumbRunner(idb, settings, data_file)
     book_cover_runner = BookCoverRunner(bdb, data_file, settings)
     app.config["BOOK_DB"] = bdb
     app.config["BOOK_COVER_RUNNER"] = book_cover_runner
     app.config["IMAGE_DB"] = idb
+    app.config["IMAGE_ORGANIZATION"] = iorg
     app.config["IMAGE_SCAN_RUNNER"] = image_scan_runner
     app.config["IMAGE_THUMB_RUNNER"] = image_thumb_runner
     ensure_thumbnail_cache_version(settings, vdb)
@@ -767,7 +770,19 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     def _image_filters(params):
         result = {key: params.get(key, "").strip() for key in
-                  ("q", "format", "orientation", "aspect", "resolution", "year", "rating", "favorite", "tag", "sort", "folder", "recursive")}
+                  ("q", "format", "orientation", "aspect", "resolution", "year", "rating", "favorite", "tag", "sort", "folder", "recursive", "collection")}
+        for key in ("tags", "tags_not"):
+            values = params.getlist(key) if hasattr(params, "getlist") else [params.get(key, "")]
+            result[key] = [value.strip() for value in ",".join(values).split(",") if value.strip()][:20]
+            from tgl.core.image_organization import clean_tags
+            try:
+                result[key] = clean_tags(result[key], limit=20)
+            except ValueError:
+                result[key] = []
+        result["tag_mode"] = "or" if params.get("tag_mode") == "or" else ""
+        result["tag_namespace"] = params.get("tag_namespace", "").strip()[:40]
+        if not re.fullmatch(r"[^\s:：]{1,40}", result["tag_namespace"]):
+            result["tag_namespace"] = ""
         if result["format"].lower() not in {"", "jpg", "jpeg", "png", "webp", "gif"}:
             result["format"] = ""
         else:
@@ -787,20 +802,146 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError:
                 result["rating"] = ""
         result["favorite"] = "1" if result["favorite"] == "1" else ""
+        if result["collection"] and not result["collection"].isdigit():
+            result["collection"] = "0"
         result["recursive"] = "0" if result["recursive"] == "0" else ""
         if result["sort"] not in image_sort_options:
             result["sort"] = ""
         return result
 
     def _image_query(filters, page):
-        values = {key: value for key, value in filters.items() if value}
+        values = {key: value for key, value in filters.items() if value and not (key == "tag_mode" and value == "and")}
         if page > 1:
             values["page"] = page
-        return urlencode(values)
+        return urlencode(values, doseq=True)
+
+    @app.context_processor
+    def _image_organization_context():
+        if request.endpoint not in {"images_page", "books_page"}:
+            return {}
+        target = "books" if request.endpoint == "books_page" else "images"
+        return {"image_collections": iorg.list_collections(target),
+                "image_reading_lists": iorg.list_collections("books", "reading"),
+                "image_smart_folders": iorg.smart_folders(target)}
+
+    @app.route("/api/image_collections", methods=["POST"])
+    def api_image_collection_create():
+        data = request.get_json(silent=True) or {}
+        try:
+            collection_id = iorg.create_collection(data.get("name"), data.get("target", "images"), data.get("kind", "collection"))
+            oplog.log("IMAGE-COLLECTION", f"创建 #{collection_id} {data.get('target')} {data.get('kind')}")
+            return jsonify({"ok": True, "id": collection_id, "message": "已创建虚拟组织，不移动原文件"})
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/image_collections/<int:collection_id>", methods=["PATCH", "DELETE"])
+    def api_image_collection_update(collection_id):
+        try:
+            if request.method == "DELETE":
+                removed = iorg.delete_collection(collection_id)
+                oplog.log("IMAGE-COLLECTION", f"删除虚拟组织 #{collection_id}，未删除媒体")
+                return jsonify({"ok": True, "message": f"已删除{removed['name']}；原媒体及个人资料保留"})
+            current = iorg.rename_collection(collection_id, (request.get_json(silent=True) or {}).get("name"))
+            oplog.log("IMAGE-COLLECTION", f"重命名 #{collection_id}")
+            return jsonify({"ok": True, "collection": current})
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/image_collections/<int:collection_id>/items", methods=["POST", "DELETE"])
+    def api_image_collection_items(collection_id):
+        data = request.get_json(silent=True) or {}
+        target = data.get("target", "images")
+        try:
+            if request.method == "DELETE":
+                removed = iorg.remove_item(collection_id, target, data.get("item_id"))
+                result = {"ok": True, "removed": removed, "message": "已从虚拟组织移除，未删除媒体"}
+            else:
+                result = {"ok": True, **iorg.add_items(collection_id, target, data.get("item_ids") or []), "message": "已加入虚拟组织"}
+            oplog.log("IMAGE-COLLECTION-ITEM", f"#{collection_id} {request.method} {target} {len(data.get('item_ids') or [data.get('item_id')])} 项")
+            return jsonify(result)
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/image_collections/<int:collection_id>/reorder", methods=["POST"])
+    def api_image_collection_reorder(collection_id):
+        data = request.get_json(silent=True) or {}
+        try:
+            moved = iorg.reorder(collection_id, data.get("target", "books"), int(data.get("item_id")), data.get("direction"))
+            oplog.log("IMAGE-READING-ORDER", f"#{collection_id} 书籍 {data.get('item_id')} {data.get('direction')}")
+            return jsonify({"ok": True, "moved": moved, "message": "阅读顺序已保存" if moved else "已在列表边界"})
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/image_smart_folders", methods=["POST"])
+    def api_image_smart_folder_create():
+        data = request.get_json(silent=True) or {}
+        try:
+            folder_id = iorg.create_smart_folder(data.get("name"), data.get("target", "images"), data.get("filters") or {})
+            oplog.log("IMAGE-SMART-FOLDER", f"保存 #{folder_id} 当前筛选")
+            return jsonify({"ok": True, "id": folder_id, "message": "已保存当前筛选；规则匹配，不复制图片"})
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/image_smart_folders/<int:folder_id>", methods=["DELETE"])
+    def api_image_smart_folder_delete(folder_id):
+        removed = iorg.delete_smart_folder(folder_id)
+        if not removed:
+            return jsonify({"ok": False, "message": "智能筛选不存在"}), 404
+        oplog.log("IMAGE-SMART-FOLDER", f"删除 #{folder_id}")
+        return jsonify({"ok": True, "message": "已删除智能筛选，不影响媒体与标签"})
+
+    @app.route("/api/image_batch", methods=["POST"])
+    def api_image_batch():
+        from werkzeug.datastructures import MultiDict
+        data = request.get_json(silent=True) or {}
+        try:
+            ids = data.get("image_ids") or []
+            if data.get("scope") == "filtered":
+                filters = _image_filters(MultiDict(data.get("filters") or {}))
+                ids, total = _image_list(filters, 1, 5000)
+                if total > 5000:
+                    raise ValueError(f"当前筛选共 {total} 张，超过 5000 张安全上限，请缩小范围")
+                ids = [image["id"] for image in ids]
+            operation = data.get("operation")
+            value = data.get("value")
+            if operation in {"favorite_on", "favorite_off"}:
+                value = operation == "favorite_on"
+                operation = "favorite"
+            result = iorg.batch(ids, operation, value, data.get("request_id"))
+            oplog.log("IMAGE-BATCH", f"{operation} 成功 {result['succeeded']} 失败 {result['failed']} 批 {result['batch_id']}")
+            return jsonify({"ok": True, **result, "message": f"成功 {result['succeeded']} 项，失败 {result['failed']} 项"})
+        except (ValueError, TypeError) as exc:
+            oplog.log("IMAGE-BATCH", f"请求拒绝 {data.get('operation')} {exc}")
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/api/image_batch/<batch_id>/undo", methods=["POST"])
+    def api_image_batch_undo(batch_id):
+        try:
+            result = iorg.undo(batch_id)
+            oplog.log("IMAGE-BATCH-UNDO", f"{batch_id} 还原 {result['undone']} 跳过 {result['skipped']}")
+            return jsonify({"ok": True, **result, "message": f"已还原 {result['undone']} 个字段；后续有修改的 {result['skipped']} 项已跳过"})
+        except (ValueError, TypeError) as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+
+    @app.route("/image_slideshow")
+    def image_slideshow():
+        filters = _image_filters(request.args)
+        items, total = _image_list(filters, 1, 5000)
+        slides = [{"id": image["id"], "title": image["title"], "url": url_for("image_file", image_id=image["id"]), "detail": url_for("image_page", image_id=image["id"])} for image in items]
+        return render_template("image_slideshow.html", slides=slides, total=total, back=_image_query(filters, 1),
+                               version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/books")
     def books_page():
-        filters = {key: request.args.get(key, "").strip() for key in ("q", "reading", "rating", "favorite", "sort", "kind")}
+        filters = {key: request.args.get(key, "").strip() for key in ("q", "reading", "rating", "favorite", "sort", "kind", "collection", "reading_list")}
+        for key in ("tags", "tags_not"):
+            filters[key] = [value.strip() for value in ",".join(request.args.getlist(key)).split(",") if value.strip()][:20]
+            from tgl.core.image_organization import clean_tags
+            try:
+                filters[key] = clean_tags(filters[key], limit=20)
+            except ValueError:
+                filters[key] = []
+        filters["tag_mode"] = "or" if request.args.get("tag_mode") == "or" else ""
         if filters["reading"] not in {"", "unread", "reading", "completed", "error"}:
             filters["reading"] = ""
         if filters["sort"] not in {"", "name", "rating", "pages"}:
@@ -811,6 +952,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError:
                 filters["rating"] = ""
         filters["favorite"] = "1" if filters["favorite"] == "1" else ""
+        for key in ("collection", "reading_list"):
+            if filters[key] and not filters[key].isdigit():
+                filters[key] = "0"
         if filters["kind"] not in {"", "folder", "cbz", "cbr", "pdf"}:
             filters["kind"] = ""
         try:
@@ -824,8 +968,15 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return redirect(url_for("books_page", **filters, page=pages))
         pager_qs = {key: value for key, value in filters.items() if value}
         page_info = {"page": page, "total_pages": pages, "total": total, "page_size": per_page}
+        try:
+            reading_collection = iorg.collection(filters["reading_list"]) if filters["reading_list"] else None
+            if reading_collection and (reading_collection["target"] != "books" or reading_collection["kind"] != "reading"):
+                reading_collection = None
+        except ValueError:
+            reading_collection = None
         return render_template("books.html", items=items, total=total, filters=filters,
                                page=page, pages=pages, pager_qs=pager_qs, page_info=page_info,
+                               reading_collection=reading_collection,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     def _book_source(book, page):
@@ -855,20 +1006,33 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not book or book["status"] not in {"active", "error"}:
             return redirect(url_for("books_page"))
         if book["kind"] == "pdf":
-            return render_template("pdf_reader.html", book=book, version=tgl.VERSION, author=tgl.AUTHOR)
+            try:
+                reading_list = max(0, int(request.args.get("reading_list", 0)))
+            except ValueError:
+                reading_list = 0
+            siblings = bdb.list({"reading_list": reading_list}) if reading_list else []
+            index = next((i for i, item in enumerate(siblings) if item["id"] == book_id), -1)
+            next_book = siblings[index + 1] if 0 <= index < len(siblings) - 1 else None
+            return render_template("pdf_reader.html", book=book, reading_list=reading_list, next_book=next_book,
+                                   version=tgl.VERSION, author=tgl.AUTHOR)
         try:
             start_page = int(request.args.get("page", book["current_page"] + 1))
         except ValueError:
             start_page = book["current_page"] + 1
         start_page = max(1, min(book["page_count"], start_page))
-        siblings = sorted(bdb.list({"q": ""}), key=lambda item: natural_key(item["title"]))
-        siblings = [item for item in siblings if item["parent_path"] == book["parent_path"]]
+        try:
+            reading_list = max(0, int(request.args.get("reading_list", 0)))
+        except ValueError:
+            reading_list = 0
+        siblings = bdb.list({"reading_list": reading_list}) if reading_list else sorted(bdb.list({"q": ""}), key=lambda item: natural_key(item["title"]))
+        if not reading_list:
+            siblings = [item for item in siblings if item["parent_path"] == book["parent_path"]]
         index = next((i for i, item in enumerate(siblings) if item["id"] == book_id), -1)
         previous_book = siblings[index - 1] if index > 0 else None
         next_book = siblings[index + 1] if index >= 0 and index + 1 < len(siblings) else None
         return render_template("book_reader.html", book=book, start_page=start_page,
                                page_names=[os.path.basename(path) for path in book["pages"]],
-                               previous_book=previous_book, next_book=next_book,
+                               previous_book=previous_book, next_book=next_book, reading_list=reading_list,
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     @app.route("/book/<int:book_id>/page/<int:page>")
@@ -1150,8 +1314,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 if next_items:
                     next_link = url_for("image_page", image_id=next_items[0]["id"], **filters, page=current_page + 1)
         return render_template("image_detail.html", image=image, previous_link=previous_link, next_link=next_link,
-                               back=_image_query(filters, current_page),
-                               version=tgl.VERSION, author=tgl.AUTHOR)
+                               back=_image_query(filters, current_page), memberships=iorg.memberships("images", image_id),
+                               collections=iorg.list_collections("images"), version=tgl.VERSION, author=tgl.AUTHOR)
 
     def _image_source(image):
         if not image:
@@ -4149,6 +4313,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                    "video_smart_folders": vdb.smart_folders(),
                    "images": idb.export_personal(),
                    "books": bdb.export_personal(),
+                   **iorg.export_data(),
                    "settings": {k: settings.get(k) for k in
                                 ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                  "port", "cover_exts", "active_library", "video_scan_roots",
@@ -4382,6 +4547,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                                     payload.get("video_smart_folders") or [], by_video_path)
         image_result = idb.restore_personal(payload.get("images") or [])
         book_result = bdb.restore_personal(payload.get("books") or [])
+        image_organization_result = iorg.restore_data(payload.get("image_collections") or [], payload.get("image_smart_folders") or [])
+        oplog.log("IMAGE-ORGANIZATION-IMPORT", f"合集 {image_organization_result['collections']} 项 {image_organization_result['items']} 智能筛选 {image_organization_result['smart_folders']} 未匹配 {image_organization_result['missing']}")
         oplog.log("FULL-IMPORT", f"导入更新游戏 {updated} 款 + 视频 {video_updated} 部 + 图片 {image_result['updated']} 张 + 书籍 {book_result['updated']} 本 + 书签 {bookmark_result['imported']} 条（游戏未匹配 {len(missing)}，视频未匹配 {video_missing}，图片未匹配 {image_result['missing']}，书籍未匹配 {book_result['missing']}；path 兑底番号 {matched_by_code}）")
         msg = f"导入完成：更新游戏 {updated} 款 + 视频 {video_updated} 部 + 图片 {image_result['updated']} 张 + 书籍 {book_result['updated']} 本 + 书签 {bookmark_result['imported']} 条 + 播放列表 {collection_result['playlists']} 个 + 播放profile {profile_result['profiles']} 个"
         if matched_by_code:
@@ -4390,6 +4557,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             msg += " + 全局设置（含扫描根目录/白名单/MTool/cookie）"
         if missing or video_missing:
             msg += f"（游戏 {len(missing)} 款、视频 {video_missing} 部在本库未找到，多为不同机器的库）"
+        msg += f" + 图片合集 {image_organization_result['collections']} 个/引用 {image_organization_result['items']} 项 + 智能筛选 {image_organization_result['smart_folders']} 个"
         msg += "；导入前数据库/设置/同名封面已备份到 import_full_backup"
         return jsonify({"ok": True, "message": msg})
 

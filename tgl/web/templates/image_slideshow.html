@@ -1,0 +1,69 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>单图幻灯片 — TGL</title><link rel="icon" href="{{ url_for('static',filename='favicon.svg') }}"><link rel="stylesheet" href="{{ url_for('static',filename='style.css') }}"><link rel="stylesheet" href="{{ url_for('static',filename='image_organization.css') }}"></head><body class="library-image">
+<main class="image-slideshow" id="image-slideshow">
+  <header class="slideshow-toolbar" aria-label="单图幻灯片控制">
+    <a class="b-gray" id="slideshow-back" href="{{ url_for('images_page') }}{% if back %}?{{ back }}{% endif %}">返回图片墙</a>
+    <button type="button" class="b-gray" id="slideshow-previous" aria-label="上一张" title="上一张（←）">←</button>
+    <button type="button" class="b-blue" id="slideshow-play" aria-pressed="false" title="播放/暂停（空格）">播放</button>
+    <button type="button" class="b-gray" id="slideshow-next" aria-label="下一张" title="下一张（→）">→</button>
+    <label>间隔<select id="slideshow-interval" aria-label="自动播放间隔"><option value="3">3 秒</option><option value="5" selected>5 秒</option><option value="10">10 秒</option><option value="30">30 秒</option></select></label>
+    <label><input type="checkbox" id="slideshow-random">随机</label>
+    <button type="button" class="b-gray" id="slideshow-fullscreen" title="请求浏览器全屏（F）；浏览器可能要求用户手势">全屏</button>
+    <a class="b-gray" id="slideshow-detail" href="{{ url_for('images_page') }}" target="_blank" rel="noopener">当前图片详情</a>
+  </header>
+  <div class="slideshow-stage" id="slideshow-stage">{% if slides %}<img id="slideshow-image" alt=""><div id="slideshow-error" role="status"></div>{% else %}<section class="slideshow-empty"><h1>当前筛选没有可播放的单图</h1><p>漫画、CBZ 和 PDF 请使用独立阅读列表，不与单图幻灯片混播。</p><a class="b-blue" href="{{ url_for('images_page') }}{% if back %}?{{ back }}{% endif %}">返回调整筛选</a></section>{% endif %}</div>
+  <footer class="slideshow-status" id="slideshow-status">共 {{ total }} 张；顺序来自服务端完整筛选，最多 5000 张。初始暂停，点击播放后按间隔切换；后台标签页自动暂停，返回后不自动恢复。</footer>
+</main>
+<script type="application/json" id="slideshow-data">{{ slides|tojson }}</script>
+<script src="{{ url_for('static',filename='image_organization.js') }}"></script>
+<script>
+(() => {
+  const slides = JSON.parse(document.getElementById('slideshow-data').textContent);
+  if (!slides.length) return;
+  const image = document.getElementById('slideshow-image'), status = document.getElementById('slideshow-status');
+  const notify = text => { status.textContent = text; };
+  const play = document.getElementById('slideshow-play'), random = document.getElementById('slideshow-random'), interval = document.getElementById('slideshow-interval');
+  let index = 0, timer = 0, pausedByVisibility = false;
+  const storageKey = 'tgl-image-slideshow-v1:' + location.search;
+  try {
+    const state = JSON.parse(sessionStorage.getItem(storageKey) || '{}');
+    index = slides.findIndex(slide => slide.id === Number(state.id));
+    if (index < 0) index = 0;
+    const preferences = JSON.parse(localStorage.getItem('tgl-image-slideshow-preferences-v1') || '{}');
+    if (['3','5','10','30'].includes(String(preferences.interval))) interval.value = String(preferences.interval);
+    random.checked = preferences.random === true;
+  } catch (_) { index = 0; }
+  function save() {
+    try { sessionStorage.setItem(storageKey, JSON.stringify({id:slides[index].id}));localStorage.setItem('tgl-image-slideshow-preferences-v1',JSON.stringify({interval:interval.value,random:random.checked})); } catch (_) {}
+  }
+  function render() {
+    clearTimeout(timer); timer = 0;
+    const slide = slides[index]; image.src = slide.url; image.alt = slide.title;
+    document.getElementById('slideshow-detail').href = slide.detail;
+    document.getElementById('slideshow-previous').disabled = index <= 0 && !random.checked;
+    document.getElementById('slideshow-next').disabled = index >= slides.length - 1 && !random.checked;
+    document.getElementById('slideshow-error').textContent = '';
+    status.textContent = `${index+1} / ${slides.length} · ${slide.title}`;
+    save();
+    if (play.getAttribute('aria-pressed') === 'true' && !document.hidden) timer = setTimeout(() => step(1, true), Number(interval.value)*1000);
+  }
+  function step(delta, automatic=false) {
+    if (automatic && (document.hidden || play.getAttribute('aria-pressed') !== 'true')) return;
+    if (random.checked && slides.length > 1) { let next=index;while(next===index)next=Math.floor(Math.random()*slides.length);index=next; }
+    else { const next=index+delta;if(next<0||next>=slides.length){if(automatic)pause('已到队列边界，自动暂停。');return;}index=next; }
+    render();
+  }
+  function pause(note='已暂停。') {
+    clearTimeout(timer);timer=0;play.setAttribute('aria-pressed','false');play.textContent='播放';status.textContent += ` · ${note}`;
+  }
+  function resume() { if(document.hidden)return;play.setAttribute('aria-pressed','true');play.textContent='暂停';render(); }
+  play.addEventListener('click',()=>play.getAttribute('aria-pressed')==='true'?pause():resume());
+  document.getElementById('slideshow-previous').addEventListener('click',()=>step(-1));
+  document.getElementById('slideshow-next').addEventListener('click',()=>step(1));
+  interval.addEventListener('change',render);random.addEventListener('change',render);
+  image.addEventListener('error',()=>{pause('当前图片读取失败，可手动切换或打开详情核对。');document.getElementById('slideshow-error').textContent='图片无法读取，未跳过或删除源文件。';document.getElementById('slideshow-error').className='slideshow-error';});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){pausedByVisibility=play.getAttribute('aria-pressed')==='true';pause('后台标签页已自动暂停。');}else if(pausedByVisibility){pausedByVisibility=false;status.textContent+=' 返回后保持暂停，请手动继续。';}});
+  document.addEventListener('keydown',event=>{if(event.ctrlKey||event.metaKey||event.altKey||event.isComposing||['INPUT','SELECT','TEXTAREA'].includes(document.activeElement.tagName))return;if(event.key==='ArrowLeft'){event.preventDefault();step(-1);}else if(event.key==='ArrowRight'){event.preventDefault();step(1);}else if(event.key===' '){event.preventDefault();play.click();}else if(event.key.toLowerCase()==='f'){event.preventDefault();document.getElementById('slideshow-fullscreen').click();}});
+  document.getElementById('slideshow-fullscreen').addEventListener('click',async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else if(document.documentElement.requestFullscreen)await document.documentElement.requestFullscreen();else notify('此浏览器不支持页面全屏，请使用浏览器缩放。');}catch(error){notify('全屏请求未获浏览器允许：'+error.message);}});
+  render();
+})();
+</script></body></html>

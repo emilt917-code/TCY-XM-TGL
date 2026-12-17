@@ -28,6 +28,10 @@
     <p class="hint image-viewer-help">GIF 默认适应窗口并自动播放，静态图默认原始尺寸；可用上方按钮切换。点击查看灯箱，+ / − 缩放、0 适应窗口、1:1 原始像素，放大后可拖动。右键图片可设桌面、打开目录或复制路径；Ctrl+右键保留浏览器菜单。原图只读。</p>
   </section>
   <aside class="glass image-properties">
+    <h2>虚拟合集</h2>
+    <p class="hint">人工归入；与物理目录和标签不同，不移动文件。</p>
+    <div class="image-collection-memberships">{% for collection in memberships %}<a href="{{ url_for('images_page', collection=collection.id) }}">{{ collection.name }}</a>{% else %}<span class="hint">尚未加入合集</span>{% endfor %}</div>
+    <form id="image-collection-form" class="opsrow"><select id="image-detail-collection" aria-label="加入虚拟合集"><option value="">选择合集</option>{% for collection in collections %}<option value="{{ collection.id }}">{{ collection.name }}</option>{% endfor %}</select><button type="submit" class="b-gray">加入合集</button></form>
     <h2>个人资料</h2>
     <form id="image-personal-form">
       <label class="flabel" for="image-title">个人标题<span class="hint">留空使用原文件名；不影响源文件</span></label>
@@ -125,6 +129,12 @@
   lightboxImage.addEventListener('pointerup', stopDrag); lightboxImage.addEventListener('pointercancel', stopDrag);
   dialog.addEventListener('click', event => { if (event.target === dialog || event.target === stage) dialog.close(); });
   dialog.addEventListener('close', () => { drag = null; fitZoom(); });
+  document.getElementById('image-collection-form').addEventListener('submit', async event => {
+    event.preventDefault();const button=event.currentTarget.querySelector('button');const collectionId=document.getElementById('image-detail-collection').value;
+    if(!collectionId){notify('请先选择虚拟合集；可在图片墙的虚拟合集面板创建。',true);return;}button.disabled=true;
+    try{const response=await fetch(`/api/image_collections/${collectionId}/items`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({target:'images',item_ids:[{{ image.id }}]})});const data=await response.json();if(!response.ok||!data.ok)throw new Error(data.message||'加入失败');notify(`已加入 ${data.added} 项，已存在 ${data.existing} 项；未移动文件。`);}
+    catch(error){notify(error.message+'；请刷新核对。',true);}finally{button.disabled=false;}
+  });
   const favorite = document.getElementById('image-detail-favorite');
   favorite.addEventListener('click', async () => {
     favorite.disabled = true;

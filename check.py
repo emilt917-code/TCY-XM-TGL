@@ -76,9 +76,10 @@ def c3_schema() -> str:
     from tgl.core.db import GameDB
     from tgl.core.image_db import ImageDB
     from tgl.core.book_db import BookDB
+    from tgl.core.image_organization import ImageOrganization
     db = GameDB(os.path.join(tmp, "x.sqlite"))
-    ImageDB(db.conn)
-    BookDB(db.conn)
+    idb, bdb = ImageDB(db.conn), BookDB(db.conn)
+    ImageOrganization(db.conn, idb, bdb)
     cols = {r["name"] for r in db.conn.execute("PRAGMA table_info(games)")}
     need = {"path", "folder_name", "game_root", "codes", "primary_code",
             "title", "title_manual", "date", "size_bytes", "size_mb",
@@ -107,6 +108,8 @@ def c3_schema() -> str:
     assert "video_libraries" in tables, "缺少可配置视频分区表"
     for table in ("video_playlists", "video_playlist_items", "video_smart_folders", "playback_profiles"):
         assert table in tables, f"缺少视频组织表 {table}"
+    for table in ("image_collections", "image_collection_items", "image_smart_folders", "image_batch_operations", "image_batch_before"):
+        assert table in tables, f"缺少 IMG-D 图片组织/批量表 {table}"
     bneed = {"id", "video_id", "seconds", "title", "source", "source_key",
              "thumb_path", "thumb_status", "thumb_error", "thumb_source_mtime"}
     bcols = {r["name"] for r in db.conn.execute("PRAGMA table_info(video_bookmarks)")}
@@ -122,7 +125,7 @@ def c3_schema() -> str:
     db.close()
     if missing or vneed - vcols:
         raise AssertionError(f"games 缺列: {missing}；videos 缺列: {vneed - vcols}")
-    return f"games {len(cols)} 列 + videos {len(vcols)} 列 + images {len(icols)} 列 + video_bookmarks {len(bcols)} 列 + 视频组织三表齐"
+    return f"games {len(cols)} 列 + videos {len(vcols)} 列 + images {len(icols)} 列 + video_bookmarks {len(bcols)} 列 + 视频组织三表 + 图片组织五表齐"
 
 
 def c4_e2e() -> str:
@@ -459,6 +462,16 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/app.py", "def _video_detail_query", "详情与播放上下链共用筛选排序队列"),
     ("tgl/core/image_db.py", "def list(self, filters=None, page=1, per_page=60, folder_prefix", "图片目录SQL筛选仍在服务端分页"),
     ("tgl/web/static/style.css", ".image-original-button.image-mode-fit { height:75vh; }", "适应窗口放大完整显示且不产生滚动条"),
+    ("tgl/core/image_organization.py", "CREATE TABLE IF NOT EXISTS image_collections", "IMG-D 图片书籍虚拟组织独立表"),
+    ("tgl/core/image_organization.py", "def reorder", "阅读列表人工顺序事务重排"),
+    ("tgl/core/image_organization.py", "BEGIN IMMEDIATE", "并发加入与重排完整写锁"),
+    ("tgl/core/image_organization.py", "def undo", "批量修改逐字段前后快照安全撤销"),
+    ("tgl/core/image_db.py", "tag_filters", "单图标签AND/OR/NOT组合筛选"),
+    ("tgl/core/book_db.py", "expression=\"tags_manual\"", "书籍只使用人工标签组合筛选不猜自动列"),
+    ("tgl/web/templates/images.html", "image_organization with context", "虚拟组织宏获得真实合集上下文"),
+    ("tgl/web/static/image_organization.js", "saveSelection();renderSelection(); }, 0);", "Shift区间在Chromium点击回滚后赋值"),
+    ("tgl/web/templates/books.html", "reading-list-manager", "跨格式阅读列表管理界面"),
+    ("tgl/web/templates/image_slideshow.html", "pausedByVisibility", "幻灯片后台暂停返回不自动恢复"),
 ]
 
 

@@ -3,7 +3,7 @@
 {% block content %}
 <section class="book-reader pdf-reader" id="pdf-reader" data-book-id="{{ book.id }}" data-pdf-state="loading">
   <header class="reader-toolbar">
-    <a class="icon-btn" href="{{ url_for('books_page') }}" title="返回书架（Esc）" aria-label="返回书架"><span class="ic" data-icon="ph:arrow-left"></span></a>
+    <a class="icon-btn" href="{{ url_for('books_page', reading_list=reading_list or none) }}" title="返回书架（Esc）" aria-label="返回书架"><span class="ic" data-icon="ph:arrow-left"></span></a>
     <div class="reader-title"><strong>{{ book.title }}</strong><span id="pdf-save-state">正在连接本地 PDF…</span></div>
     <div class="reader-tools pdf-controls">
       <button class="icon-btn" id="pdf-prev" title="上一页（←）" aria-label="上一页" disabled><span class="ic" data-icon="ph:caret-left"></span></button>
@@ -18,6 +18,7 @@
       <button class="b-gray" id="pdf-open-external" title="交给系统 Chrome/Edge 阅读，不复制浏览器、不修改 PDF">系统浏览器打开</button>
     </div>
   </header>
+  {% if reading_list %}<nav class="reader-book-nav" aria-label="阅读列表续读"><span>按显式阅读列表顺序</span><span>{% if next_book %}<a id="pdf-next-book" href="{{ url_for('book_reader', book_id=next_book.id, reading_list=reading_list) }}">下一本：{{ next_book.title }} →</a>{% else %}已到阅读列表末本{% endif %}</span></nav>{% endif %}
   <p class="hint pdf-hint">PDF.js 按需渲染；Range 请求与解析分别限时。仅当前页和相邻页进入 Canvas 缓存，离屏任务随翻页取消。原文件只读，封面仅写工具目录。</p>
   <div class="pdf-runtime" id="pdf-runtime" role="status">正在初始化本地 PDF.js…</div>
   <div class="reader-viewport pdf-viewport" id="pdf-viewport" tabindex="0" aria-label="PDF 阅读区"><div id="pdf-pages" class="reader-pages pdf-pages"></div></div>
