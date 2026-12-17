@@ -19,7 +19,7 @@
     <input name="tags" value="{{ filters.tags|join(', ') }}" placeholder="组合标签：作者:某某, 系列:某某" aria-label="书籍组合标签"><select name="tag_mode" aria-label="书籍组合标签逻辑"><option value="and" {% if filters.tag_mode=='and' %}selected{% endif %}>组合标签 AND</option><option value="or" {% if filters.tag_mode=='or' %}selected{% endif %}>组合标签 OR</option></select><input name="tags_not" value="{{ filters.tags_not|join(', ') }}" placeholder="排除标签" aria-label="书籍排除标签">
     <select name="rating" aria-label="书籍最低评分"><option value="">评分不限</option>{% for value in range(1,6) %}<option value="{{ value }}" {% if filters.rating==value|string %}selected{% endif %}>{{ value }} 星及以上</option>{% endfor %}</select>
     <select name="sort" aria-label="书籍排序"><option value="">最近阅读 / 书名</option><option value="name" {% if filters.sort=='name' %}selected{% endif %}>书名</option><option value="rating" {% if filters.sort=='rating' %}selected{% endif %}>个人评分</option><option value="pages" {% if filters.sort=='pages' %}selected{% endif %}>页数</option></select>
-    <label class="fenable"><input type="checkbox" name="favorite" value="1" {% if filters.favorite %}checked{% endif %}>仅收藏</label>
+    <label class="fenable image-favorite-filter"><input type="checkbox" name="favorite" value="1" {% if filters.favorite %}checked{% endif %}><span class="ic" data-icon="ph:heart{{ '-fill' if filters.favorite else '' }}"></span>仅收藏</label>
     <button class="b-blue" type="submit"><span class="ic" data-icon="ph:funnel"></span> 筛选</button><a class="b-gray" href="{{ url_for('books_page') }}">清空</a>
   </form>
   <p class="hint">扫描与单图墙共用；<a href="{{ url_for('images_page') }}">前往单图墙启动或恢复扫描</a>。扫描完成后才会更新书架，取消不会误判整库缺失。</p>

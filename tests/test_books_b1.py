@@ -181,3 +181,27 @@ def test_old_database_gets_book_schema_without_replacing_existing_images(book_se
     migrated = BookDB(db.conn)
     assert migrated.list()[0]["title"] == "旧书"
     assert idb.list()[1] == before
+
+
+def test_reader_toolbar_states_and_book_favorite_style(book_setup):
+    root, tool, db, idb, bdb, settings = book_setup
+    directory = _book(root, "标题很长的漫画")
+    app = create_app(str(tool / "toolbar.sqlite"), str(tool / "toolbar-settings.json"))
+    app.config["SETTINGS"].update(image_scan_roots=[str(root)])
+    app_books = app.config["BOOK_DB"]
+    _scan(tool, app.config["IMAGE_DB"], app_books, app.config["SETTINGS"])
+    book = app_books.get_by_path(str(directory))
+    client = app.test_client()
+    html = client.get(f"/book/{book['id']}").get_data(as_text=True)
+    assert 'class="reader-toggle-label">双页：关</span>' in html
+    assert 'class="reader-toggle-label">缩略图：关</span>' in html
+    assert '单页和双页均生效' in html
+    assert "连续纵向无需双页" in html
+    assert "单页':'连续纵向'" in html
+    shelf = client.get("/books?favorite=1").get_data(as_text=True)
+    assert 'class="fenable image-favorite-filter"' in shelf
+    assert 'data-icon="ph:heart-fill"' in shelf
+    from pathlib import Path
+    style = (Path(__file__).parents[1] / "tgl/web/static/style.css").read_text(encoding="utf-8")
+    assert "white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere" in style
+    assert ".reader-tools .icon-btn .ic,.reader-tools .icon-btn .ic svg { width:22px;height:22px; }" in style
