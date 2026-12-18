@@ -1318,6 +1318,19 @@ body.library-image .b-gray:hover { border-color:var(--library-accent);color:var(
 .image-lightbox { width:100vw;height:100vh;max-width:none;max-height:none;margin:0;padding:0;border:0;background:rgba(3,7,13,.98);overflow:hidden; }
 .image-lightbox-stage { position:absolute;inset:0;display:flex;align-items:center;justify-content:center;overflow:hidden;touch-action:none; }
 .image-lightbox-stage img { display:block;max-width:calc(100vw - 48px);max-height:calc(100vh - 112px);object-fit:contain;transform-origin:center;will-change:transform;user-select:none; }
+.image-lightbox-nav { position:fixed;z-index:3;top:50%;transform:translateY(-50%);display:grid;place-items:center;width:48px;height:72px;padding:0;border:1px solid #ffffff24;border-radius:10px;background:#111827b8;color:#fff; }
+.image-lightbox-nav:hover:not(:disabled) { background:rgba(var(--library-accent-rgb),.28); }
+.image-lightbox-nav:disabled { opacity:.28;cursor:default; }
+.image-lightbox-nav[hidden] { display:none; }
+.image-lightbox-prev { left:12px; }
+.image-lightbox-next { right:12px; }
+.image-lightbox-status { position:fixed;z-index:3;left:50%;bottom:10px;transform:translateX(-50%);display:flex;align-items:center;justify-content:center;gap:8px;max-width:calc(100vw - 24px);padding:6px 10px;border-radius:9px;background:#111827df;color:#e4ebf4;font-size:12px;box-shadow:0 3px 18px #0006; }
+.image-lightbox-status strong { max-width:min(54vw,680px);overflow-wrap:anywhere; }
+#image-lightbox-counter { flex:none;font-variant-numeric:tabular-nums;color:var(--muted); }
+#image-lightbox-message { overflow-wrap:anywhere; }
+#image-lightbox-message:empty { display:none; }
+#image-lightbox-message.error { color:#ffb0b0; }
+#image-lightbox-retry { flex:none;min-height:30px;padding:3px 9px; }
 .image-lightbox-toolbar { position:fixed;z-index:3;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:5px;max-width:calc(100vw - 20px);padding:6px;border:1px solid #364153;border-radius:11px;background:rgba(17,24,36,.94);box-shadow:0 5px 22px #0008; }
 .image-lightbox-toolbar button { display:grid;place-items:center;min-width:40px;height:40px;padding:0 9px;background:transparent;color:#e4ebf4; }
 .image-lightbox-toolbar button:hover { background:rgba(var(--library-accent-rgb),.12);color:var(--library-accent); }
@@ -1338,7 +1351,7 @@ body.library-image .b-gray:hover { border-color:var(--library-accent);color:var(
 .image-organization .organization-heading:active { cursor:grabbing; }
 .image-organization .organization-close { display:inline-flex; }
 @media(max-width:760px) { .image-original-button.image-mode-fit { height:60vh; } .image-filters .image-favorite-filter { justify-self:start; } }
-@media(max-width:390px) { .image-meta { grid-template-columns:80px minmax(0,1fr); } .image-lightbox-toolbar output { min-width:44px;font-size:12px; } }
+@media(max-width:390px) { .image-meta { grid-template-columns:80px minmax(0,1fr); } .image-lightbox-toolbar output { min-width:44px;font-size:12px; } .image-lightbox-nav { width:42px;height:60px; } .image-lightbox-prev { left:5px; } .image-lightbox-next { right:5px; } .image-lightbox-status { bottom:6px;gap:5px;padding:5px 7px;font-size:11px; } .image-lightbox-status strong { max-width:45vw; } }
 @media(prefers-reduced-motion:reduce) { .image-card { transition:none; } .image-card:hover { transform:none; } }
 
 /* B1 文件夹书籍：书架与阅读器共享一个图片库，不新增运行时依赖。 */

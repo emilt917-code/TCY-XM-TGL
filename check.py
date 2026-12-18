@@ -475,6 +475,8 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/images.html", "shared_pager.pager('images_page'", "图片墙复用三库共享跳页器"),
     ("tgl/web/templates/_image_navigation.html", 'id="image-organization-toggle"', "图片只读物理目录抽屉导航"),
     ("tgl/web/templates/_game_navigation.html", 'id="game-organization-toggle"', "游戏只读物理目录抽屉导航"),
+    ("tgl/web/app.py", "def _image_slide_queue", "单图幻灯片与详情灯箱共用完整筛选队列"),
+    ("tgl/web/templates/image_detail.html", "function showQueueItem", "图片灯箱无刷新切换与代次防旧响应"),
     ("tgl/web/templates/_image_navigation.html", 'id="image-organization-drag-handle"', "图片目录可拖动标题与视口边界"),
     ("tgl/web/templates/video_info.html", "info-organization", "视频信息页复用共享目录导航"),
     ("tgl/web/app.py", "def _video_detail_query", "详情与播放上下链共用筛选排序队列"),

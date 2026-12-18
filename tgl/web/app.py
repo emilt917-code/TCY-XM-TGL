@@ -939,11 +939,15 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except (ValueError, TypeError) as exc:
             return jsonify({"ok": False, "message": str(exc)}), 400
 
+    def _image_slide_queue(filters):
+        items, total = _image_list(filters, 1, 5000)
+        slides = [{"id": image["id"], "title": image["title"], "url": url_for("image_file", image_id=image["id"]), "detail": url_for("image_page", image_id=image["id"])} for image in items]
+        return slides, total
+
     @app.route("/image_slideshow")
     def image_slideshow():
         filters = _image_filters(request.args)
-        items, total = _image_list(filters, 1, 5000)
-        slides = [{"id": image["id"], "title": image["title"], "url": url_for("image_file", image_id=image["id"]), "detail": url_for("image_page", image_id=image["id"])} for image in items]
+        slides, total = _image_slide_queue(filters)
         return render_template("image_slideshow.html", slides=slides, total=total, back=_image_query(filters, 1),
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
@@ -1375,9 +1379,21 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 next_items, _ = _image_list(filters, current_page + 1, per_page)
                 if next_items:
                     next_link = url_for("image_page", image_id=next_items[0]["id"], **filters, page=current_page + 1)
+        lightbox_items, lightbox_total = _image_slide_queue(filters)
+        current_in_queue = image_id in {item["id"] for item in lightbox_items}
+        if not current_in_queue:
+            # 直达、missing 或超过 5000 张安全边界的当前图仍可看，不伪称它在筛选队列中。
+            lightbox_items = [{"id": image["id"], "title": image["title"],
+                               "url": url_for("image_file", image_id=image["id"]),
+                               "detail": url_for("image_page", image_id=image["id"])}]
+        lightbox_queue = {"items": lightbox_items,
+                          "total": lightbox_total if current_in_queue else 1,
+                          "truncated": current_in_queue and lightbox_total > len(lightbox_items),
+                          "current_in_queue": current_in_queue}
         return render_template("image_detail.html", image=image, previous_link=previous_link, next_link=next_link,
                                back=_image_query(filters, current_page), memberships=iorg.memberships("images", image_id),
-                               collections=iorg.list_collections("images"), version=tgl.VERSION, author=tgl.AUTHOR)
+                               collections=iorg.list_collections("images"), lightbox_queue=lightbox_queue,
+                               version=tgl.VERSION, author=tgl.AUTHOR)
 
     def _image_source(image):
         if not image:

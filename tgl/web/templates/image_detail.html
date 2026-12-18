@@ -25,7 +25,7 @@
   </div>
   <div class="image-primary-actions image-focus-bottom glass">
     {{ personal_rating.stars(image.id, image.rating, url_for('api_image_personal', image_id=image.id)) }}
-    <p class="hint image-viewer-help">默认适应窗口，整张图片居中完整显示；点击放大，+ / − 缩放、0 适应、1:1 原始像素。I 打开信息，Esc 先关信息再返回。右键图片可设桌面、打开目录或复制路径；原图只读。</p>
+    <p class="hint image-viewer-help">默认适应窗口，整张图片居中完整显示；点击放大，灯箱内 ←/→ 按当前筛选队列无刷新切换，+ / − 缩放、0 适应、1:1 原始像素。I 打开信息，Esc 先关信息再返回。右键图片可设桌面、打开目录或复制路径；原图只读。</p>
   </div>
   <button type="button" class="icon-btn image-chrome-restore" id="image-chrome-restore" hidden title="显示界面" aria-label="显示界面"><span class="ic" data-icon="ph:images"></span></button>
   <aside class="glass image-properties" id="image-properties" hidden>
@@ -64,7 +64,14 @@
     <button type="button" class="image-lightbox-close" id="image-close-lightbox" title="关闭（Esc）" aria-label="关闭放大预览"><span class="ic" data-icon="ph:x"></span></button>
   </div>
   <div class="image-lightbox-stage" id="image-lightbox-stage"><img id="image-lightbox-image" src="{{ url_for('image_file', image_id=image.id) }}" alt="{{ image.title }}" draggable="false"></div>
+  <button type="button" class="image-lightbox-nav image-lightbox-prev" id="image-lightbox-previous" aria-label="上一张" title="上一张（←）：同一筛选队列内切换，不刷新详情页"><span class="ic" data-icon="ph:caret-left"></span></button>
+  <button type="button" class="image-lightbox-nav image-lightbox-next" id="image-lightbox-next" aria-label="下一张" title="下一张（→）：同一筛选队列内切换，不刷新详情页"><span class="ic" data-icon="ph:caret-right"></span></button>
+  <div class="image-lightbox-status" id="image-lightbox-status">
+    <span id="image-lightbox-counter" aria-live="polite"></span><strong id="image-lightbox-title"></strong>
+    <button type="button" id="image-lightbox-retry" hidden>重试</button><span id="image-lightbox-message" role="status"></span>
+  </div>
 </dialog>
+<script type="application/json" id="image-lightbox-queue">{{ lightbox_queue|tojson }}</script>
 <div id="image-toast" class="toast" role="status"></div>
 <script>
 (() => {
@@ -83,6 +90,11 @@
   const dialog = document.getElementById('image-lightbox');
   const lightboxImage = document.getElementById('image-lightbox-image');
   const stage = document.getElementById('image-lightbox-stage');
+  const queueData = JSON.parse(document.getElementById('image-lightbox-queue').textContent);
+  const queue = Array.isArray(queueData.items) && queueData.items.length ? queueData.items : [{id:{{ image.id }},title:{{ image.title|tojson }},url:{{ url_for('image_file', image_id=image.id)|tojson }}}];
+  const prefetchers = new Map();
+  let queueIndex = Math.max(0, queue.findIndex(item => item.id === {{ image.id }}));
+  let queueGeneration = 0;
   let scale = 1, panX = 0, panY = 0, drag = null, actualMode = false;
   let preferFit = true;
   const originalButton = document.getElementById('image-open-lightbox');
@@ -149,9 +161,69 @@
   function fitZoom() { actualMode = false; scale = 1; panX = 0; panY = 0; renderZoom(); }
   function actualZoom() { actualMode = true; scale = 1; panX = 0; panY = 0; renderZoom(); }
   function toggleActualZoom() { if (actualMode && scale === 1) fitZoom(); else actualZoom(); }
+  function defaultQueueMessage() {
+    if (queueData.truncated) return `当前筛选共 ${queueData.total} 张，灯箱仅载入前 ${queue.length} 张；请缩小筛选继续。`;
+    if (queueData.current_in_queue === false) return '当前图不在本次筛选队列中，灯箱仅显示本张。';
+    return '';
+  }
+  function setQueueMessage(text, isError=false) {
+    const message = document.getElementById('image-lightbox-message');
+    message.textContent = text;
+    message.classList.toggle('error', isError);
+    document.getElementById('image-lightbox-retry').hidden = !isError;
+  }
+  function updateQueueChrome() {
+    const item = queue[queueIndex];
+    const counter = queueData.total > queue.length ? `${queueIndex + 1} / ${queue.length}（共 ${queueData.total}）` : `${queueIndex + 1} / ${queue.length}`;
+    document.getElementById('image-lightbox-counter').textContent = counter;
+    document.getElementById('image-lightbox-title').textContent = item.title || '图片预览';
+    const previous = document.getElementById('image-lightbox-previous'), next = document.getElementById('image-lightbox-next');
+    previous.hidden = next.hidden = queue.length <= 1;
+    previous.disabled = queueIndex <= 0;
+    next.disabled = queueIndex >= queue.length - 1;
+  }
+  function prefetchQueueNeighbors() {
+    [queueIndex - 1, queueIndex + 1].forEach(index => {
+      const item = queue[index];
+      if (!item || prefetchers.has(item.id) || prefetchers.size >= 4) return;
+      const preload = new Image();
+      prefetchers.set(item.id, preload);
+      const done = () => prefetchers.delete(item.id);
+      preload.onload = done; preload.onerror = done;
+      preload.src = item.url;
+    });
+  }
+  function showQueueItem(nextIndex, retry=false) {
+    if (nextIndex < 0 || nextIndex >= queue.length) return;
+    queueIndex = nextIndex;
+    const item = queue[queueIndex], generation = ++queueGeneration;
+    drag = null; scale = 1; panX = 0; panY = 0; actualMode = !preferFit;
+    updateQueueChrome(); setQueueMessage('图片加载中…');
+    lightboxImage.alt = item.title || '图片预览';
+    const expectedSrc = new URL(item.url, location.href).href;
+    lightboxImage.onload = () => {
+      if (generation !== queueGeneration || lightboxImage.src !== expectedSrc) return;
+      renderZoom(); setQueueMessage(defaultQueueMessage()); prefetchQueueNeighbors();
+    };
+    lightboxImage.onerror = () => {
+      if (generation !== queueGeneration || lightboxImage.src !== expectedSrc) return;
+      setQueueMessage('当前图片读取失败，可重试或切换；源文件未改动。', true);
+    };
+    if (retry) lightboxImage.removeAttribute('src');
+    lightboxImage.src = item.url;
+    renderZoom();
+    if (lightboxImage.complete && lightboxImage.naturalWidth > 0 && lightboxImage.src === expectedSrc) {
+      renderZoom(); setQueueMessage(defaultQueueMessage()); prefetchQueueNeighbors();
+    }
+  }
+  document.getElementById('image-lightbox-previous').addEventListener('click', () => showQueueItem(queueIndex - 1));
+  document.getElementById('image-lightbox-next').addEventListener('click', () => showQueueItem(queueIndex + 1));
+  document.getElementById('image-lightbox-retry').addEventListener('click', () => showQueueItem(queueIndex, true));
   document.getElementById('image-open-lightbox').addEventListener('click', () => {
+    queueIndex = Math.max(0, queue.findIndex(item => item.id === {{ image.id }}));
     dialog.showModal();
-    requestAnimationFrame(() => { if (preferFit) fitZoom(); else actualZoom(); });
+    showQueueItem(queueIndex);
+    requestAnimationFrame(renderZoom);
   });
   document.getElementById('image-close-lightbox').addEventListener('click', () => dialog.close());
   document.getElementById('image-zoom-in').addEventListener('click', () => setZoom(scale * 1.25));
@@ -165,7 +237,7 @@
   const stopDrag = () => { drag = null; renderZoom(); };
   lightboxImage.addEventListener('pointerup', stopDrag); lightboxImage.addEventListener('pointercancel', stopDrag);
   dialog.addEventListener('click', event => { if (event.target === dialog || event.target === stage) dialog.close(); });
-  dialog.addEventListener('close', () => { drag = null; fitZoom(); });
+  dialog.addEventListener('close', () => { queueGeneration++; lightboxImage.onload = lightboxImage.onerror = null; drag = null; fitZoom(); setQueueMessage(''); });
   document.getElementById('image-collection-form').addEventListener('submit', async event => {
     event.preventDefault();const button=event.currentTarget.querySelector('button');const collectionId=document.getElementById('image-detail-collection').value;
     if(!collectionId){notify('请先选择虚拟合集；可在图片墙的虚拟合集面板创建。',true);return;}button.disabled=true;
@@ -191,7 +263,10 @@
   });
   document.addEventListener('keydown', event => {
     if (dialog.open) {
-      if (['+','=','-','0'].includes(event.key)) { event.preventDefault(); if (event.key === '0') fitZoom(); else setZoom(scale * (event.key === '-' ? 1 / 1.25 : 1.25)); }
+      if (event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
+      if (event.key === 'ArrowLeft') { event.preventDefault(); event.stopImmediatePropagation(); showQueueItem(queueIndex - 1); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); event.stopImmediatePropagation(); showQueueItem(queueIndex + 1); }
+      else if (['+','=','-','0'].includes(event.key)) { event.preventDefault(); if (event.key === '0') fitZoom(); else setZoom(scale * (event.key === '-' ? 1 / 1.25 : 1.25)); }
       return;
     }
     if (['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable || event.ctrlKey || event.metaKey || event.altKey || event.isComposing) return;
