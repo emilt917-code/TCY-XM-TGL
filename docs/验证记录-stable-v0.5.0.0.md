@@ -49,6 +49,14 @@
 - ZIP 仅含根目录 `TGL.exe`；Windows `testzip=None`，ZIP 内 exe 的 SHA-256 与候选一致。不含数据库、设置、日志、封面、个人媒体、浏览器 profile 或验证夹具。
 - 上一版 `TGL-v0.4.0.0.zip` 为 157,144,313 字节；本版 ZIP 增加 **2,581,660 字节**（约 2.6 MB）。这是跨版本功能和随包资源演进的总差值，不归因于某一个依赖。
 
+## 发布核验
+
+- annotated tag `stable-v0.5.0.0` 指向 `bef1b02`；tag 后 Mac `check.py` **11/11** 全绿。
+- GitHub Release 资产大小为 159,725,973 字节，线上 digest 为 `sha256:81df99e667c9344666163eaf6bb8639a48d3914960baf8a7b0598927a9553bda`。
+- 取回 Mac 后再次执行 ZIP `testzip` 与包内 exe SHA-256 核验，结果一致。
+- 百度网盘读取路径与大小为 `我的应用数据/bdpan/TCY-XM-TGL/TGL-v0.5.0.0.zip`、159,725,973 字节；永久分享 period=0。
+- 论坛正文与下载面板素材已补齐，但当前浏览器没有有效幻想次元登录态，尚未提交替换；此项不记为完成。
+
 ## 证据位置与未覆盖边界
 
 - Windows：`_validation\candidate_smoke.json`、`_validation\carchive.txt`、`release\release_artifact.json`。
