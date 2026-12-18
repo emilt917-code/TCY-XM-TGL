@@ -99,9 +99,15 @@
 </details>
 <div class="video-scope glass"><span class="ic" data-icon="ph:folder-open"></span><span id="video-scope-path">{% if playlist %}播放列表 / {{ playlist.name }}{% elif smart %}智能文件夹 / {{ smart.name }}{% elif folder %}当前目录{% elif selected_library %}{{ selected_library.name }}{% else %}全部视频（跨分区辅助）{% endif %}</span><span class="hint">{{ videos | length }} 部</span></div>
 {% if queue_videos %}<a class="mini" id="play-current-videos" href="/video/{{ queue_videos[0].id }}?{{ queue_query[1:] if queue_query else '' }}" title="按当前目录/筛选/列表完整顺序生成播放队列，不自动新建播放列表；分页不改变队列"><span class="ic" data-icon="ph:play"></span> 播放当前结果（{{ queue_videos | length }}）</a>{% endif %}
+<div class="video-layout-switch" role="group" aria-label="视频墙布局">
+  <span class="hint">布局</span>
+  <button type="button" class="icon-btn" id="video-layout-grid" data-layout="grid" aria-pressed="true" title="海报墙：保留现有大卡片与预览信息" aria-label="海报墙布局"><span class="ic" data-icon="ph:squares-four"></span></button>
+  <button type="button" class="icon-btn" id="video-layout-compact" data-layout="compact" aria-pressed="false" title="紧凑墙：更小卡片提高浏览密度，全部控件保留" aria-label="紧凑墙布局"><span class="ic" data-icon="ph:wall"></span></button>
+  <button type="button" class="icon-btn" id="video-layout-list" data-layout="list" aria-pressed="false" title="列表：左侧缩略图、右侧标题与详情，长标题可换行" aria-label="列表布局"><span class="ic" data-icon="ph:list-numbers"></span></button>
+</div>
 <div class="video-selection-toolbar glass"><label class="fenable" title="勾选或取消当前页全部视频；分区移动和批量刮削共用这些勾选，半选时显示中间状态"><input type="checkbox" id="video-batch-select-all" {% if not videos %}disabled{% endif %}>全选当前页（<span id="video-batch-selected-count">0</span>/<span id="video-batch-total-count">{{ videos | length }}</span>）</label><span class="hint">勾选结果供分区移动与批量刮削共用</span></div>
 {{ video_pager() }}
-<div class="video-grid">
+<div class="video-grid" id="video-grid" data-layout="grid">
 {% for v in videos %}
   <article class="video-card" data-vid="{{ v.id }}">
     <label class="video-batch-check fenable" title="勾选此视频，供分区移动或批量刮削使用"><input type="checkbox" class="video-batch-select" value="{{ v.id }}" aria-label="选择 {{ v.title }}"></label>
@@ -140,6 +146,14 @@ wallUi.openDetails = wallUi.openDetails || {};
 wallUi.options = wallUi.options || {};
 wallUi.batchChoices = wallUi.batchChoices || {};
 wallUi.videoSelections = wallUi.videoSelections || {};
+function setVideoLayout(layout) {
+  const value = ['grid','compact','list'].includes(layout) ? layout : 'grid';
+  document.getElementById('video-grid').dataset.layout = value;
+  document.querySelectorAll('.video-layout-switch [data-layout]').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.layout === value)));
+  wallUi.layout = value; saveWallUi();
+}
+document.querySelectorAll('.video-layout-switch [data-layout]').forEach(button => button.addEventListener('click', () => setVideoLayout(button.dataset.layout)));
+setVideoLayout(wallUi.layout || 'grid');
 document.querySelectorAll('details').forEach((details, index) => {
   const key = details.id || `anonymous-${index}`;
   if (Object.hasOwn(wallUi.openDetails, key)) details.open = !!wallUi.openDetails[key];

@@ -23,7 +23,7 @@ class _FakeMpvServer:
         self.path = path
         self.commands = []
         self.state = {"time-pos": 12.5, "duration": 300.0, "pause": False,
-                      "volume": 37, "mute": False}
+                      "volume": 37, "mute": False, "eof-reached": True}
         self.ready = threading.Event()
         self.thread = threading.Thread(target=self._listen, daemon=True)
         self.thread.start()
@@ -81,6 +81,9 @@ def test_real_unix_socket_commands_events_and_status(tmp_path):
     try:
         status = controller.launch(video, volume=37)
         assert status["connected"] and status["pid"] == 4321 and status["volume"] == 37
+        assert status["eof"] is True
+        servers[0].state["eof-reached"] = False
+        assert controller.status()["eof"] is False
         assert "--start=12.500" in args_seen[0]
         assert "--fs" in args_seen[0]
         assert controller.action("seek", 5)["seconds"] == 17.5

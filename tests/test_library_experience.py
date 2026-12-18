@@ -28,8 +28,14 @@ def test_shared_page_size_preserves_full_result_queue(tmp_path):
     assert first.count('class="video-card"') == 2 and second.count('class="video-card"') == 1
     assert "第 1 / 2 页 · 共 3 部" in first and "播放当前结果（3）" in first
     assert "const videoIds = [1, 2, 3];" in first
+    assert 'id="video-grid" data-layout="grid"' in first
+    assert all(f'id="video-layout-{mode}"' in first for mode in ('grid','compact','list'))
+    assert "function setVideoLayout(layout)" in first and "wallUi.layout = value" in first
     player = client.get("/video/1").get_data(as_text=True)
     assert "playlistIds = [1, 2, 3]" in player
+    assert 'id="playlist-shuffle"' in player and 'id="playlist-loop"' in player
+    assert "player.addEventListener('ended', queuePlaybackEnded)" in player
+    assert "queueLoop && playbackOrder.length > 1" in player
     # 重复物理根只显示一份，一级 nested 目录不能再次作为顶层。
     assert first.count('class="folder-tree"') == 2
     assert first.count('nested<span class="folder-count">1</span>') == 1

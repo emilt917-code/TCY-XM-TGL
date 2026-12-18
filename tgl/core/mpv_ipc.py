@@ -220,6 +220,7 @@ class MpvController:
                 "seconds": self._get("time-pos", 0) or 0,
                 "duration": self._get("duration", 0) or 0,
                 "paused": bool(self._get("pause", False)),
+                "eof": bool(self._get("eof-reached", False)),
                 "volume": self._get("volume", 0) or 0,
                 "muted": bool(self._get("mute", False)),
                 "sid": self._get("sid", "auto"),
