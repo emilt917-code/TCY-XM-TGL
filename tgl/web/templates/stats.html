@@ -186,7 +186,7 @@
 
 <script src="{{ url_for('static', filename='chart.umd.min.js') }}"></script>
 <script>
-const chartColors = ['#4fc3f7','#81c784','#ffb74d','#f48fb1','#ce93d8','#64b5f6','#9ece6a','#e0af68','#888','#b0bec5'];
+const chartColors = ['#a8b5c4','#b7a6c9','#9dbba8','#d1b08c','#c49ba4','#91afb5','#b4b78f','#c5a3b8','#a7adb8','#bac2ca'];
 new Chart(document.getElementById('engineChart'), {
   type: 'doughnut',
   data: {labels: {{ top_engines | map(attribute=0) | list | tojson }},
@@ -198,7 +198,7 @@ new Chart(document.getElementById('tagChart'), {
   type: 'bar',
   data: {labels: {{ top_tags | map(attribute=0) | list | tojson }},
     datasets: [{data: {{ top_tags | map(attribute=1) | list | tojson }},
-      backgroundColor: '#4fc3f7', borderRadius: 4}]},
+      backgroundColor: '#a8b5c4', borderRadius: 4}]},
   options: {plugins: {legend: {display: false}},
     scales: {y: {beginAtZero: true, ticks: {color: '#888'}, grid: {color: 'rgba(255,255,255,0.06)'}},
              x: {ticks: {color: '#888'}, grid: {display: false}}}}

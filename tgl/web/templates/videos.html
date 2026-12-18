@@ -4,6 +4,7 @@
 {% import '_video_navigation.html' as video_nav %}
 {% import '_media_pager.html' as shared_pager %}
 {% include '_video_libraries.html' %}
+{{ video_nav.navigation('video-organization', folders, folder, recursive, playlist, playlists, smart, smart_folders, stats.total, queue_videos | map(attribute='id') | list, filters) }}
 {% macro video_pager() %}{{ shared_pager.pager('videos_page', page_info, pager_qs, '部') }}{% endmacro %}
 <div class="video-head">
   <div>
@@ -16,19 +17,21 @@
     <button class="b-danger" id="video-scan-stop" {% if not scanning %}disabled{% endif %}><span class="ic" data-icon="ph:stop-circle"></span> 停止</button>
   </div>
 </div>
-<div class="glass page-card">
-  <form class="toolbar" method="get" id="video-filter-form">
+<div class="glass page-card filter-panel">
+  <form method="get" id="video-filter-form">
     {% if filters.get('library') %}<input type="hidden" name="library" value="{{ filters.library }}">{% endif %}
-    <input type="text" name="q" value="{{ q }}" placeholder="搜索标题/文件名/路径…">
-    <select name="codec" title="视频编码"><option value="">全部编码</option>{% for c in codecs %}<option value="{{ c }}" {% if codec == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
+    <div class="filter-primary">
+    <input type="text" name="q" value="{{ q }}" placeholder="搜索标题/文件名/路径…" aria-label="搜索视频">
     <select name="watched" title="观看状态"><option value="">全部观看状态</option><option value="unwatched" {% if watched == 'unwatched' %}selected{% endif %}>未看</option><option value="watching" {% if watched == 'watching' %}selected{% endif %}>在看</option><option value="watched" {% if watched == 'watched' %}selected{% endif %}>已看</option></select>
     <select name="sort" title="排序"><option value="title" {% if sort == 'title' %}selected{% endif %}>标题</option><option value="episode" {% if sort == 'episode' %}selected{% endif %}>系列 / 季 / 集</option><option value="duration" {% if sort == 'duration' %}selected{% endif %}>时长</option><option value="size" {% if sort == 'size' %}selected{% endif %}>体积</option><option value="recent" {% if sort == 'recent' %}selected{% endif %}>最近播放</option><option value="year" {% if sort == 'year' %}selected{% endif %}>年份（无年份沉底）</option><option value="rating" {% if sort == 'rating' %}selected{% endif %}>个人评分</option><option value="scrape_rating" {% if sort == 'scrape_rating' %}selected{% endif %} title="按刮削拿到的站点评分排序：JAV 用 JavDB 评分（折算 10 分制），电影/剧集用 IMDb 评分；无评分沉底">站点评分（无评分沉底）</option><option value="studio" {% if sort == 'studio' %}selected{% endif %}>工作室（空白沉底）</option><option value="scraped_at" {% if sort == 'scraped_at' %}selected{% endif %}>最近刮削</option></select>
     <label class="fenable"><input type="checkbox" name="favorite" value="1" {% if favorite %}checked{% endif %}>仅收藏</label>
-    <button type="submit">应用</button><a class="mini" href="{{ url_for('videos_page', library=filters.library) if filters.get('library') else url_for('videos_page') }}">清除</a>
-    <details class="video-advanced-filters">
+    <button type="submit" class="icon-btn" title="应用筛选（Enter）" aria-label="应用筛选"><span class="ic" data-icon="ph:funnel"></span></button><a class="mini" href="{{ url_for('videos_page', library=filters.library) if filters.get('library') else url_for('videos_page') }}">清除</a>
+    </div>
+    <details class="video-advanced-filters filter-advanced">
       <summary>高级筛选与排序</summary>
       <p class="hint">只使用已探测的本地字段和已绑定刮削/NFO 资料，不自动联网。字幕按最近扫描/播放页刷新的同名外挂字幕计数筛选，新增或删除字幕后请重新扫描；播放列表也应用筛选但保留人工顺序，分页不改变完整播放队列。</p>
-      <div class="toolbar">
+      <div class="toolbar filter-advanced-grid">
+        <select name="codec" title="视频编码"><option value="">全部编码</option>{% for c in codecs %}<option value="{{ c }}" {% if codec == c %}selected{% endif %}>{{ c }}</option>{% endfor %}</select>
         <input name="year_from" inputmode="numeric" value="{{ filters.get('year_from','') }}" placeholder="起始年份" title="刮削/NFO 年份下限，空年不参与范围结果">
         <input name="year_to" inputmode="numeric" value="{{ filters.get('year_to','') }}" placeholder="结束年份" title="刮削/NFO 年份上限，空年不参与范围结果">
         <input name="genre" list="video-genre-options" value="{{ filters.get('genre','') }}" placeholder="类型，如剧情" title="匹配已绑定 genres；空资料不猜测">
@@ -53,14 +56,13 @@
       <datalist id="video-director-options">{% for item in facets.directors %}<option value="{{ item }}"></option>{% endfor %}</datalist>
     </details>
   </form>
-  <div class="opsrow">
-    <span id="video-scan-status" class="mono">{% if scanning %}扫描中…{% else %}空闲{% endif %}</span>
-    <label class="fenable volume-control" title="墙内悬停预览音量，默认静音；完整播放器有自己的音量控制">预览音量 <input type="range" id="preview-volume" min="0" max="100" value="{{ preview_volume }}"><span id="preview-volume-value">{{ preview_volume }}</span>%</label>
-  </div>
-  <pre id="video-scan-logs" class="diag" style="max-height:140px">（暂无日志）</pre>
 </div>
+<details class="glass page-card library-maintenance" id="video-maintenance">
+  <summary><span class="ic" data-icon="ph:wrench"></span> 扫描与批量维护 <span id="video-scan-status" class="mono">{% if scanning %}扫描中…{% else %}空闲{% endif %}</span><span class="hint">分区、缺失同步、刮削、NFO 与预览设置</span></summary>
+  {% include '_video_library_manager.html' %}
+  <label class="fenable volume-control" title="墙内悬停预览音量，默认静音；完整播放器有自己的音量控制">预览音量 <input type="range" id="preview-volume" min="0" max="100" value="{{ preview_volume }}"><span id="preview-volume-value">{{ preview_volume }}</span>%</label>
+  <pre id="video-scan-logs" class="diag" style="max-height:140px">（暂无日志）</pre>
 {% if not capabilities.ffmpeg.available or not capabilities.ffprobe.available %}<p class="hint warn-hint">FFmpeg/FFprobe 未完整安装：视频仍可扫描，探测或缩略图可能不可用。请配置运行环境后重试。</p>{% endif %}
-{{ video_nav.navigation('video-organization', folders, folder, recursive, playlist, playlists, smart, smart_folders, stats.total, queue_videos | map(attribute='id') | list, filters) }}
 <details class="glass page-card" id="video-missing-panel" {% if missing_count %}open{% endif %}>
   <summary><span class="ic" data-icon="ph:folder-dashed"></span> 本地缺失（<span id="video-missing-count">{{ missing_count }}</span>）<span class="hint">只读对账，保留个人数据与封面</span></summary>
   <p class="hint">文件夹内视频被本地删除后，点「同步本地状态」执行全部分区增量扫描：扫不到的记录标为缺失，刮削、评分、书签和工具封面均保留。文件恢复后再次扫描会重新激活。根目录/磁盘不可达按离线跳过，不能当成整库删除；全量重探只重新采集技术参数，不是缺失同步的加速方式。</p>
@@ -97,6 +99,8 @@
   <p id="batch-nfo-status" class="hint" aria-live="polite">尚未预览</p>
   <div id="batch-nfo-results" class="scrape-candidates"></div>
 </details>
+</details>
+<div class="video-wall-controls">
 <div class="video-scope glass"><span class="ic" data-icon="ph:folder-open"></span><span id="video-scope-path">{% if playlist %}播放列表 / {{ playlist.name }}{% elif smart %}智能文件夹 / {{ smart.name }}{% elif folder %}当前目录{% elif selected_library %}{{ selected_library.name }}{% else %}全部视频（跨分区辅助）{% endif %}</span><span class="hint">{{ videos | length }} 部</span></div>
 {% if queue_videos %}<a class="mini" id="play-current-videos" href="/video/{{ queue_videos[0].id }}?{{ queue_query[1:] if queue_query else '' }}" title="按当前目录/筛选/列表完整顺序生成播放队列，不自动新建播放列表；分页不改变队列"><span class="ic" data-icon="ph:play"></span> 播放当前结果（{{ queue_videos | length }}）</a>{% endif %}
 <div class="video-layout-switch" role="group" aria-label="视频墙布局">
@@ -106,6 +110,7 @@
   <button type="button" class="icon-btn" id="video-layout-list" data-layout="list" aria-pressed="false" title="列表：左侧缩略图、右侧标题与详情，长标题可换行" aria-label="列表布局"><span class="ic" data-icon="ph:list-numbers"></span></button>
 </div>
 <div class="video-selection-toolbar glass"><label class="fenable" title="勾选或取消当前页全部视频；分区移动和批量刮削共用这些勾选，半选时显示中间状态"><input type="checkbox" id="video-batch-select-all" {% if not videos %}disabled{% endif %}>全选当前页（<span id="video-batch-selected-count">0</span>/<span id="video-batch-total-count">{{ videos | length }}</span>）</label><span class="hint">勾选结果供分区移动与批量刮削共用</span></div>
+</div>
 {{ video_pager() }}
 <div class="video-grid" id="video-grid" data-layout="grid">
 {% for v in videos %}
@@ -654,4 +659,6 @@ batchNfoApply.onclick = async () => {
   finally { delete wallUi.nfoPending; saveWallUi(); }
 };
 </script>
+<script src="{{ url_for('static', filename='filter_ui.js') }}"></script>
+<script>window.tglFilterForm({formId:'video-filter-form'});</script>
 {% endblock %}

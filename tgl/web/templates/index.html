@@ -386,21 +386,7 @@ document.querySelectorAll('#chipsForm input[type=checkbox], #chipsForm select').
     location.replace(location.pathname + saved);
   }
 })();
-// 底部分页跳页输入（TCY 2026-12-04 项1）：回车跳第 N 页，保留筛选参数，越界钳制
-(function () {
-  document.querySelectorAll('.jump-input').forEach(inp => {
-    inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
-    inp.addEventListener('change', () => {
-      const total = parseInt(inp.dataset.total || '1', 10);
-      let p = parseInt(inp.value || '1', 10);
-      if (isNaN(p)) p = 1;
-      p = Math.max(1, Math.min(p, total));
-      const params = new URLSearchParams(location.search);
-      params.set('page', String(p));
-      location.href = location.pathname + '?' + params.toString();
-    });
-  });
-})();
+// 跳页由 base.html 的统一分页表单处理，避免重复导航。
 // 体积输入回车/失焦标记待应用
 document.querySelectorAll('#chipsForm input[type=number]').forEach(el => {
   el.addEventListener('change', () => _fpMarkDirty());

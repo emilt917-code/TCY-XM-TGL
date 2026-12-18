@@ -334,7 +334,8 @@ class GameDB:
         return cur.lastrowid
 
     def get_game_by_path(self, path: str):
-        row = self.conn.execute("SELECT * FROM games WHERE path=?", (path,)).fetchone()
+        # 查询与取行必须在同一临界区；并发封面/详情请求共用一个 SQLite 连接。
+        row = self.conn.fetchone("SELECT * FROM games WHERE path=?", (path,))
         return self._rows_to_dicts([row])[0] if row else None
 
     def bind_steam_screenshot(self, path: str, appids: list[str], client_roots: list[str]) -> bool:
@@ -620,7 +621,8 @@ class GameDB:
         return self._rows_to_dicts(rows)
 
     def get_game(self, game_id: int) -> dict | None:
-        row = self.conn.execute("SELECT * FROM games WHERE id=?", (game_id,)).fetchone()
+        # 不能只锁 execute 后在锁外 fetchone：并发请求会返回错行、None 或 InterfaceError。
+        row = self.conn.fetchone("SELECT * FROM games WHERE id=?", (game_id,))
         return self._rows_to_dicts([row])[0] if row else None
 
     def stats(self) -> dict:

@@ -1,0 +1,91 @@
+/* 三库界面整合：局部覆盖，不给 body/整页容器设置 opacity/filter。 */
+.sr-only{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important}
+.nav{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:12px;padding:8px 16px}
+.nav-header{margin:0;text-align:left;white-space:nowrap}
+.nav-header .brand{font-size:20px;display:inline-flex;align-items:center;gap:5px}
+.nav-header .brand-full{font-size:11px;font-weight:400;color:var(--muted);letter-spacing:0}
+.nav-header .brand .version{font-size:11px}
+.nav .library-switch{margin:0;gap:6px;justify-content:flex-start}
+.nav .library-block{min-width:46px;width:46px;height:42px;padding:0;border-radius:10px;background:rgba(255,255,255,.035)}
+.nav .library-block .ic,.nav .library-block .ic svg{width:24px;height:24px}
+.nav .library-block.active{background:rgba(var(--library-accent-rgb),.16);box-shadow:inset 0 -2px var(--library-accent)}
+.nav-tools{justify-content:flex-end;gap:2px;min-width:0}
+.nav-tools a{font-size:12px;padding:6px 8px}
+.nav-tools .ver{display:none}
+.nav-tools .quit{padding:6px 9px;margin-left:4px}
+@media(max-width:1180px){.nav-header .brand-full{display:none}.nav{gap:8px}.nav-tools a{padding:6px}}
+@media(max-width:760px){
+  .nav{display:flex;flex-direction:column;align-items:stretch;gap:5px;padding:8px 10px}
+  .nav-header{text-align:center;margin:0}.nav-header .brand-full{display:inline}.nav-header .brand{font-size:19px}
+  .nav .library-switch{width:100%;justify-content:center;gap:6px}
+  .nav .library-block{flex:1;width:auto;height:42px;min-width:0}
+  .nav-tools{justify-content:center;flex-wrap:wrap;gap:3px}.nav-tools a{font-size:12px;padding:5px 9px}
+}
+/* 统一分页：状态胶囊＋圆形页码＋明确跳页。 */
+.pager{display:flex;align-items:center;justify-content:center;gap:10px;flex-wrap:wrap;margin:6px 0 14px;font-size:12px}
+.pager-pages{display:inline-flex;align-items:center;justify-content:center;gap:4px;flex-wrap:wrap}
+.pager-info,.pager-size{display:inline-flex;align-items:center;min-height:30px;padding:5px 10px;border:1px solid var(--border);border-radius:999px;background:rgba(255,255,255,.035);color:var(--muted);white-space:nowrap}
+.pager-btn{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:32px;height:32px;padding:0 8px;border-radius:999px;font-size:12px;background:var(--card-bg2);border:1px solid var(--border);color:var(--text)}
+.pager-btn:hover{background:var(--hover)}
+.pager-btn.disabled{opacity:.34;pointer-events:none}
+.pager-number{display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;border:1px solid var(--border);border-radius:50%;color:var(--text);background:rgba(255,255,255,.025);font-variant-numeric:tabular-nums}
+.pager-number:hover{background:var(--hover);border-color:var(--library-accent)}
+.pager-number.active{color:var(--library-accent-contrast);background:var(--library-accent);border-color:var(--library-accent);font-weight:700}
+.pager-ellipsis{display:inline-flex;align-items:center;justify-content:center;width:20px;color:var(--muted)}
+.pager-jump{display:inline-flex;align-items:center;gap:5px;margin:0;font-size:12px;color:var(--muted)}
+.pager-jump label{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+.jump-input{width:48px;height:30px;padding:3px 4px;border:0;border-bottom:1px solid var(--library-accent);border-radius:0;background:transparent;text-align:center}
+.pager-jump-button{display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;padding:0;border-radius:50%;color:var(--library-accent-contrast);background:var(--library-accent)}
+@media(max-width:700px){
+  .pager{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:7px;justify-items:center}
+  .pager-pages{grid-column:1/-1;grid-row:2}.pager-info{grid-column:1;grid-row:1;justify-self:start}.pager-size{grid-column:2;grid-row:1}
+  .pager-jump{grid-column:1/-1;grid-row:3}.pager-btn-label{display:none}.pager-edge{display:none}
+}
+/* 主筛选与深度筛选分层；全部原控件仍保留在各自表单中。 */
+.filter-panel{padding:12px 14px;margin-bottom:10px}
+.image-filters>.filter-primary,.image-filters>.filter-advanced{grid-column:1/-1}
+.filter-primary{display:grid;grid-template-columns:minmax(200px,2fr) minmax(170px,1fr) auto auto auto;gap:8px;align-items:center;width:100%}
+.filter-primary>input,.filter-primary>select{width:100%;min-width:0}
+.filter-primary .fenable{white-space:nowrap;display:flex;align-items:center;gap:6px;min-height:38px}
+.filter-primary .b-gray,.filter-primary .mini{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-height:36px;white-space:nowrap}
+.filter-advanced{margin-top:9px;border-top:1px solid var(--border);padding-top:8px}
+.filter-advanced>summary,.library-maintenance>summary,.image-batch-tools>summary{cursor:pointer;display:flex;align-items:center;gap:7px;min-height:30px;color:var(--text)}
+.filter-advanced>summary .hint,.library-maintenance>summary .hint,.image-batch-tools>summary .hint{margin-left:auto;text-align:right}
+.filter-advanced-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr));gap:8px;margin-top:10px}
+.filter-advanced-grid>input,.filter-advanced-grid>select{width:100%;min-width:0;max-width:100%}
+.library-maintenance,.image-batch-tools{padding:10px 14px;margin-bottom:10px}
+.library-maintenance[open]>summary,.image-batch-tools[open]>summary{margin-bottom:10px}
+.library-maintenance #video-scan-logs,.library-maintenance #image-scan-logs{margin-top:10px}
+.video-head,.page-head{margin-bottom:10px}
+.video-head h1,.page-head h1{margin-bottom:3px}
+.video-library-manager{padding:10px 14px;margin-bottom:10px}
+.video-scope,.video-layout-switch,.video-selection-toolbar{margin-bottom:8px}
+/* 统计/设置中各库使用自己的局部色；语义状态色不变。 */
+#stats-game,#settings-game,#settings-game-operations{--section-accent:var(--game-accent);--section-rgb:var(--game-accent-rgb)}
+#stats-video,#settings-video{--section-accent:var(--video-accent);--section-rgb:var(--video-accent-rgb)}
+#stats-image,#settings-image{--section-accent:var(--image-accent);--section-rgb:var(--image-accent-rgb)}
+#stats-game .sec,#stats-video .sec,#stats-image .sec,#settings-game .sec,#settings-game-operations .sec,#settings-video .sec,#settings-image .sec{color:var(--section-accent);border-left-color:var(--section-accent)}
+#stats-game .stat-num,#stats-video .stat-num,#stats-image .stat-num{color:var(--section-accent)}
+#settings-game button:not(.b-danger),#settings-game-operations button:not(.b-danger),#settings-video button:not(.b-danger),#settings-image button:not(.b-danger){border-left-color:var(--section-accent)}
+#settings-game input:focus,#settings-game textarea:focus,#settings-game select:focus,#settings-game-operations input:focus,#settings-video input:focus,#settings-video textarea:focus,#settings-video select:focus,#settings-image input:focus,#settings-image textarea:focus,#settings-image select:focus{border-color:var(--section-accent)}
+.log-line[data-library]{border-left:3px solid var(--log-library);padding-left:9px}
+.log-line[data-library=game]{--log-library:var(--game-accent)}
+.log-line[data-library=video]{--log-library:var(--video-accent)}
+.log-line[data-library=image]{--log-library:var(--image-accent)}
+@media(max-width:900px){.filter-primary{grid-template-columns:minmax(160px,2fr) minmax(140px,1fr) auto auto;}.filter-primary>[data-filter-clear]{grid-column:4}.filter-primary .fenable{grid-column:1/-1;justify-self:start}}
+@media(max-width:700px){
+  .filter-panel{padding:10px 12px}
+  .filter-primary{grid-template-columns:minmax(0,1fr) auto auto}.filter-primary>input[name=q]{grid-column:1/-1}.filter-primary>select[name=sort]{grid-column:1/-1}.filter-primary .fenable{grid-column:1;justify-self:start}.filter-primary>button[type=submit]{grid-column:2}.filter-primary>[data-filter-clear],.filter-primary>.mini{grid-column:3}
+  #video-filter-form .filter-primary{grid-template-columns:minmax(0,1fr) auto auto}#video-filter-form .filter-primary>input[name=q],#video-filter-form .filter-primary>select[name=sort]{grid-column:1/-1}
+  .filter-advanced-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.filter-advanced>summary .hint,.library-maintenance>summary .hint,.image-batch-tools>summary .hint{display:none}
+  .video-actions{flex-wrap:wrap}.page-head .hint{font-size:12px}
+}
+@media(max-width:390px){.filter-advanced-grid{grid-template-columns:minmax(0,1fr)}.pager-info{font-size:11px;padding:4px 7px}.pager-size{font-size:11px;padding:4px 7px}}
+/* 视频墙的范围、播放、布局和勾选共用一行，避免四条独立工具栏。 */
+#video-filter-form .filter-primary{grid-template-columns:minmax(180px,2fr) minmax(140px,1fr) minmax(130px,1fr) auto auto auto}
+.video-wall-controls{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;align-items:center;gap:10px;padding:8px 12px;margin-bottom:8px;border:1px solid var(--border);border-radius:12px;background:var(--card-bg)}
+.video-wall-controls .video-scope,.video-wall-controls .video-layout-switch,.video-wall-controls .video-selection-toolbar{margin:0;padding:0;border:0;background:transparent;box-shadow:none;backdrop-filter:none}
+.video-wall-controls .video-scope{min-width:0;display:flex;align-items:center;gap:6px}.video-wall-controls #video-scope-path{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.video-wall-controls #play-current-videos{white-space:nowrap}.video-wall-controls .video-layout-switch{display:flex;align-items:center;gap:4px}.video-wall-controls .video-selection-toolbar{display:flex;align-items:center;gap:6px;white-space:nowrap}.video-wall-controls .video-selection-toolbar>.hint{display:none}
+@media(max-width:1180px){.video-wall-controls{grid-template-columns:minmax(0,1fr) auto auto}.video-wall-controls .video-selection-toolbar{grid-column:1/-1}.video-wall-controls .video-selection-toolbar>.hint{display:inline}}
+@media(max-width:700px){#video-filter-form .filter-primary{grid-template-columns:minmax(0,1fr) auto auto}.video-wall-controls{grid-template-columns:minmax(0,1fr) auto;gap:8px}.video-wall-controls .video-scope{grid-column:1/-1}.video-wall-controls .video-layout-switch{justify-self:end}.video-wall-controls .video-selection-toolbar{grid-column:1/-1;white-space:normal}.video-wall-controls .video-selection-toolbar>.hint{display:none}.video-library-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.video-library-tabs>a{flex:none}.video-head>div:first-child>.hint{display:none}}

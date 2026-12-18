@@ -402,6 +402,19 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return "log-gate"
         return ""
 
+    @app.template_filter("log_library")
+    def log_library_filter(line):
+        """只按明确的动作前缀标库；普通扫描、未知与全局行保持中性。"""
+        import re as _re
+        upper = line.upper()
+        if _re.search(r"\b(?:IMAGE|BOOK|COMIC|IMG|PDF)-", upper):
+            return "image"
+        if _re.search(r"\b(?:VIDEO|MPV|PBF|NFO|JAVDB|JAVBUS|TMDB|TVMAZE|ANILIST)-", upper):
+            return "video"
+        if _re.search(r"\b(?:GAME|LAUNCH|STEAM|DLSITE|VNDB|FANZA)-", upper):
+            return "game"
+        return ""
+
     @app.template_filter("highlight")
     def highlight_filter(text, q=""):
         """日志关键词高亮（TCY 2026-12-05 日志搜索）：先整体转义防注入，再包 <mark>。"""

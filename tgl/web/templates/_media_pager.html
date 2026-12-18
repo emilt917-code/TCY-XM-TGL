@@ -1,10 +1,35 @@
 {% macro pager(endpoint, page_info, pager_qs, unit) %}
 {% if page_info and page_info.page_size > 0 and page_info.total_pages > 1 %}
-<div class="pager">
-  <a class="pager-btn" data-page="prev" href="{{ url_for(endpoint, page=page_info.page - 1, **pager_qs) }}" style="{% if page_info.page <= 1 %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-left"></span> 上一页</a>
+<div class="pager" aria-label="分页导航">
   <span class="pager-info">第 {{ page_info.page }} / {{ page_info.total_pages }} 页 · 共 {{ page_info.total }} {{ unit }}</span>
-  <span class="pager-jump">跳至 <input type="number" class="jump-input" min="1" max="{{ page_info.total_pages }}" value="{{ page_info.page }}" data-total="{{ page_info.total_pages }}" aria-label="跳转到第 N 页"> 页</span>
-  <a class="pager-btn" data-page="next" href="{{ url_for(endpoint, page=page_info.page + 1, **pager_qs) }}" style="{% if page_info.page >= page_info.total_pages %}visibility:hidden;{% endif %}"><span class="ic" data-icon="ph:caret-right"></span> 下一页</a>
+  <nav class="pager-pages" aria-label="页码">
+    {% if page_info.page > 1 %}
+    <a class="pager-btn pager-edge" data-page="first" href="{{ url_for(endpoint, page=1, **pager_qs) }}" title="首页" aria-label="首页"><span class="ic" data-icon="ph:caret-double-left"></span></a>
+    <a class="pager-btn" data-page="prev" href="{{ url_for(endpoint, page=page_info.page - 1, **pager_qs) }}" title="上一页" aria-label="上一页"><span class="ic" data-icon="ph:caret-left"></span><span class="pager-btn-label">上一页</span></a>
+    {% else %}
+    <span class="pager-btn pager-edge disabled" aria-disabled="true" title="已经是首页"><span class="ic" data-icon="ph:caret-double-left"></span></span>
+    <span class="pager-btn disabled" aria-disabled="true" title="已经是第一页"><span class="ic" data-icon="ph:caret-left"></span><span class="pager-btn-label">上一页</span></span>
+    {% endif %}
+    {% for number in range(1, page_info.total_pages + 1) %}
+      {% if number == 2 and page_info.page > 3 %}<span class="pager-ellipsis" aria-hidden="true">…</span>{% endif %}
+      {% if page_info.total_pages <= 7 or number == 1 or number == page_info.total_pages or (number >= page_info.page - 1 and number <= page_info.page + 1) %}
+      <a class="pager-number {% if number == page_info.page %}active{% endif %}" href="{{ url_for(endpoint, page=number, **pager_qs) }}" {% if number == page_info.page %}aria-current="page"{% endif %} aria-label="第 {{ number }} 页">{{ number }}</a>
+      {% endif %}
+      {% if number == page_info.total_pages - 1 and page_info.page < page_info.total_pages - 2 %}<span class="pager-ellipsis" aria-hidden="true">…</span>{% endif %}
+    {% endfor %}
+    {% if page_info.page < page_info.total_pages %}
+    <a class="pager-btn" data-page="next" href="{{ url_for(endpoint, page=page_info.page + 1, **pager_qs) }}" title="下一页" aria-label="下一页"><span class="pager-btn-label">下一页</span><span class="ic" data-icon="ph:caret-right"></span></a>
+    <a class="pager-btn pager-edge" data-page="last" href="{{ url_for(endpoint, page=page_info.total_pages, **pager_qs) }}" title="尾页" aria-label="尾页"><span class="ic" data-icon="ph:caret-double-right"></span></a>
+    {% else %}
+    <span class="pager-btn disabled" aria-disabled="true" title="已经是最后一页"><span class="pager-btn-label">下一页</span><span class="ic" data-icon="ph:caret-right"></span></span>
+    <span class="pager-btn pager-edge disabled" aria-disabled="true" title="已经是尾页"><span class="ic" data-icon="ph:caret-double-right"></span></span>
+    {% endif %}
+  </nav>
+  <span class="pager-size" title="每页条数在设置页调整；游戏/视频共用全局设置，图片/漫画使用图片库设置">每页 {{ page_info.page_size }} {{ unit }}</span>
+  <form class="pager-jump" data-pager-jump>
+    <label>跳至 <input type="number" class="jump-input" min="1" max="{{ page_info.total_pages }}" value="{{ page_info.page }}" data-total="{{ page_info.total_pages }}" aria-label="跳转到第 N 页"> 页</label>
+    <button class="pager-jump-button" type="submit" title="跳页" aria-label="跳页"><span class="ic" data-icon="ph:arrow-elbow-right"></span></button>
+  </form>
 </div>
 {% endif %}
 {% endmacro %}

@@ -7,7 +7,7 @@
     <div class="reader-title"><strong>{{ book.title }}</strong><span id="reader-save-state">{{ book.page_count }} 页 · 文件夹</span></div>
     <div class="reader-tools">
       <button class="icon-btn" id="reader-prev" title="上一页（方向键）" aria-label="上一页"><span class="ic" data-icon="ph:caret-left"></span></button>
-      <form id="reader-jump" class="reader-page-form"><input id="reader-page" type="number" min="1" max="{{ book.page_count }}" value="{{ start_page }}" aria-label="当前页码"><span>/ {{ book.page_count }}</span><button class="icon-btn" type="submit" title="跳转到输入页码" aria-label="跳转到输入页码"><span class="ic" data-icon="ph:caret-right"></span></button></form>
+      <form id="reader-jump" class="reader-page-form"><input id="reader-page" type="number" min="1" max="{{ book.page_count }}" value="{{ start_page }}" aria-label="当前页码"><span>/ {{ book.page_count }}</span><button class="icon-btn" type="submit" title="跳转到输入页码" aria-label="跳转到输入页码"><span class="ic" data-icon="ph:arrow-elbow-right"></span></button></form>
       <button class="icon-btn" id="reader-next" title="下一页（方向键）" aria-label="下一页"><span class="ic" data-icon="ph:caret-right"></span></button>
       <select id="reader-mode" aria-label="阅读模式" title="单页或连续纵向"><option value="single" {% if book.reader_mode=='single' %}selected{% endif %}>单页</option><option value="continuous" {% if book.reader_mode=='continuous' %}selected{% endif %}>连续纵向</option></select>
       <select id="reader-fit" aria-label="适应方式" title="适合页面或适合宽度；缩放优先于适应"><option value="page" {% if book.fit_mode=='page' %}selected{% endif %}>适合页面</option><option value="width" {% if book.fit_mode=='width' %}selected{% endif %}>适合宽度</option></select>
@@ -16,6 +16,7 @@
       <button class="icon-btn reader-toggle" id="reader-direction" title="翻页方向：{{ '右翻（日漫）' if book.direction=='rtl' else '左翻' }}；单页和双页均生效" aria-label="切换翻页方向" data-direction="{{ book.direction }}"><span class="ic" data-icon="ph:arrows-left-right"></span></button>
       <button class="icon-btn reader-toggle" id="reader-thumbs-toggle" title="页缩略图：关" aria-label="页缩略图" aria-expanded="false" aria-pressed="false"><span class="ic" data-icon="ph:squares-four"></span></button>
       <button class="b-gray" id="reader-complete" aria-pressed="{{ 'true' if book.completed else 'false' }}">{{ '取消已读' if book.completed else '标为已读' }}</button>
+      {% if book.kind == 'folder' %}<button class="icon-btn book-folder-exclude" id="reader-folder-exclude" data-book-id="{{ book.id }}" data-book-title="{{ book.title }}" data-exclude-return="{{ url_for('books_page') }}" title="移出书架：仅排除此文件夹，不删除单图、个人资料或原文件；可在图片设置删除排除路径后重扫恢复" aria-label="移出书架：{{ book.title }}"><span class="ic" data-icon="ph:folder-minus"></span></button>{% endif %}
       <button class="icon-btn b-danger" id="book-delete" data-image-delete-target="book" data-image-delete-id="{{ book.id }}" data-image-delete-title="{{ book.title }}" data-image-delete-path="{{ book.path }}" data-image-delete-return="{{ url_for('books_page', reading_list=reading_list or none) }}" title="删除本书：默认只移除记录；文件夹书会明确列出整目录影响" aria-label="删除书籍"><span class="ic" data-icon="ph:trash"></span></button>
     </div>
   </header>
@@ -100,4 +101,5 @@
 })();
 </script>
 {% include '_image_delete_dialog.html' %}
+<script src="{{ url_for('static', filename='book_scope.js') }}"></script>
 {% endblock %}

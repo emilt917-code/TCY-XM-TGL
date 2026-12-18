@@ -1,4 +1,5 @@
 """数据层测试。"""
+import concurrent.futures
 import os
 import sys
 
@@ -75,3 +76,21 @@ def test_launch_mode_and_title(tmp_path):
     db.set_title_manual(gid, "手动标题")
     g = db.get_game(gid)
     assert g["launch_mode"] == "mtool" and g["title_manual"] == "手动标题"
+
+
+def test_concurrent_get_game_reads_keep_query_and_fetch_in_one_lock(tmp_path):
+    """封面墙并发读取不得错行、返回 None 或抛 sqlite3.InterfaceError。"""
+    db = GameDB(str(tmp_path / "db.sqlite"))
+    gid = db.upsert_from_scan(_entry(tmp_path, "concurrent"))
+    path = str(tmp_path / "concurrent")
+
+    def read(i):
+        by_id = db.get_game(gid)
+        by_path = db.get_game_by_path(path)
+        assert by_id is not None and by_id["id"] == gid
+        assert by_path is not None and by_path["id"] == gid
+        assert db.get_game(gid + 1) is None
+
+    # 修复前同一压力序列实测出现错行、None 与 InterfaceError。
+    with concurrent.futures.ThreadPoolExecutor(max_workers=16) as pool:
+        list(pool.map(read, range(400)))

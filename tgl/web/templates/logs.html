@@ -7,7 +7,7 @@
     <a class="logswitch {{ 'cur' if src == 'ops' else '' }}" href="{{ url_for('logs_page') }}?src=ops"><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 全局日志（tgl-ops.log）</a>
     ·
     <a class="logswitch {{ 'cur' if src == 'batch' else '' }}" href="{{ url_for('logs_page') }}?src=batch">🗂 批量抓取日志（tgl-batch.log）</a>
-    — 绿色=成功，粉红=失败，蓝色=扫描/诊断，紫色=抓取/封面，灰色=其他
+    — 绿色=成功，粉红=失败，蓝色=扫描/诊断，紫色=抓取/封面，灰色=其他；可明确识别库的行另带库色左边条，未知来源保持中性
   </p>
   <form method="get" id="log-filter" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:10px">
     <input type="hidden" name="src" value="{{ src }}">
@@ -24,7 +24,7 @@
 </div>
 <div class="glass page-card">
   <div id="logs">
-    {% for line in lines %}<div class="log-line {{ line | log_color }}">{{ line.rstrip() | highlight(q) }}</div>{% endfor %}
+    {% for line in lines %}{% set library = line | log_library %}<div class="log-line {{ line | log_color }}" {% if library %}data-library="{{ library }}" title="{{ {'game':'游戏库','video':'视频库','image':'图片库'}[library] }}相关日志"{% endif %}>{{ line.rstrip() | highlight(q) }}</div>{% endfor %}
     {% if not lines %}<div class="log-line">（暂无日志记录）</div>{% endif %}
   </div>
 </div>
