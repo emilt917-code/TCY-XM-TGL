@@ -216,14 +216,15 @@ def test_detail_wrap_keeps_launch_and_info_in_single_info_column(tmp_path):
     gid=db.upsert_from_scan(scan(_mk_game_dir(tmp_path))[0])
     html=app.test_client().get(f'/game/{gid}').get_data(as_text=True)
     class Columns(HTMLParser):
-        def __init__(self):super().__init__();self.depth=0;self.columns=[]
+        def __init__(self):super().__init__();self.stack=[];self.columns=[]
         def handle_starttag(self,tag,attrs):
             if tag!='div':return
             classes=dict(attrs).get('class','').split()
-            if self.depth==1 and classes:self.columns.append(classes)
-            self.depth+=1
+            if self.stack and 'detail-wrap' in self.stack[-1] and classes in (['cover-col'],['info-col']):
+                self.columns.append(classes)
+            self.stack.append(classes)
         def handle_endtag(self,tag):
-            if tag=='div':self.depth-=1
+            if tag=='div' and self.stack:self.stack.pop()
     parser=Columns();parser.feed(html)
     assert parser.columns==[['cover-col'],['info-col']],parser.columns
     assert html.index('class="detail-title"')<html.index('launch-primary')<html.index('个人评分')<html.index('游戏信息')

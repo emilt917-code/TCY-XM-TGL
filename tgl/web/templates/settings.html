@@ -535,13 +535,9 @@ document.getElementById('btn-check-update')?.addEventListener('click', async () 
     msg.textContent = '⏳ 检查中…';
     try {
       const j = await (await fetch('/api/check_update')).json();
-      if (j.ok && j.has_update) {
-        msg.innerHTML = '';
-        const a = document.createElement('a');
-        a.href = j.url; a.target = '_blank'; a.rel = 'noopener';
-        a.textContent = '🎉 ' + j.message + '，点击下载';
-        a.style.color = '#81c784';
-        msg.appendChild(a);
+      if (j.ok && j.has_update && window.tglShowUpdate) {
+        row.style.display = 'none';
+        window.tglShowUpdate(j);
       } else {
         msg.textContent = j.message || '检查完成';
       }

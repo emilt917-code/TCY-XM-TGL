@@ -332,7 +332,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                         "videos_page": "video", "video_page": "video", "video_info_page": "video",
                         "images_page": "image", "image_page": "image",
                         "books_page": "image", "book_reader": "image"}.get(request.endpoint, "")
-        ctx = {"active_library": page_library}
+        ctx = {"active_library": page_library,
+               "update_startup_id": app.config["STARTUP_ID"]}
         if custom and os.path.isfile(custom):
             ctx.update({"bg_url": "/bg-image", "bg_ver": int(os.path.getmtime(custom))})
         else:
@@ -380,6 +381,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     app.config["SETTINGS"] = settings
     app.config["SCAN_RUNNER"] = _scan_runner
     app.config["VIDEO_SCAN_RUNNER"] = _video_scan_runner
+    # 每次 TGL 进程启动都有独立 ID；浏览器据此只在本次启动首次打开页面时检查更新。
+    app.config["STARTUP_ID"] = str(time.time_ns())
 
     # ------------------------------------------------ 全局操作日志（TVD 同款，TCY 要求可复盘）
     # 设计对齐 TVD：显式 oplog.log 记"attempt 行"（做了什么），
@@ -3870,7 +3873,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         g = db.get_game(game_id)
         if not g:
             return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        requested_code = str((request.get_json(silent=True) or {}).get("code") or "").strip().upper()
         codes = (g.get("codes") or {}).get("dlsite") or []
+        if requested_code:
+            import re as _re
+            if not _re.fullmatch(r"[A-Z]+\d+", requested_code):
+                return jsonify({"ok": False, "message": "DLsite 作品号格式不正确"}), 400
+            codes = [requested_code]
         if not codes:
             return jsonify({"ok": False, "message": "此游戏无 DLsite 番号"}), 400
         fetcher = dlsite_mod.DLsiteFetcher(
@@ -3889,6 +3898,13 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": False,
                             "message": f"抓取失败（{err}）。留空可稍后重试；频繁 404/重定向多为出口节点被限，换节点再试"})
         # 单款、批量及所有平台共用同一套有效标签，保留手写值并累加去重。
+        if requested_code:
+            all_codes = dict(g.get("codes") or {})
+            dlsite_codes = list(all_codes.get("dlsite") or [])
+            if requested_code not in dlsite_codes:
+                dlsite_codes.append(requested_code)
+            all_codes["dlsite"] = dlsite_codes
+            db._set(game_id, codes=json.dumps(all_codes, ensure_ascii=False))
         result = {"tags_added": db.merge_fetched_tags(game_id, merged.get("tags") or [])}
         db.set_dlsite_meta(game_id, merged)
         db.update_site_rating(game_id, merged)  # V04：DLsite 评分汇聚到站点评分列
@@ -4009,6 +4025,77 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except Exception as e:
                 oplog.log("STEAM-COVER", f"#{game_id} 封面下载失败（不影响抓取）：{e}")
         return jsonify({"ok": True, "message": f"Steam 信息已保存：{meta.get('title', '')}"})
+
+    @app.route("/api/game_identify/<int:game_id>", methods=["POST"])
+    def api_game_identify(game_id: int):
+        """无番号游戏跨平台候选识别；只读搜索，确认前绝不写库。"""
+        g = db.get_game(game_id)
+        if not g:
+            return jsonify({"ok": False, "message": "游戏不存在"}), 404
+        data = request.get_json() or {}
+        title = (data.get("title") or "").strip()
+        circle = (data.get("circle") or "").strip()
+        if not title:
+            return jsonify({"ok": False, "message": "请输入作品标题"}), 400
+        platforms = data.get("platforms") or ["dlsite", "steam", "vndb"]
+        platforms = [p for p in platforms if p in {"dlsite", "steam", "vndb"}]
+        if not platforms:
+            return jsonify({"ok": False, "message": "没有可搜索的平台；FANZA 请使用手动输入"}), 400
+        from concurrent.futures import ThreadPoolExecutor
+        from tgl.core.game_identify import score_candidate, search_dlsite, search_steam
+
+        def _vndb():
+            result = fetch_game("vndb", "search", search_title=title)
+            if not result.ok:
+                raise RuntimeError(result.error or "VNDB 搜索失败")
+            out = []
+            for meta in result.meta.get("matches") or []:
+                titles = meta.get("title_variants") or [meta.get("title") or ""]
+                developers = (meta.get("developers") or []) + (meta.get("developers_original") or [])
+                out.append({**meta, "platform": "vndb", "meta": meta,
+                            **score_candidate(title, circle, titles, developers)})
+            return out
+
+        def _dlsite():
+            fetcher = dlsite_mod.DLsiteFetcher(
+                cookie=settings.get("dlsite_cookie") or "",
+                proxy=settings.get("proxy") or "")
+            out = []
+            for candidate in search_dlsite(title, fetcher):
+                out.append({**candidate,
+                            **score_candidate(title, circle, [candidate["title"]],
+                                              candidate.get("developers") or [])})
+            return out
+
+        def _steam():
+            candidates = search_steam(title, settings.get("proxy") or "")
+            # 搜索页没有开发商；填写社团时只对前 3 个候选补详情，避免整页逐个请求。
+            if circle:
+                for candidate in candidates[:3]:
+                    detail = fetch_game("steam", candidate["appid"])
+                    if detail.ok:
+                        candidate["developers"] = detail.meta.get("developers") or []
+                        candidate["meta"] = detail.meta
+            return [{**candidate,
+                     **score_candidate(title, circle, [candidate["title"]],
+                                       candidate.get("developers") or [])}
+                    for candidate in candidates]
+
+        functions = {"vndb": _vndb, "dlsite": _dlsite, "steam": _steam}
+        results, errors = [], {}
+        with ThreadPoolExecutor(max_workers=len(platforms)) as pool:
+            futures = {platform: pool.submit(functions[platform]) for platform in platforms}
+            for platform, future in futures.items():
+                try:
+                    results.extend(future.result())
+                except Exception as exc:
+                    errors[platform] = str(exc)[:200]
+        results.sort(key=lambda item: (-float(item.get("confidence") or 0),
+                                       item.get("platform") or "", item.get("title") or ""))
+        return jsonify({"ok": True, "count": len(results), "results": results,
+                        "errors": errors,
+                        "manual_only": {"fanza": "FANZA 仍需账号登录，使用下方手动输入"},
+                        "message": f"找到 {len(results)} 个候选；请核对标题与社团后逐条确认"})
 
     @app.route("/api/vndb_search/<int:game_id>", methods=["POST"])
     def api_vndb_search(game_id: int):
@@ -4933,6 +5020,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 return jsonify({"ok": True, "current": cur, "latest": latest,
                                 "has_update": has_new,
                                 "url": data.get("html_url") or f"https://github.com/{repo}/releases",
+                                "release_notes": str(data.get("body") or "")[:20000],
+                                "published_at": data.get("published_at") or "",
                                 "message": (f"发现新版本 {latest}（当前 {cur}）" if has_new
                                             else f"已是最新（{cur}）")})
             except Exception as e:

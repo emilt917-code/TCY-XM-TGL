@@ -37,7 +37,7 @@ class VndbFetcher(BaseFetcher):
             vid = "v" + vid
         payload = {
             "filters": ["id", "=", vid],
-            "fields": "title,image.url,released,developers.name,rating,votecount,length,tags.name,description",
+            "fields": "title,titles.title,titles.lang,titles.official,image.url,released,developers.name,developers.original,rating,votecount,length,tags.name,description",
             "results": 1,
         }
         return self._do_query(payload, code)
@@ -46,7 +46,7 @@ class VndbFetcher(BaseFetcher):
         """标题搜索，返回多个候选供选择。"""
         payload = {
             "filters": ["search", "=", title],
-            "fields": "title,image.url,released,developers.name,rating,votecount,length",
+            "fields": "title,titles.title,titles.lang,titles.official,image.url,released,developers.name,developers.original,rating,votecount,length",
             "results": kwargs.get("results", 5),
             "sort": "rating",
             "reverse": True,
@@ -97,10 +97,13 @@ class VndbFetcher(BaseFetcher):
                       4: "长(30-50h)", 5: "很长(>50h)"}
         length = d.get("length")
         return {
+            "id": d.get("id", ""),
             "title": d.get("title", ""),
+            "title_variants": [d.get("title", "")] + [t.get("title", "") for t in d.get("titles", [])],
             "cover_url": d.get("image", {}).get("url"),
             "release_date": d.get("released"),
             "developers": [dev.get("name") for dev in d.get("developers", [])],
+            "developers_original": [dev.get("original") for dev in d.get("developers", []) if dev.get("original")],
             "rating": d.get("rating"),
             # 统一站点评分键（V04 游戏库版）：VNDB rating 为 0-100 加权分，votecount 为评价人数
             "rating_value": d.get("rating"), "rating_scale": 100.0,

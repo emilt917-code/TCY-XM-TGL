@@ -259,6 +259,20 @@
           {% endfor %}
         </div>
       </details>
+    <div class="dsection game-identify-section">
+      <details id="game-identify-panel" {% if not g.codes.dlsite and not g.codes.steam %}open{% endif %}>
+        <summary><span class="ic" data-icon="ph:magnifying-glass"></span> 无番号智能识别 <span class="hint">DLsite / Steam / VNDB 候选＋人工确认</span></summary>
+        <p class="hint">按作品标题搜索三个平台，社团/开发商参与排序。搜索阶段不写库；点击某条候选后才抓取并绑定该平台。FANZA 因账号登录限制仍使用下方手动输入。</p>
+        <form id="game-identify-form" class="game-identify-form">
+          <input id="identify-title" value="{{ g.title_manual or g.title or g.folder_name }}" required maxlength="200" aria-label="识别用作品标题" placeholder="作品标题（必填）">
+          <input id="identify-circle" value="{{ circle }}" maxlength="120" aria-label="识别用社团或开发商" placeholder="社团 / 开发商（可选，提高排序准确度）">
+          <button type="submit" id="identify-search" class="b-green"><span class="ic" data-icon="ph:magnifying-glass"></span> 搜索候选</button>
+        </form>
+        <div id="identify-status" class="hint" role="status" aria-live="polite"></div>
+        <div id="identify-errors"></div>
+        <div id="identify-results" class="identify-results"></div>
+      </details>
+    </div>
     <div class="dsection">
       <h3><span class="ic" data-icon="ph:globe-hemisphere-west"></span> 平台数据</h3>
       <div class="platform-tabs">
@@ -331,9 +345,10 @@
         <span id="vndb-msg" class="mono"></span>
         <div id="vndb-results"></div>
         {% if g.vndb_meta %}
+        {% set vndb_card = platform_cards | selectattr('key', 'equalto', 'vndb') | first %}
         <div class="vndb-meta-display">
-          <p><b>{{ g.vndb_meta.title }}</b> <span class="hint">评分 {{ g.vndb_meta.rating }}</span></p>
-          <p class="hint">发售：{{ g.vndb_meta.release_date }} | 制作：{{ g.vndb_meta.developers | join(', ') }} | 时长：{{ g.vndb_meta.length }}</p>
+          <p><b>{{ vndb_card.title }}</b> <span class="hint">评分 {{ vndb_card.rating }}</span></p>
+          <p class="hint">发售：{{ vndb_card.release_date }} | 制作：{{ vndb_card.circle }} | 时长：{{ vndb_card.length }}</p>
         </div>
         {% endif %}
       </div>
@@ -374,6 +389,10 @@
   </div>
 </div>
 
+<script>
+window.tglGameId = {{ g.id }};
+</script>
+<script src="{{ url_for('static', filename='game_identify.js') }}"></script>
 <script>
 const gid = {{ g.id }};
 

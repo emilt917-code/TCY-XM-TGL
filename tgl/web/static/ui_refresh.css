@@ -89,3 +89,24 @@
 .video-wall-controls #play-current-videos{white-space:nowrap}.video-wall-controls .video-layout-switch{display:flex;align-items:center;gap:4px}.video-wall-controls .video-selection-toolbar{display:flex;align-items:center;gap:6px;white-space:nowrap}.video-wall-controls .video-selection-toolbar>.hint{display:none}
 @media(max-width:1180px){.video-wall-controls{grid-template-columns:minmax(0,1fr) auto auto}.video-wall-controls .video-selection-toolbar{grid-column:1/-1}.video-wall-controls .video-selection-toolbar>.hint{display:inline}}
 @media(max-width:700px){#video-filter-form .filter-primary{grid-template-columns:minmax(0,1fr) auto auto}.video-wall-controls{grid-template-columns:minmax(0,1fr) auto;gap:8px}.video-wall-controls .video-scope{grid-column:1/-1}.video-wall-controls .video-layout-switch{justify-self:end}.video-wall-controls .video-selection-toolbar{grid-column:1/-1;white-space:normal}.video-wall-controls .video-selection-toolbar>.hint{display:none}.video-library-tabs{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:thin}.video-library-tabs>a{flex:none}.video-head>div:first-child>.hint{display:none}}
+
+/* 启动更新提示：原生模态框居中、内容概要独立滚动，窄屏不裁切。 */
+.update-available-dialog{position:fixed;inset:0;margin:auto;width:min(680px,calc(100vw - 32px));max-height:min(82vh,760px);padding:24px;border:1px solid var(--library-accent);border-radius:16px;background:var(--card-bg);color:var(--text);box-shadow:0 24px 80px rgba(0,0,0,.55);overflow:auto}
+.update-available-dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(3px)}
+.update-available-dialog h2{display:flex;align-items:center;gap:9px;margin:0 42px 8px 0;color:var(--library-accent)}
+.update-available-dialog h3{margin:18px 0 8px;font-size:15px}
+.update-dialog-close-form{position:absolute;top:12px;right:12px}
+.update-version-line{margin:0;color:var(--text);font-size:18px;font-weight:650}
+.update-release-notes{box-sizing:border-box;max-height:42vh;margin:0;padding:14px;border:1px solid var(--border);border-radius:10px;background:rgba(0,0,0,.18);color:var(--text);font:13px/1.65 ui-monospace,SFMono-Regular,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto}
+.update-dialog-actions{display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:18px}
+.update-dialog-actions a{display:inline-flex;align-items:center;gap:6px;text-decoration:none}
+@media(max-width:520px){.update-available-dialog{padding:18px;max-height:88vh}.update-dialog-actions{flex-direction:column-reverse;align-items:stretch}.update-dialog-actions form,.update-dialog-actions button,.update-dialog-actions a{width:100%;justify-content:center}.update-release-notes{max-height:45vh}}
+
+/* 游戏无番号候选识别 */
+.game-identify-section summary{cursor:pointer;display:flex;align-items:center;gap:7px}.game-identify-section summary .hint{margin-left:auto}
+.game-identify-form{display:grid;grid-template-columns:minmax(220px,1.3fr) minmax(190px,1fr) auto;gap:9px;margin:12px 0}.game-identify-form input{min-width:0;width:100%}
+.identify-results{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px;margin-top:10px}
+.identify-card{min-width:0;padding:12px;border:1px solid var(--border);border-radius:10px;background:rgba(0,0,0,.14)}
+.identify-card h4{margin:8px 0;overflow-wrap:anywhere}.identify-card-head{display:flex;justify-content:space-between;align-items:center}.identify-platform{color:var(--library-accent)}.identify-confidence{font-variant-numeric:tabular-nums;color:var(--muted)}
+.identify-card-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:10px}
+@media(max-width:700px){.game-identify-form{grid-template-columns:minmax(0,1fr)}.game-identify-section summary .hint{display:none}.identify-card-actions{flex-wrap:wrap}}
