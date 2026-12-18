@@ -71,6 +71,10 @@ class _LockedConn:
         with self._lock:
             self._conn.commit()
 
+    def rollback(self):
+        with self._lock:
+            self._conn.rollback()
+
     def executescript(self, sql):
         with self._lock:
             self._conn.executescript(sql)

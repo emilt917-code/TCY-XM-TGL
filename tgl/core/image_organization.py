@@ -171,28 +171,33 @@ class ImageOrganization:
             raise ValueError("请选择 1–5000 项媒体")
         item_type = self.item_type(target)
         added, existing, invalid = 0, 0, []
+        candidates = []
+        for item_id in dict.fromkeys(int(v) for v in item_ids if not isinstance(v, bool)):
+            item = self.get_item(target, item_id)
+            if not item:
+                invalid.append(item_id)
+                continue
+            if current["kind"] == "reading" and target == "books" and item["status"] == "unsupported":
+                invalid.append(item_id)  # CBR 只能外部打开，不能进入内置连续阅读器。
+                continue
+            candidates.append(item_id)
         with self.conn._lock:
             self.conn._conn.execute("BEGIN IMMEDIATE")
-        try:
-            # 位置读取和插入在同一写事务；用户快速加入不同书籍时也不重号。
-            for item_id in dict.fromkeys(int(v) for v in item_ids if not isinstance(v, bool)):
-                if not self.get_item(target, item_id):
-                    invalid.append(item_id)
-                    continue
-                if current["kind"] == "reading" and target == "books" and self.bdb.get(item_id)["status"] == "unsupported":
-                    invalid.append(item_id)  # CBR 只能外部打开，不能进入内置连续阅读器。
-                    continue
-                if self.conn.fetchone("SELECT 1 FROM image_collection_items WHERE collection_id=? AND item_type=? AND item_id=?", (collection_id, item_type, item_id)):
-                    existing += 1
-                    continue
-                position = int(self.conn.fetchone("SELECT COALESCE(MAX(position),-1)+1 n FROM image_collection_items WHERE collection_id=?", (collection_id,))["n"])
-                self.conn.execute("INSERT INTO image_collection_items(collection_id,item_type,item_id,position,created_at) VALUES(?,?,?,?,?)", (collection_id, item_type, item_id, position, time.time()))
-                added += 1
-            self.conn.execute("UPDATE image_collections SET updated_at=? WHERE id=?", (time.time(), collection_id))
-            self.conn.commit()
-        except Exception:
-            self.conn.rollback()
-            raise
+            try:
+                # 位置读取、插入与提交/回滚在同一锁和写事务内；快速并发加入不重号，
+                # 也不允许另一线程在事务进行中再次 BEGIN。锁内只用底层连接，避免嵌套拿锁。
+                for item_id in candidates:
+                    if self.conn._conn.execute("SELECT 1 FROM image_collection_items WHERE collection_id=? AND item_type=? AND item_id=?", (collection_id, item_type, item_id)).fetchone():
+                        existing += 1
+                        continue
+                    position = int(self.conn._conn.execute("SELECT COALESCE(MAX(position),-1)+1 n FROM image_collection_items WHERE collection_id=?", (collection_id,)).fetchone()["n"])
+                    self.conn._conn.execute("INSERT INTO image_collection_items(collection_id,item_type,item_id,position,created_at) VALUES(?,?,?,?,?)", (collection_id, item_type, item_id, position, time.time()))
+                    added += 1
+                self.conn._conn.execute("UPDATE image_collections SET updated_at=? WHERE id=?", (time.time(), collection_id))
+                self.conn._conn.commit()
+            except Exception:
+                self.conn._conn.rollback()
+                raise
         return {"added": added, "existing": existing, "invalid": invalid}
 
     def remove_item(self, collection_id, target, item_id):
