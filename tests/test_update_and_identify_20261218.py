@@ -2,6 +2,7 @@
 import json
 from io import BytesIO
 
+from tgl import VERSION
 from tgl.core.fetchers import FetchResult
 from tgl.core.fetchers.vndb_fetcher import VndbFetcher
 from tgl.core.game_identify import (parse_dlsite_search, parse_steam_search,
@@ -16,7 +17,7 @@ def _app(tmp_path):
 
 
 def test_update_api_includes_release_summary_and_current_version(tmp_path, monkeypatch):
-    payload = {"tag_name": "stable-v0.4.0.1", "html_url": "https://example/release",
+    payload = {"tag_name": "stable-v99.99.99.99", "html_url": "https://example/release",
                "body": "新功能：\n- 启动更新提示", "published_at": "2026-12-18T00:00:00Z"}
     response = BytesIO(json.dumps(payload).encode())
 
@@ -31,8 +32,8 @@ def test_update_api_includes_release_summary_and_current_version(tmp_path, monke
     app, _ = _app(tmp_path)
     data = app.test_client().get("/api/check_update?source=startup").get_json()
     assert data["ok"] and data["has_update"]
-    assert data["current"] == "stable-v0.4.0.0"
-    assert data["latest"] == "stable-v0.4.0.1"
+    assert data["current"] == f"stable-v{VERSION}"
+    assert data["latest"] == "stable-v99.99.99.99"
     assert data["release_notes"] == payload["body"]
     assert data["published_at"] == payload["published_at"]
 
