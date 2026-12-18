@@ -109,12 +109,13 @@ class ImageDB:
             "tags": json.dumps(meta.get("tags") or [], ensure_ascii=False),
         }
         if existing:
+            next_status = "deleted" if existing.get("status") == "deleted" else "active"
             self.conn.execute(
                 "UPDATE images SET folder_name=?,title=?,size_bytes=?,file_mtime=?,format=?,width=?,height=?,"
-                "shot_at=?,camera=?,exif_json=?,tags=?,status='active',thumb_status='pending',thumb_error='',updated_at=? WHERE id=?",
+                "shot_at=?,camera=?,exif_json=?,tags=?,status=?,thumb_status='pending',thumb_error='',updated_at=? WHERE id=?",
                 (fields["folder_name"], fields["title"], fields["size_bytes"], fields["file_mtime"],
                  fields["format"], fields["width"], fields["height"], fields["shot_at"],
-                 fields["camera"], fields["exif_json"], fields["tags"], now, existing["id"]))
+                 fields["camera"], fields["exif_json"], fields["tags"], next_status, now, existing["id"]))
             self.conn.commit()
             return existing["id"]
         fields.pop("status")
@@ -134,7 +135,7 @@ class ImageDB:
 
     def refresh_scan_tags(self, path, tags):
         """文件未变化也补齐新版自动标签；不重建缩略图、不碰人工标签。"""
-        self.conn.execute("UPDATE images SET tags=?,status='active',updated_at=? WHERE path=?",
+        self.conn.execute("UPDATE images SET tags=?,status=CASE WHEN status='deleted' THEN 'deleted' ELSE 'active' END,updated_at=? WHERE path=?",
                           (json.dumps(tags or [], ensure_ascii=False), time.time(), path))
         self.conn.commit()
 

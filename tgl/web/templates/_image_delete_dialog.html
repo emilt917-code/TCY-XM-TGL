@@ -1,0 +1,16 @@
+<dialog class="video-delete-dialog image-delete-dialog" id="image-delete-dialog" aria-labelledby="image-delete-title">
+  <h2 id="image-delete-title">删除图片项目</h2>
+  <p id="image-delete-base">默认只从图片库移除记录，磁盘文件不动；普通重扫不会自动恢复。设置页图片回收站可显式恢复。</p>
+  <div class="video-delete-path"><span>项目路径：</span><code id="image-delete-path"></code></div>
+  <p id="image-delete-load-error" class="hint warn-hint" hidden></p>
+  <label class="fenable video-delete-check" id="image-delete-check-row"><input type="checkbox" id="image-delete-files">同时移动下列文件到图片回收站</label>
+  <div id="image-delete-file-impact" hidden>
+    <p class="warn-hint"><strong>只有下面列出的源文件/目录会移动；彻底清空回收站后不可恢复。不会删除父目录或兄弟项目。</strong></p>
+    <ul id="image-delete-file-list" class="video-delete-file-list"></ul>
+    <p id="image-delete-members" class="hint" hidden></p>
+    <div id="image-delete-extras" hidden><strong>文件夹内非页图文件也会随整本目录移动：</strong><ul id="image-delete-extra-list" class="video-delete-file-list"></ul></div>
+  </div>
+  <p id="image-delete-status" class="hint" aria-live="polite"></p>
+  <div class="video-delete-buttons"><button class="mini" id="image-delete-cancel" type="button">取消</button><button class="mini b-danger" id="image-delete-confirm" type="button"><span class="ic" data-icon="ph:trash"></span> 删除</button></div>
+</dialog>
+<script src="{{ url_for('static', filename='image_delete.js') }}"></script>

@@ -307,6 +307,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     idb = ImageDB(db.conn)
     bdb = BookDB(db.conn)
     iorg = ImageOrganization(db.conn, idb, bdb)
+    from tgl.core.image_trash import recover_interrupted as recover_image_trash
+    recover_image_trash()
     image_scan_runner = ImageScanRunner(idb, settings, data_file, book_db=bdb)
     import threading
     comic_rule_lock = threading.RLock()
@@ -1396,7 +1398,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                version=tgl.VERSION, author=tgl.AUTHOR)
 
     def _image_source(image):
-        if not image:
+        if not image or image.get("status") == "deleted":
             return ""
         path = os.path.realpath(image["path"])
         if not os.path.isfile(path):
@@ -1415,8 +1417,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     @app.route("/image_cover/<int:image_id>")
     def image_cover(image_id):
         image = idb.get(image_id)
-        if not image:
-            return Response(placeholder_svg("图片不存在"), mimetype="image/svg+xml", status=404)
+        if not image or image.get("status") == "deleted":
+            return Response(placeholder_svg("图片不存在或已移除"), mimetype="image/svg+xml", status=404)
         path = os.path.realpath(image.get("thumb_path") or "")
         if image.get("thumb_status") == "ok" and pathguard.path_within(path, image_thumb_runner.root) and os.path.isfile(path):
             idb.touch_thumbnail(image_id)
@@ -1465,6 +1467,58 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                             "favorite": image["favorite"], "message": "已保存"})
         except (ValueError, TypeError) as exc:
             return jsonify({"ok": False, "message": str(exc)}), 400
+
+    def _image_delete_roots():
+        return list(dict.fromkeys(os.path.realpath(root) for root in settings.get("image_scan_roots") or [] if root))
+
+    @app.route("/api/image_delete/<target>/<int:item_id>", methods=["GET"])
+    def api_image_delete_preview(target, item_id):
+        from tgl.core.image_trash import delete_preview
+        if target not in {"image", "book"}:
+            return jsonify({"ok": False, "message": "未知图片项目类型"}), 404
+        record = (idb if target == "image" else bdb).get(item_id)
+        if not record or record.get("status") == "deleted":
+            return jsonify({"ok": False, "message": "图片项目不存在或已移除"}), 404
+        preview = delete_preview(target, record, _image_delete_roots(), bdb)
+        return jsonify({"ok": True, **preview})
+
+    @app.route("/api/image_delete/<target>/<int:item_id>", methods=["POST"])
+    def api_image_delete(target, item_id):
+        from tgl.core import image_trash
+        if target not in {"image", "book"}:
+            return jsonify({"ok": False, "message": "未知图片项目类型"}), 404
+        data = request.get_json(silent=True) or {}
+        request_id = str(data.get("request_id") or "")[:100]
+        previous = image_trash.find_request(request_id)
+        if previous and (previous.get("target") != target or int(previous.get("item_id")) != item_id):
+            return jsonify({"ok": False, "message": "请求 ID 已用于其他图片项目，请刷新后使用新请求 ID"}), 409
+        if previous and previous.get("state") == "deleted":
+            return jsonify({"ok": True, "id": previous["id"], "duplicate": True,
+                            "message": "该删除请求已完成，未重复移动文件或修改记录"})
+        record = (idb if target == "image" else bdb).get(item_id)
+        if not record or record.get("status") == "deleted":
+            return jsonify({"ok": False, "message": "图片项目不存在或已移除"}), 404
+        delete_files = data.get("delete_files") is True
+        if target == "image":
+            image_thumb_runner.cancel(item_id)
+        else:
+            book_cover_runner.cancel(item_id)
+            if record.get("kind") == "folder":
+                for member in image_trash._book_members(record, bdb):
+                    image_thumb_runner.cancel(member["id"])
+        try:
+            preview = image_trash.delete_preview(target, record, _image_delete_roots(), bdb)
+            if delete_files and not preview["can_delete_files"]:
+                raise ValueError(preview["warning"] or "文件边界不安全，拒绝移动")
+            tid = image_trash.move_to_trash(target, record, preview["files"] if delete_files else [],
+                                            idb, bdb, request_id=request_id,
+                                            extras=preview.get("extra_files") if delete_files else [])
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+        oplog.log("IMAGE-DELETE", f"{target} #{item_id} {record.get('title') or ''} 入库回收站 {tid}；连带文件={len(preview['files']) if delete_files else 0}")
+        return jsonify({"ok": True, "id": tid,
+                        "message": f"已移除「{record.get('title') or item_id}」，{len(preview['files'])} 个文件/目录已移入图片回收站" if delete_files
+                        else f"已从图片库移除「{record.get('title') or item_id}」，磁盘文件未动；普通重扫不会自动恢复，可在图片回收站显式恢复"})
 
     @app.route("/api/image_open_folder/<int:image_id>", methods=["POST"])
     def api_image_open_folder(image_id: int):
@@ -3072,7 +3126,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         bg_custom = settings.get("bg_custom") or ""
         roots_show = (settings.get("scan_roots")
                       or ([settings.get("scan_root")] if settings.get("scan_root") else []))
-        from tgl.core import video_trash
+        from tgl.core import image_trash, video_trash
         return render_template("settings.html", s=settings.data,
                                roots_show=roots_show,
                                bg_custom=bg_custom,
@@ -3086,6 +3140,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                recovery_queue=recovery_mod.load_queue(),
                                trash_items=trash_mod.list_items(),
                                video_trash_items=video_trash.list_items(),
+                               image_trash_items=image_trash.list_items(),
                                settings_warning=settings.load_warning)
 
     @app.route("/api/settings/update", methods=["POST"])
@@ -3306,10 +3361,50 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
 
     @app.route("/api/trash_purge_all", methods=["POST"])
     def api_trash_purge_all():
-        from tgl.core import video_trash
-        n = trash_mod.purge_all() + video_trash.purge_all(vdb)
-        oplog.log("TRASH", f"清空回收站 {n} 项")
-        return jsonify({"ok": True, "message": f"已清空回收站（{n} 项，不可恢复）"})
+        from tgl.core import image_trash, video_trash
+        count = 0
+        errors = []
+        for label, action in (("游戏", lambda: trash_mod.purge_all()),
+                              ("视频", lambda: video_trash.purge_all(vdb)),
+                              ("图片", lambda: image_trash.purge_all(idb, bdb))):
+            try:
+                count += action()
+            except Exception as exc:
+                errors.append(f"{label}：{exc}")
+        oplog.log("TRASH", f"清空回收站 {count} 项；错误 {len(errors)}")
+        if errors:
+            return jsonify({"ok": False, "count": count,
+                            "message": f"已清理 {count} 项，部分未完成：" + "；".join(errors)}), 400
+        return jsonify({"ok": True, "message": f"已清空回收站（{count} 项，不可恢复）"})
+
+    @app.route("/api/image_trash_restore", methods=["POST"])
+    def api_image_trash_restore():
+        from tgl.core import image_trash
+        try:
+            path = image_trash.restore(request.form.get("id") or "", idb, bdb)
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+        oplog.log("IMAGE-TRASH", f"恢复图片/书籍与记录：{path}")
+        return jsonify({"ok": True, "message": f"已恢复文件与库内记录：{path}"})
+
+    @app.route("/api/image_trash_purge", methods=["POST"])
+    def api_image_trash_purge():
+        from tgl.core import image_trash
+        tid = request.form.get("id") or ""
+        try:
+            item = next((entry for entry in image_trash.list_items() if entry["id"] == tid), None)
+            if item:
+                if item["target"] == "image":
+                    image_thumb_runner.cancel(int(item["item_id"]))
+                else:
+                    book_cover_runner.cancel(int(item["item_id"]))
+                    for member in item.get("members") or []:
+                        image_thumb_runner.cancel(int(member["id"]))
+            image_trash.purge(tid, idb, bdb)
+        except ValueError as exc:
+            return jsonify({"ok": False, "message": str(exc)}), 400
+        oplog.log("IMAGE-TRASH", f"彻底删除图片/书籍回收站项：{tid}")
+        return jsonify({"ok": True, "message": "已彻底删除文件、个人资料、合集关联与工具派生缓存（不可恢复）"})
 
     @app.route("/api/video_trash_restore", methods=["POST"])
     def api_video_trash_restore():

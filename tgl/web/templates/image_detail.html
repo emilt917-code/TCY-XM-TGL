@@ -13,6 +13,7 @@
       </div>
       <button type="button" class="icon-btn image-detail-favorite {% if image.favorite %}active{% endif %}" id="image-detail-favorite" aria-pressed="{{ 'true' if image.favorite else 'false' }}" title="{{ '取消收藏' if image.favorite else '收藏' }}" aria-label="{{ '取消收藏' if image.favorite else '收藏' }}"><span class="ic" data-icon="ph:heart{{ '-fill' if image.favorite else '' }}"></span></button>
       <button type="button" class="icon-btn" id="image-open-folder" title="打开所在目录：调用系统文件管理器并选中当前图片，不修改文件" aria-label="打开所在目录"><span class="ic" data-icon="ph:folder-open"></span></button>
+      <button type="button" class="icon-btn b-danger" id="image-delete" data-image-delete-target="image" data-image-delete-id="{{ image.id }}" data-image-delete-title="{{ image.title }}" data-image-delete-path="{{ image.path }}" data-image-delete-return="{{ url_for('images_page') }}{% if back %}?{{ back }}{% endif %}" title="删除：默认只移除库记录；移动原图需显式勾选" aria-label="删除图片"><span class="ic" data-icon="ph:trash"></span></button>
       <a class="icon-btn" href="{{ url_for('image_file', image_id=image.id) }}" target="_blank" rel="noopener" title="新页签打开只读原图" aria-label="新页签原图"><span class="ic" data-icon="ph:arrows-out"></span></a>
       <button type="button" class="icon-btn" id="image-info-toggle" aria-controls="image-properties" aria-expanded="false" title="图片信息：合集、个人资料、EXIF（I）" aria-label="打开图片信息"><span class="ic" data-icon="ph:article"></span></button>
       <button type="button" class="icon-btn" id="image-chrome-toggle" aria-pressed="false" title="隐藏界面，只看图片；右上角可恢复" aria-label="隐藏界面"><span class="ic" data-icon="ph:scan"></span></button>
@@ -286,4 +287,5 @@
 {{ personal_rating.script() }}
 <script src="{{ url_for('static', filename='image_actions.js') }}"></script>
 <script>window.tglImageContextMenu({detailId:{{ image.id }}});</script>
+{% include '_image_delete_dialog.html' %}
 {% endblock %}

@@ -20,11 +20,19 @@ class ImageThumbRunner:
         self._lock = threading.RLock()
         self._queue = []
         self._queued = set()
+        self._cancelled = set()
         self._thread = None
         self._last_prune = {"deleted": 0, "freed_bytes": 0}
 
+    def cancel(self, image_id):
+        with self._lock:
+            self._cancelled.add(image_id)
+            self._queue = [item for item in self._queue if item != image_id]
+            self._queued.discard(image_id)
+
     def ensure(self, image_id):
         with self._lock:
+            self._cancelled.discard(image_id)
             if image_id in self._queued:
                 return
             self._queued.add(image_id)
@@ -40,8 +48,13 @@ class ImageThumbRunner:
                     return
                 image_id = self._queue.pop(0)
                 self._queued.discard(image_id)
+            with self._lock:
+                if image_id in self._cancelled:
+                    continue
             image = self.idb.get(image_id)
-            if not image or not os.path.isfile(image["path"]):
+            if not image or image.get("status") == "deleted":
+                continue
+            if not os.path.isfile(image["path"]):
                 self.idb.set_scan_result(image_id, status="error", error="原图不存在")
                 continue
             try:
@@ -54,6 +67,15 @@ class ImageThumbRunner:
                         frame = frame.convert("RGB")
                     temp = output + ".tmp"
                     frame.save(temp, format="JPEG", quality=82, optimize=True)
+                with self._lock:
+                    cancelled = image_id in self._cancelled
+                current = self.idb.get(image_id)
+                if cancelled or not current or current.get("status") == "deleted":
+                    try:
+                        os.remove(temp)
+                    except OSError:
+                        pass
+                    continue
                 os.replace(temp, output)
                 old_path = os.path.realpath(image.get("thumb_path") or "")
                 self.idb.set_scan_result(image_id, status="ok", path=output)

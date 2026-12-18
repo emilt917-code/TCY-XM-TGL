@@ -242,6 +242,19 @@
       {% endfor %}
       {% else %}<p class="hint">空。信息页删除的视频记录与连带文件会显示在这里。</p>{% endif %}
     </div>
+    <div class="opsrow" style="display:block">
+      <span class="opsgroup-label">图片回收站（{{ image_trash_items | length }}）：</span>
+      {% if image_trash_items %}
+      <p class="hint">单图仅移动当前图片；CBZ/PDF/CBR 仅当前文档；文件夹书明确移动整本目录并级联页图记录。普通重扫不会复活软删记录。恢复防覆盖；彻底删除才清个人资料、合集关联和工具派生缓存。</p>
+      {% for t in image_trash_items %}
+      <div class="opsrow">
+        <span style="flex:1;overflow-wrap:anywhere" title="原路径：{{ t.orig_path }}"><span class="ic" data-icon="ph:image"></span> {{ t.folder_name }} <span class="hint">（{{ t.target_label }} · {{ t.file_count }} 个移动目标 · {{ t.state }}）</span></span>
+        <button class="b-green" onclick="imageTrashRestore('{{ t.id }}', this)">恢复</button>
+        <button class="b-danger" onclick="imageTrashPurge('{{ t.id }}', this)">彻底删除</button>
+      </div>
+      {% endfor %}
+      {% else %}<p class="hint">空。单图详情、书架或阅读器移除的项目会显示在这里。</p>{% endif %}
+    </div>
     <div class="opsrow">
       <span class="opsgroup-label">无引用封面：</span>
       <button class="b-danger" id="btn-cleanup-orphan" title="扫描工具 covers/ 目录，删除没被任何游戏记录引用的封面文件（换封面/删记录残留）。游戏目录和自定义图片目录的原始图不动。点击先预览数量，确认后删除"><span class="ic" data-icon="ph:broom"></span> 清理无引用封面</button>
@@ -294,7 +307,7 @@ async function trashPurge(tid) {
   if (j.ok) setTimeout(()=>location.reload(),1200);
 }
 async function trashPurgeAll() {
-  if (!confirm('清空回收站全部目录，不可恢复！确定？')) return;
+  if (!confirm('第二次确认：清空游戏、视频、图片三库全部回收站项目，文件与个人关联不可恢复！确定？')) return;
   const r = await fetch('/api/trash_purge_all', {method:'POST'});
   const j = await r.json();
   setAction((j.ok?'✓ ':'✗ ')+j.message);
@@ -318,6 +331,28 @@ async function videoTrashPurge(tid) {
   if (!confirm('彻底删除该视频、回收站文件和关联记录，不可恢复！确定？')) return;
   const r = await fetch('/api/video_trash_purge', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'id='+encodeURIComponent(tid)});
   const j = await r.json(); setAction((j.ok?'✓ ':'✗ ')+j.message); if (j.ok) setTimeout(()=>location.reload(),1200);
+}
+async function imageTrashRestore(tid, button) {
+  const row = button.closest('.opsrow'); const original = button.textContent;
+  button.disabled = true; button.textContent = '恢复中…'; row.classList.add('is-pending');
+  setAction('⏳ 正在恢复图片/书籍与库内记录；跨盘移动会先校验再删除源。');
+  try {
+    const response = await fetch('/api/image_trash_restore', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'id='+encodeURIComponent(tid)});
+    const result = await response.json(); setAction((result.ok?'✓ ':'✗ ')+result.message);
+    if (result.ok) { button.textContent = '已恢复'; row.classList.add('is-complete'); setTimeout(() => location.reload(), 500); }
+    else { button.disabled = false; button.textContent = original; row.classList.remove('is-pending'); }
+  } catch (error) {
+    setAction('✗ 恢复请求中断：服务端可能仍在处理，请刷新核对后再操作，未自动重放。');
+    button.disabled = false; button.textContent = '核对后重试'; row.classList.remove('is-pending');
+  }
+}
+async function imageTrashPurge(tid, button) {
+  if (!confirm('第二次确认：彻底删除该图片/书籍的回收站文件、个人资料、合集关联与工具派生缓存，不可恢复！确定？')) return;
+  button.disabled = true; button.textContent = '彻底删除中…';
+  try {
+    const r = await fetch('/api/image_trash_purge', {method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'id='+encodeURIComponent(tid)});
+    const j = await r.json(); setAction((j.ok?'✓ ':'✗ ')+j.message); if (j.ok) setTimeout(()=>location.reload(),700); else { button.disabled=false; button.textContent='彻底删除'; }
+  } catch (error) { setAction('✗ 彻底删除请求中断，请刷新核对，未自动重放。'); button.disabled=false; button.textContent='核对后重试'; }
 }
 function setOps(text) { document.getElementById('ops-status').textContent = text; }
 function setAction(text) {

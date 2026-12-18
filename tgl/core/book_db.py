@@ -127,6 +127,8 @@ class BookDB:
             ambiguous = [names for names in collisions.values() if len(names) > 1]
             error = "数字页序有歧义：" + "；".join(" / ".join(v) for v in ambiguous[:4]) if ambiguous else ""
             existing = self.get_by_path(folder)
+            if existing and existing.get("status") == "deleted":
+                continue  # 软删只能由回收站显式恢复，普通重扫不复活。
             page_count = len(paths)
             max_mtime = max((p.get("file_mtime") or 0 for p in pages), default=0)
             size = sum(p.get("size_bytes") or 0 for p in pages)
@@ -179,6 +181,9 @@ class BookDB:
                 continue
             seen.add(path)
             existing = self.get_by_path(path)
+            if existing and existing.get("status") == "deleted":
+                result["cbz_skipped"] += 1
+                continue
             try:
                 stat = os.stat(path)
                 if existing and existing["kind"] == "cbz" and not force and int(existing["size_bytes"]) == stat.st_size and float(existing["file_mtime"]) == stat.st_mtime:
@@ -230,6 +235,8 @@ class BookDB:
             seen.add(path)
             stat = os.stat(path)
             existing = self.get_by_path(path)
+            if existing and existing.get("status") == "deleted":
+                continue
             values = ("cbr", os.path.dirname(path), os.path.splitext(os.path.basename(path))[0], stat.st_size, stat.st_mtime, now)
             if existing:
                 self.conn.execute("UPDATE books SET kind=?,parent_path=?,title=?,size_bytes=?,file_mtime=?,status='unsupported',scan_error='CBR 尚未验证内置解码；请使用系统外部打开',updated_at=? WHERE id=?", (*values, existing["id"]))
@@ -257,6 +264,8 @@ class BookDB:
             except OSError:
                 continue
             existing = self.get_by_path(path)
+            if existing and existing.get("status") == "deleted":
+                continue
             if existing:
                 changed = int(existing["size_bytes"]) != stat.st_size or float(existing["file_mtime"]) != float(stat.st_mtime)
                 cover_status = "pending" if changed else existing["cover_status"]
@@ -285,8 +294,8 @@ class BookDB:
         if not 1 <= page_count <= 200000:
             raise ValueError("PDF 页数必须在 1–200000 之间")
         book = self.get(book_id)
-        if not book or book["kind"] != "pdf":
-            raise ValueError("PDF 书籍不存在")
+        if not book or book["kind"] != "pdf" or book.get("status") == "deleted":
+            raise ValueError("PDF 书籍不存在或已移除")
         self.assert_pdf_source(book, source)
         current = min(book["current_page"], page_count - 1)
         self.conn.execute("UPDATE books SET page_count=?,current_page=?,status='active',scan_error='',updated_at=? WHERE id=?",
@@ -296,8 +305,8 @@ class BookDB:
 
     def set_pdf_error(self, book_id, message, source):
         book = self.get(book_id)
-        if not book or book["kind"] != "pdf":
-            raise ValueError("PDF 书籍不存在")
+        if not book or book["kind"] != "pdf" or book.get("status") == "deleted":
+            raise ValueError("PDF 书籍不存在或已移除")
         self.assert_pdf_source(book, source)
         self.conn.execute("UPDATE books SET status='error',scan_error=?,updated_at=? WHERE id=?",
                           (str(message)[:400], time.time(), book_id))

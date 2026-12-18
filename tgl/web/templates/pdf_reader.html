@@ -16,6 +16,7 @@
       <button class="icon-btn" id="pdf-outline-toggle" title="目录" aria-label="目录" aria-expanded="false" disabled><span class="ic" data-icon="ph:list-numbers"></span></button>
       <button class="icon-btn" id="pdf-text-toggle" title="当前页文本" aria-label="当前页文本" aria-expanded="false" disabled><span class="ic" data-icon="ph:text-t"></span></button>
       <a class="icon-btn" id="pdf-open-external" href="{{ url_for('pdf_file', book_id=book.id, size=book.size_bytes, mtime=book.file_mtime) }}" target="_blank" rel="noopener" title="浏览器新页打开：PDF.js 解析失败或超大文件时，改用当前默认浏览器的内置 PDF 阅读器；不修改原文件" aria-label="浏览器新页打开"><span class="ic" data-icon="ph:arrow-square-out"></span></a>
+      <button class="icon-btn b-danger" id="pdf-delete" data-image-delete-target="book" data-image-delete-id="{{ book.id }}" data-image-delete-title="{{ book.title }}" data-image-delete-path="{{ book.path }}" data-image-delete-return="{{ url_for('books_page', reading_list=reading_list or none) }}" title="删除 PDF：默认只移除记录；移动文件需显式勾选" aria-label="删除 PDF"><span class="ic" data-icon="ph:trash"></span></button>
     </div>
   </header>
   {% if reading_list %}<nav class="reader-book-nav" aria-label="阅读列表续读"><span>按显式阅读列表顺序</span><span>{% if next_book %}<a id="pdf-next-book" href="{{ url_for('book_reader', book_id=next_book.id, reading_list=reading_list) }}">下一本：{{ next_book.title }} →</a>{% else %}已到阅读列表末本{% endif %}</span></nav>{% endif %}
@@ -34,4 +35,5 @@
   'parse_timeout_ms': 60000, 'full_timeout_ms': 90000
 }|tojson }}</script>
 <script type="module" src="{{ url_for('static', filename='pdf_reader.js') }}"></script>
+{% include '_image_delete_dialog.html' %}
 {% endblock %}

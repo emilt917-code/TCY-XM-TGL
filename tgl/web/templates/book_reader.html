@@ -16,6 +16,7 @@
       <button class="icon-btn reader-toggle" id="reader-direction" title="翻页方向：{{ '右翻（日漫）' if book.direction=='rtl' else '左翻' }}；单页和双页均生效" aria-label="切换翻页方向" data-direction="{{ book.direction }}"><span class="ic" data-icon="ph:arrows-left-right"></span></button>
       <button class="icon-btn reader-toggle" id="reader-thumbs-toggle" title="页缩略图：关" aria-label="页缩略图" aria-expanded="false" aria-pressed="false"><span class="ic" data-icon="ph:squares-four"></span></button>
       <button class="b-gray" id="reader-complete" aria-pressed="{{ 'true' if book.completed else 'false' }}">{{ '取消已读' if book.completed else '标为已读' }}</button>
+      <button class="icon-btn b-danger" id="book-delete" data-image-delete-target="book" data-image-delete-id="{{ book.id }}" data-image-delete-title="{{ book.title }}" data-image-delete-path="{{ book.path }}" data-image-delete-return="{{ url_for('books_page', reading_list=reading_list or none) }}" title="删除本书：默认只移除记录；文件夹书会明确列出整目录影响" aria-label="删除书籍"><span class="ic" data-icon="ph:trash"></span></button>
     </div>
   </header>
   {% if book.scan_error %}<p class="reader-warning">{{ book.scan_error }}。仍按自然文件名排序展示，请人工核对，未擅自去重。</p>{% endif %}
@@ -98,4 +99,5 @@
   render();
 })();
 </script>
+{% include '_image_delete_dialog.html' %}
 {% endblock %}

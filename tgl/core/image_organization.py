@@ -271,7 +271,7 @@ class ImageOrganization:
             for item in self.conn.fetchall("SELECT item_type,item_id,position FROM image_collection_items WHERE collection_id=? ORDER BY position,item_id", (row["id"],)):
                 target = "images" if item["item_type"] == "image" else "books"
                 media = self.idb.get(item["item_id"]) if target == "images" else self.bdb.get(item["item_id"])
-                if media:
+                if media and media.get("status") != "deleted":
                     items.append({"path": media["path"], "position": item["position"]})
             collections.append({**dict(row), "items": items})
         return {"image_collections": collections, "image_smart_folders": [dict(row) for row in self.conn.fetchall("SELECT name,target,filters_json FROM image_smart_folders ORDER BY id")]}

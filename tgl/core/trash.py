@@ -48,7 +48,8 @@ def _entry_path(tid: str) -> str:
     value = str(tid or "")
     if (not value or value in {".", ".."} or os.path.isabs(value)
             or "/" in value or "\\" in value or value != os.path.basename(value)
-            or value in {"index.json", "video.json"} or value.endswith("_video")):
+            or value in {"index.json", "video.json", "image.json"}
+            or value.endswith(("_video", "_image"))):
         raise ValueError("游戏回收站项无效")
     root = os.path.realpath(_dir())
     path = os.path.realpath(os.path.join(root, value))
@@ -84,7 +85,7 @@ def list_items() -> list:
     orphans = []
     try:
         for name in os.listdir(_dir()):
-            if name == "index.json" or name.endswith("_video"):
+            if name == "index.json" or name.endswith(("_video", "_image")):
                 continue
             if name not in known and os.path.isdir(os.path.join(_dir(), name)):
                 orphans.append({"id": name, "orig_path": "（中断半成品，原路径未知）",
