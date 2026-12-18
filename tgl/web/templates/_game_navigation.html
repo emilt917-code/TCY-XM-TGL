@@ -1,0 +1,39 @@
+{% macro folder_nodes(nodes, selected_folder, recursive, filters) %}
+<ul class="folder-tree">{% for node in nodes %}
+  {% set query = filters.copy() %}{% set _ = query.pop('folder', none) %}{% set _ = query.pop('recursive', none) %}{% set _ = query.pop('page', none) %}
+  <li class="folder-node"><div class="folder-row">{% if node.children %}<button type="button" class="folder-toggle" aria-expanded="true" title="收起子目录"><span class="ic" data-icon="ph:caret-down"></span></button>{% else %}<span class="folder-toggle-space"></span>{% endif %}<a class="{% if selected_folder == node.key %}active{% endif %}" href="{{ url_for('index', folder=node.key, recursive='1' if recursive else '0', **query) }}" title="筛选此物理游戏目录；不移动文件，保留平台范围和普通筛选">{{ node.name }}<span class="folder-count">{{ node.count }}</span></a></div>{% if node.children %}{{ folder_nodes(node.children, selected_folder, recursive, filters) }}{% endif %}</li>
+{% endfor %}</ul>
+{% endmacro %}
+{% macro navigation(nav_id, folders, selected_folder, recursive, total, filters) %}
+{% set all_query = filters.copy() %}{% set _ = all_query.pop('folder', none) %}{% set _ = all_query.pop('recursive', none) %}{% set _ = all_query.pop('page', none) %}
+<button class="organization-toggle image-organization-toggle" id="game-organization-toggle" type="button" aria-controls="{{ nav_id }}" aria-expanded="false" title="打开只读物理游戏目录导航：按目录筛选，不移动文件"><span class="ic" data-icon="ph:folder-open"></span> 游戏目录</button>
+<div class="organization-scrim" id="game-organization-scrim" hidden></div>
+<div class="video-organization game-organization glass" id="{{ nav_id }}" aria-label="游戏物理目录导航">
+  <div class="organization-heading"><strong>游戏目录</strong><button class="mini organization-close" id="game-organization-close" type="button" title="关闭目录导航">关闭</button></div>
+  <p class="hint">只读物理目录；点击仅筛选游戏墙，不移动文件。平台范围和普通筛选继续生效。</p>
+  <a class="organization-all {% if not selected_folder %}active{% endif %}" href="{{ url_for('index', **all_query) }}">全部游戏（清除目录筛选）</a>
+  {{ folder_nodes(folders, selected_folder, recursive, filters) }}
+  <label class="fenable"><input type="checkbox" id="game-folder-recursive" {% if recursive %}checked{% endif %}>包含子目录</label>
+</div>
+<script>
+(() => {
+  const panel = document.getElementById({{ nav_id | tojson }});
+  const toggle = document.getElementById('game-organization-toggle');
+  const scrim = document.getElementById('game-organization-scrim');
+  function setOpen(open) { panel.classList.toggle('is-open', open); toggle.setAttribute('aria-expanded', String(open)); scrim.hidden = !open; }
+  toggle.onclick = () => setOpen(!panel.classList.contains('is-open'));
+  document.getElementById('game-organization-close').onclick = () => setOpen(false);
+  scrim.onclick = () => setOpen(false);
+  document.addEventListener('keydown', event => { if (event.key === 'Escape' && panel.classList.contains('is-open')) { event.preventDefault(); event.stopImmediatePropagation(); setOpen(false); toggle.focus(); } });
+  panel.querySelectorAll('.folder-toggle').forEach(button => button.addEventListener('click', () => {
+    const children = button.closest('.folder-node').querySelector(':scope > .folder-tree');
+    const expanded = button.getAttribute('aria-expanded') !== 'true';
+    button.setAttribute('aria-expanded', String(expanded));
+    button.title = expanded ? '收起子目录' : '展开子目录';
+    children.hidden = !expanded;
+    const icon = button.querySelector('.ic'); icon.dataset.icon = expanded ? 'ph:caret-down' : 'ph:caret-right'; icon.classList.remove('ic-loaded'); loadIcon(icon);
+  }));
+  document.getElementById('game-folder-recursive').onchange = event => { const url = new URL(location.href); url.searchParams.set('recursive', event.target.checked ? '1' : '0'); url.searchParams.delete('page'); location.assign(url); };
+})();
+</script>
+{% endmacro %}

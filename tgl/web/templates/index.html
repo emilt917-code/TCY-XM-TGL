@@ -2,6 +2,7 @@
 {% block title %}封面墙{% endblock %}
 {% block content %}
 {% import '_media_pager.html' as shared_pager %}
+{% import '_game_navigation.html' as game_nav %}
 {% macro pager_macro(with_jump=false) %}{{ shared_pager.pager('index', page_info, pager_qs, '款') }}{% endmacro %}
 <div class="glass library-scope" id="library-scope">
   <div class="scope-row">
@@ -18,6 +19,7 @@
   <div class="scope-summary"><strong>{{ scope_label }}</strong><span>当前范围：{{ scope_stats.total }} 款 · {{ scope_stats.total_bytes | sizefmt }} · 已评分 {{ scope_stats.rated }}</span></div>
   <p class="hint">平台库是搜索/筛选的上层范围，多选为并集；一款多平台游戏可归属多个库。切换范围保留普通筛选，「清除筛选」不会清除这里的选择。</p>
 </div>
+{{ game_nav.navigation('game-organization-panel', game_folders, selected_folder, folder_recursive, scope_stats.total, game_nav_filters) }}
 <div class="statsbar">
   <span title="全部记录，不受顶部平台范围影响">总库存 {{ stats.total }} 款</span>
   <span>{{ stats.total_bytes | sizefmt }}</span>
@@ -26,6 +28,8 @@
 </div>
 
 <form class="toolbar" method="get" id="filterForm" autocomplete="off">
+  {% if selected_folder %}<input type="hidden" name="folder" value="{{ selected_folder }}">{% endif %}
+  {% if not folder_recursive %}<input type="hidden" name="recursive" value="0">{% endif %}
   <input type="text" name="q" id="q" value="{{ q }}" placeholder="搜索 番号/标题/作者/备注…（空格分词，多词 AND）">
     <select id="sort-field" title="排序字段（选择即应用）">
     {% for so in sort_options %}
@@ -63,6 +67,8 @@
 <details class="glass page-card" id="filterpanel">
   <summary><span class="ic" data-icon="ph:faders"></span> 筛选器 <span class="sum-badge">{% if active_count %}生效 ×{{ active_count }} · 结果 {{ page_info.total }}/{{ scope_stats.total }}{% else %}未启用 · 当前范围 {{ scope_stats.total }} 款{% endif %}</span></summary>
   <form method="get" id="chipsForm" autocomplete="off">
+    {% if selected_folder %}<input type="hidden" name="folder" value="{{ selected_folder }}">{% endif %}
+    {% if not folder_recursive %}<input type="hidden" name="recursive" value="0">{% endif %}
     <input type="hidden" name="q" value="{{ q }}">
     <input type="hidden" name="sort" value="{{ sort_field }}:{{ sort_dir }}">
 
@@ -208,7 +214,7 @@
   </a>
   {% endfor %}
 </div>
-{% if not games %}<p class="empty">{% if active_count or q %}没有符合筛选条件的游戏 —— 试试放宽条件或清除筛选。{% else %}库是空的 —— 去 <a href="{{ url_for('settings_page') }}">设置</a> 配置扫描目录，然后点「重新扫描」。{% endif %}</p>{% endif %}
+{% if not games %}<p class="empty">{% if active_count or q or selected_folder %}没有符合筛选条件的游戏 —— 试试放宽条件或清除筛选。{% else %}库是空的 —— 去 <a href="{{ url_for('settings_page') }}">设置</a> 配置扫描目录，然后点「重新扫描」。{% endif %}</p>{% endif %}
 
 <div class="pager-bottom">{{ pager_macro(with_jump=true) }}</div>
 
@@ -433,9 +439,12 @@ document.querySelectorAll('#chipsForm input[type=number]').forEach(el => {
   });
   document.getElementById('library-total').addEventListener('click', () => saveScope([]));
 })();
-// 清除全部筛选（保留搜索词、排序与顶部平台库范围）
+// 清除全部普通筛选（保留搜索词、排序、平台库范围与物理目录范围）
 document.getElementById('clearAll')?.addEventListener('click', () => {
-  location.href = location.pathname + '?q=' + encodeURIComponent('{{ q }}') + '&sort=' + encodeURIComponent('{{ sort }}');
+  const params = new URLSearchParams({q:{{ q|tojson }}, sort:{{ (sort_field ~ ':' ~ sort_dir)|tojson }}});
+  {% if selected_folder %}params.set('folder', {{ selected_folder|tojson }});{% endif %}
+  {% if not folder_recursive %}params.set('recursive', '0');{% endif %}
+  location.href = location.pathname + '?' + params.toString();
 });
 // 搜索框 600ms 防抖自动提交
 let _qTimer = null;

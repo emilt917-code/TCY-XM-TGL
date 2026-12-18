@@ -767,7 +767,10 @@ def test_version_extract_filter_manual(tmp_path):
     # 筛选 v1.06 → 只剩 a（新排序参数下 filters 仍生效）
     r = c.get("/wall?version=1.06")
     data = r.data.decode()
-    assert "RJ01576207" in data and "RJ01576208" not in data
+    # 物理目录树始终展示可继续导航的全部目录；版本筛选只收窄结果墙。
+    # 断言必须限定卡片区域，不能把目录树里的其他番号误判为筛选失效。
+    cards = data.split('<div class="grid">', 1)[1].split('<div class="pager-bottom">', 1)[0]
+    assert "RJ01576207" in cards and "RJ01576208" not in cards
     # 手写覆盖 c（无目录名版本）+ 重扫不丢
     gid_c = next(x["id"] for x in db.list_games() if "c" in x["folder_name"])
     r2 = c.post(f"/api/edit_meta/{gid_c}", data={"version": "3.1"})

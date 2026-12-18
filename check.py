@@ -60,7 +60,7 @@ def c2_assets() -> str:
         "tgl/web/static/pdfjs/web/cmaps/UniGB-UCS2-H.bcmap",
         "tgl/web/static/pdfjs/web/wasm/jbig2.wasm", "tgl/web/static/pdfjs/web/wasm/openjpeg.wasm",
         "tgl/web/static/pdfjs/web/wasm/qcms_bg.wasm", "tgl/web/static/pdfjs/web/wasm/LICENSE_JBIG2",
-        "tgl/web/templates/_image_navigation.html", "tgl/web/templates/_media_pager.html",
+        "tgl/web/templates/_image_navigation.html", "tgl/web/templates/_game_navigation.html", "tgl/web/templates/_media_pager.html",
         "tgl/web/templates/stats.html", "tgl/web/static/style.css",
         "tgl/web/static/chart.umd.min.js",
     ]
@@ -474,6 +474,7 @@ _BEHAVIOR_ANCHORS = [
     ("tgl/web/templates/images.html", "const gifObserver", "GIF仅视口附近读取原文件离屏卸回首帧"),
     ("tgl/web/templates/images.html", "shared_pager.pager('images_page'", "图片墙复用三库共享跳页器"),
     ("tgl/web/templates/_image_navigation.html", 'id="image-organization-toggle"', "图片只读物理目录抽屉导航"),
+    ("tgl/web/templates/_game_navigation.html", 'id="game-organization-toggle"', "游戏只读物理目录抽屉导航"),
     ("tgl/web/templates/_image_navigation.html", 'id="image-organization-drag-handle"', "图片目录可拖动标题与视口边界"),
     ("tgl/web/templates/video_info.html", "info-organization", "视频信息页复用共享目录导航"),
     ("tgl/web/app.py", "def _video_detail_query", "详情与播放上下链共用筛选排序队列"),

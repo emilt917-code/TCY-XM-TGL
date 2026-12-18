@@ -589,12 +589,24 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                              if scope_set & set(available_platforms(g))]
         else:
             all_games = library_games
+        from tgl.core.game_folders import game_folder_tree, filter_game_folder
+        from tgl.core.video_collections import unique_roots
+        selected_folder = request.args.get("folder", "").strip()
+        folder_recursive = request.args.get("recursive", "1") != "0"
+        game_roots = unique_roots((settings.get("scan_roots") or []) or
+                                  ([settings.get("scan_root")] if settings.get("scan_root") else []))
+        game_folders = game_folder_tree(all_games, game_roots)
+        if selected_folder:
+            all_games = filter_game_folder(all_games, game_roots, selected_folder, folder_recursive)
+        game_nav_filters = {key: request.args.getlist(key) for key in request.args}
         scope_stats = {"total": len(all_games),
                        "total_bytes": sum(g.get("size_bytes") or 0 for g in all_games),
                        "rated": sum(bool(g.get("rating")) for g in all_games)}
         scope_label = ("总库" if not library_platforms else
                        " + ".join("未识别" if p == "none" else PLATFORM_LABELS[p]
                                    for p in library_platforms))
+        if selected_folder:
+            scope_label += " / " + (selected_folder.split(":", 1)[-1] or "扫描根")
         release_years_all = sorted({_release_date_of(g)[:4] for g in all_games if _release_date_of(g)}, reverse=True)
 
         # ── 筛选器候选项（基于全量库）──
@@ -737,6 +749,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                sort_options=sort_options, sort_field=sort_field,
                                sort_dir=sort_dir, sort_icon=sort_icon,
                                sort_defaults=sort_defaults, page_info=page_info,
+                               game_folders=game_folders, selected_folder=selected_folder,
+                               folder_recursive=folder_recursive, game_nav_filters=game_nav_filters,
                                versions_all=versions_all, versions_sel=versions_sel,
                                versions_count=versions_count,
                                play_status_all=play_status_all.most_common(),
