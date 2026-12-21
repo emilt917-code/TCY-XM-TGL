@@ -160,12 +160,10 @@
 </form>
 <div class="glass page-card">
   <h2 class="sec"><span class="ic" data-icon="ph:monitor"></span> 运行状态 <button class="b-gray btn-sm" id="btn-dev-refresh" title="手动刷新工具运行状态（不自动轮询，省资源）" style="margin-left:auto;"><span class="ic" data-icon="ph:arrows-clockwise"></span> 刷新</button></h2>
+  <div class="hint" id="dev-status" role="status" hidden></div>
   <div class="dev-grid" id="dev-grid">
     <div class="dev-card">
       <div class="dev-card-title"><span class="ic" data-icon="ph:cpu"></span> 工具进程</div>
-      <div class="dev-row"><span>版本</span><span class="dev-val" id="dev-version">—</span>
-        <button class="b-gray btn-sm" id="btn-check-update" title="检查新版本（多渠道：GitHub直连→gh-proxy镜像，只读不自动覆盖）" style="margin-left:8px;"><span class="ic" data-icon="ph:arrow-circle-up"></span> 检查更新</button></div>
-      <div class="dev-row" id="update-result" style="display:none;"><span></span><span class="dev-val" id="update-msg"></span></div>
       <div class="dev-row"><span>PID / 运行时长</span><span class="dev-val" id="dev-uptime">—</span></div>
       <div class="dev-row" title="多核制：100%=占满1核，130%≈1.3核（扫描/抓取时偏高正常），0%=刷新间隔内空闲"><span>CPU 占用（多核制）</span><span class="dev-val" id="dev-cpu">—</span></div>
       <div class="dev-row"><span>内存占用</span><span class="dev-val" id="dev-mem">—</span></div>
@@ -274,6 +272,20 @@
     </div>
   </div>
 </div>
+
+<details class="glass page-card settings-about" id="settings-about">
+  <summary class="sec">
+    <span>关于 TGL</span><span class="settings-about-version">v{{ version }}</span>
+    <span class="ic settings-about-caret" data-icon="ph:caret-down" aria-hidden="true"></span>
+  </summary>
+  <p class="hint">TCY’s General Library · 本地管理游戏、视频与图片。</p>
+  <div class="settings-about-actions">
+    <button type="button" class="b-gray btn-sm" id="btn-check-update" title="查看是否有新版本，只提示，不自动下载或覆盖"><span class="ic" data-icon="ph:arrow-circle-up" aria-hidden="true"></span> 检查更新</button>
+    <a class="jump-link" href="{{ github_repo_url }}" target="_blank" rel="noopener noreferrer">GitHub 仓库 <span class="ic" data-icon="ph:arrow-square-out" aria-hidden="true"></span></a>
+    <a class="jump-link" href="{{ github_repo_url }}/releases" target="_blank" rel="noopener noreferrer">发布记录 <span class="ic" data-icon="ph:arrow-square-out" aria-hidden="true"></span></a>
+  </div>
+  <p class="hint" id="update-result" role="status" hidden><span id="update-msg"></span></p>
+</details>
 
 <script>
 // 批量抓取：轮询进度与日志；一次性操作结果写入 #action-msg（不被轮询覆盖，保留显示）
@@ -498,14 +510,16 @@ function fmtUptime(sec) {
 }
 function barClass(pct) { return pct >= 90 ? 'crit' : (pct >= 75 ? 'warn' : ''); }
 async function refreshDevice() {
+  const status = document.getElementById('dev-status');
   try {
     const j = await (await fetch('/api/device_stats')).json();
     if (!j.ok) {
-      document.getElementById('dev-version').textContent = j.message || 'psutil 未安装';
+      status.textContent = j.message || '暂时无法读取运行状态';
+      status.hidden = false;
       return;
     }
     const p = j.proc, d = j.disk;
-    document.getElementById('dev-version').textContent = 'v' + p.version;
+    status.hidden = true;
     document.getElementById('dev-uptime').textContent = p.pid + ' / ' + fmtUptime(p.uptime_sec);
     document.getElementById('dev-cpu').textContent = p.cpu_percent.toFixed(1) + '%';
     document.getElementById('dev-mem').textContent = p.mem_mb + ' MB';
@@ -521,7 +535,10 @@ async function refreshDevice() {
     db.style.width = d.percent + '%';
     db.className = 'dev-bar-fill disk ' + barClass(d.percent);
     document.getElementById('dev-disk-label').textContent = '已用 ' + d.percent + '%';
-  } catch (e) { /* 静默失败，不影响其他功能 */ }
+  } catch (e) {
+    status.textContent = '暂时无法读取运行状态，请刷新重试。';
+    status.hidden = false;
+  }
 }
 document.getElementById('btn-dev-refresh')?.addEventListener('click', refreshDevice);
 if (document.getElementById('dev-grid')) refreshDevice();
@@ -531,12 +548,12 @@ document.getElementById('btn-check-update')?.addEventListener('click', async () 
   tglBusy(btn, async () => {
     const row = document.getElementById('update-result');
     const msg = document.getElementById('update-msg');
-    row.style.display = 'flex';
-    msg.textContent = '⏳ 检查中…';
+    row.hidden = false;
+    msg.textContent = '检查中…';
     try {
       const j = await (await fetch('/api/check_update')).json();
       if (j.ok && j.has_update && window.tglShowUpdate) {
-        row.style.display = 'none';
+        row.hidden = true;
         window.tglShowUpdate(j);
       } else {
         msg.textContent = j.message || '检查完成';

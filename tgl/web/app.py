@@ -50,6 +50,7 @@ from tgl.core.image_organization import ImageOrganization
 from tgl.core.book_covers import BookCoverRunner
 
 _scan_runner: ScanRunner | None = None
+_GITHUB_REPO = "emilt917-code/TCY-XM-TGL"
 
 
 def _circle_of(g) -> str:
@@ -3145,6 +3146,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         from tgl.core import image_trash, video_trash
         return render_template("settings.html", s=settings.data,
                                roots_show=roots_show,
+                               github_repo_url=f"https://github.com/{_GITHUB_REPO}",
                                bg_custom=bg_custom,
                                saved=request.args.get("saved"),
                                shortcut_actions=SHORTCUT_ACTIONS,
@@ -4993,7 +4995,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         依次尝试 GitHub 直连 → gh-proxy 镜像，都失败提示手动访问。"""
         import json as _json
         import urllib.request
-        repo = "emilt917-code/TCY-XM-TGL"
+        repo = _GITHUB_REPO
         api = f"https://api.github.com/repos/{repo}/releases/latest"
         mirror = f"https://mirror.ghproxy.com/https://api.github.com/repos/{repo}/releases/latest"
         proxy = settings.get("proxy") or ""

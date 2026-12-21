@@ -99,6 +99,23 @@ def test_settings_page(tmp_path):
     assert r2.status_code == 200
 
 
+def test_settings_about_separates_version_from_runtime(tmp_path):
+    import tgl
+
+    app, _, _ = _app(tmp_path)
+    html = app.test_client().get("/settings").get_data(as_text=True)
+    runtime = html.split('id="dev-status"', 1)[1].split('id="settings-about"', 1)[0]
+    about = html.split('id="settings-about"', 1)[1].split("</details>", 1)[0]
+    assert about.startswith(">")
+    assert f"v{tgl.VERSION}" in about
+    assert 'href="https://github.com/emilt917-code/TCY-XM-TGL"' in about
+    assert 'href="https://github.com/emilt917-code/TCY-XM-TGL/releases"' in about
+    assert 'id="btn-check-update"' in about
+    assert 'id="update-result" role="status" hidden' in about
+    assert 'id="dev-uptime"' in runtime and 'id="dev-disk-root"' in runtime
+    assert 'id="btn-check-update"' not in runtime and "dev-version" not in html
+
+
 def test_steam_fetch_consistency_and_failure_guard(tmp_path, monkeypatch):
     """成功补 codes 不覆盖主平台；失败不写番号、元数据或平台。"""
     import json
