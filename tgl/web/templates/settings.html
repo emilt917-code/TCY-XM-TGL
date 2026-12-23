@@ -90,6 +90,12 @@
       <span class="hint" id="video-proxy-cache-usage">正在读取缓存占用…</span>
     </div>
     <div class="field">
+      <span class="field-title">播放时间戳检查</span>
+      <div class="opsrow"><button class="mini" type="button" id="video-ts-scan-start" title="让 TGL 在后台依次检查片库里每部视频的播放时间戳，只读原片；检查过的视频打开即播">后台检查整个片库</button><button class="mini b-gray" type="button" id="video-ts-scan-stop" hidden>停止检查</button></div>
+      <span class="hint">部分 MP4 的播放时刻表有误，网页播放会丢帧或来回抽动。TGL 只读取原片算出修正表，播放时临时套用：不改原片、不生成副本、不转码，修正表只存工具目录。每部视频第一次打开时会自动检查一次（通常几秒），这里可以让 TGL 一次查完全库，之后全部打开即播。</span>
+      <span class="hint" id="video-ts-scan-status" aria-live="polite">正在读取检查状态…</span>
+    </div>
+    <div class="field">
       <span class="field-title">TMDB API key（可选）</span>
       <input type="password" name="tmdb_api_key" value="{{ s.tmdb_api_key }}" autocomplete="off" placeholder="普通电影/剧集刮削需要；TVmaze/AniList/JavDB 免 key">
       <span class="hint">只用于视频刮削数据源请求；默认不随全量备份导出，只有显式选择包含凭据才导出</span>
@@ -715,6 +721,36 @@ pollOps();
     fetch('/api/video_proxy/cache').then(response => response.json())
       .then(result => { if (result.ok) renderProxyCache(result); })
       .catch(() => { proxyCacheUsage.textContent = '缓存占用读取失败，不影响设置保存与播放。'; });
+  }
+
+  const tsScanStatus = document.getElementById('video-ts-scan-status');
+  const tsScanStart = document.getElementById('video-ts-scan-start');
+  const tsScanStop = document.getElementById('video-ts-scan-stop');
+  let tsScanTimer = null;
+  function renderTsScan(state) {
+    if (!tsScanStatus || !state) return;
+    clearTimeout(tsScanTimer); tsScanTimer = null;
+    const running = !!state.running;
+    tsScanStart.disabled = running; tsScanStop.hidden = !running;
+    tsScanStatus.textContent = running
+      ? `正在检查：${state.done} / ${state.total}，需修正 ${state.fix}，失败 ${state.failed}`
+      : state.total
+        ? `上次检查 ${state.done} / ${state.total} 部：需修正 ${state.fix}，无需修正或已检查 ${state.skipped}，失败 ${state.failed}${state.stopped ? '，已手动停止' : ''}。原片未修改。`
+        : '尚未做过整库检查。每部视频第一次打开时会自动单独检查。';
+    if (running) tsScanTimer = setTimeout(pollTsScan, 1500);
+  }
+  async function pollTsScan() {
+    try { const response = await fetch('/api/video_timestamps/scan/status'); renderTsScan(await response.json()); }
+    catch (_) { tsScanTimer = setTimeout(pollTsScan, 3000); }
+  }
+  if (tsScanStart) {
+    pollTsScan();
+    tsScanStart.onclick = async () => {
+      tsScanStart.disabled = true;
+      try { const response = await fetch('/api/video_timestamps/scan/start', {method:'POST'}); const result = await response.json(); if (!response.ok || !result.ok) throw new Error(result.message || '启动失败'); renderTsScan(result); }
+      catch (e) { tsScanStatus.textContent = e.message; tsScanStart.disabled = false; }
+    };
+    tsScanStop.onclick = async () => { await fetch('/api/video_timestamps/scan/stop', {method:'POST'}); pollTsScan(); };
   }
 
   window.addEventListener('pagehide', () => {

@@ -27,6 +27,7 @@ from tgl.core.bookmark_thumbnails import BookmarkThumbRunner
 from tgl.core.video_posters import download_video_poster
 from tgl.core.video_batch_scrape import VideoBatchScrapeRunner
 from tgl.core.video_proxy import VideoProxyRunner, browser_may_need_proxy
+from tgl.core.video_timestamps import VideoTimestampRunner, virtual_stream
 from tgl.core.video_details import scrape_metadata, similar_videos, metadata_people, metadata_genres
 from tgl.core.shortcuts import SHORTCUT_ACTIONS, validated_bindings, validated_seek_seconds
 from tgl.core.subtitles import discover_subtitles, resolve_subtitle, srt_to_vtt
@@ -324,6 +325,16 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     ensure_thumbnail_cache_version(settings, vdb)
     app.config["VIDEO_BATCH_SCRAPER"] = video_batch_scraper
     app.config["VIDEO_PROXY_RUNNER"] = video_proxy_runner
+    def _video_ts_result(video_id, plan):
+        if plan["status"] != "ok":   # 正常文件不逐条记日志，避免刷屏
+            oplog.log("VIDEO-TS", f"#{video_id} 播放时间戳逐帧检查：{plan['status']}（{plan['reason']}）；原片未修改")
+
+    def _video_ts_scan_done(final):
+        oplog.log("VIDEO-TS-SCAN", f"整库播放时间戳检查结束：共 {final['done']}/{final['total']}，需修正 {final['fix']}，"
+                                  f"跳过 {final['skipped']}，失败 {final['failed']}{'，已手动停止' if final['stopped'] else ''}；原片未修改")
+
+    video_timestamps_runner = VideoTimestampRunner(data_file, on_result=_video_ts_result, on_scan_done=_video_ts_scan_done)
+    app.config["VIDEO_TIMESTAMPS_RUNNER"] = video_timestamps_runner
     _video_scan_runner = VideoScanRunner(vdb, settings)
     @app.context_processor
     def _bg_ctx():
@@ -2046,6 +2057,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                playlists=vdb.playlists(), shortcuts=validated_bindings(settings.get("media_shortcuts") or {}),
                                seek_seconds=validated_seek_seconds(settings.get("video_seek_seconds")),
                                proxy_needed=browser_may_need_proxy(video), proxy_status=video_proxy_runner.status(video_id),
+                               ts_status=video_timestamps_runner.status(video),
                                default_scrape_provider=(vdb.library(video.get("library_id") or 0) or {}).get("default_provider", ""),
                                smart_folders=vdb.smart_folders(), video_nav_data=video_nav_data,
                                capabilities=capabilities(),
@@ -2758,7 +2770,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         video = vdb.get(video_id)
         if not video or not os.path.isfile(video["path"]):
             return jsonify({"ok": False, "message": "视频文件不存在"}), 404
-        return _stream_file(video["path"], mimetypes.guess_type(video["path"])[0] or "application/octet-stream")
+        mimetype = mimetypes.guess_type(video["path"])[0] or "application/octet-stream"
+        patched = video_timestamps_runner.patched(video)
+        if patched:
+            moov, moov_start, moov_len = patched
+            status, headers, chunks = virtual_stream(video["path"], moov, moov_start, moov_len,
+                                                      request.headers.get("Range", ""))
+            return Response(chunks, status=status, mimetype=mimetype, headers=headers)
+        return _stream_file(video["path"], mimetype)
 
     def _stream_file(path, mimetype):
         size = os.path.getsize(path)
@@ -2813,6 +2832,39 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not path:
             return jsonify({"ok": False, "message": "代理尚未生成完成", "status": video_proxy_runner.status(video_id)}), 409
         return _stream_file(path, "video/mp4")
+
+    @app.route("/api/video_timestamps/scan/start", methods=["POST"])
+    def api_video_timestamps_scan_start():
+        videos = [(v["id"], v["path"]) for v in vdb.all() if v.get("status") == "active" and v.get("path")]
+        started = video_timestamps_runner.start_scan(videos)
+        if started:
+            oplog.log("VIDEO-TS-SCAN", f"开始整库播放时间戳检查，共 {len(videos)} 部；只读原片")
+        return jsonify({"ok": True, "started": started, **video_timestamps_runner.scan_status()})
+
+    @app.route("/api/video_timestamps/scan/status")
+    def api_video_timestamps_scan_status():
+        return jsonify({"ok": True, **video_timestamps_runner.scan_status()})
+
+    @app.route("/api/video_timestamps/scan/stop", methods=["POST"])
+    def api_video_timestamps_scan_stop():
+        video_timestamps_runner.stop_scan()
+        oplog.log("VIDEO-TS-SCAN", "请求停止整库播放时间戳检查")
+        return jsonify({"ok": True, **video_timestamps_runner.scan_status()})
+
+    @app.route("/api/video_timestamps/<int:video_id>")
+    def api_video_timestamps_status(video_id):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        return jsonify({"ok": True, **video_timestamps_runner.status(video)})
+
+    @app.route("/api/video_timestamps/<int:video_id>/start", methods=["POST"])
+    def api_video_timestamps_start(video_id):
+        video = vdb.get(video_id)
+        if not video:
+            return jsonify({"ok": False, "message": "视频不存在"}), 404
+        started = video_timestamps_runner.start(video)
+        return jsonify({"ok": True, "started": started, **video_timestamps_runner.status(video)})
 
     @app.route("/api/video_proxy/cache")
     def api_video_proxy_cache():
@@ -3816,6 +3868,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if _batch_runner:
             _batch_runner.stop()
         video_proxy_runner.cancel_all()
+        video_timestamps_runner.cancel_all()
         oplog.log("SHUTDOWN", "已请求扫描/批量任务/代理转码停止，服务即将退出")
         threading.Timer(1.5, lambda: os._exit(0)).start()
         return jsonify({"ok": True, "message": "TGL 正在退出；后台任务已收到停止请求"})

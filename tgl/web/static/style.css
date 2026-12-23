@@ -1522,3 +1522,14 @@ body.library-image .icon-btn:disabled { opacity:.4;cursor:not-allowed;transform:
   .image-focus-bottom .image-viewer-help { display:none; }
   .image-focus .image-properties { inset:auto 0 0;width:100%;max-height:68%;padding:13px;border-radius:14px 14px 0 0; }
 }
+
+/* 播放时间戳检查：等服务器算出修正表时覆盖在视频区域，不遮挡时间轴 */
+/* 等待检查时尚未加载视频，先按 16:9 撑出播放区域，避免提示挤成一条 */
+.video-stage.ts-wait video { aspect-ratio:16 / 9; max-height:68vh; }
+.ts-gate { position: absolute; inset: 0 0 var(--timeline-h, 56px) 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; padding: 16px; text-align: center; background: rgba(0, 0, 0, 0.72); color: #eee; border-radius: inherit; z-index: 3; }
+.ts-gate[hidden] { display: none; }
+/* 窄屏下视频区较矮，等待提示覆盖整个播放区（此时尚未加载视频，时间轴本就不可用） */
+@media (max-width:700px) { .video-stage.ts-wait .ts-gate { inset:0; z-index:5; overflow:auto; justify-content:flex-start; padding-top:24px; } }
+.ts-gate p { margin: 0; max-width: 640px; }
+.ts-gate .hint { color: #bbb; font-size: 13px; line-height: 1.5; }
+.ts-gate .opsrow { justify-content: center; flex-wrap: wrap; }
