@@ -12,12 +12,14 @@
 <div class="video-player-layout">
   <div class="video-stage{% if ts_status.status in ('candidate', 'analyzing') %} ts-wait{% endif %}" id="video-stage">
     {% set ts_wait = ts_status.status in ('candidate', 'analyzing') %}
-    <video id="main-video" {% if not ts_wait %}src="/media/video/{{ v.id }}"{% endif %} type="{{ mime_type }}" playsinline preload="metadata" tabindex="0">
+    <video id="main-video" {% if not ts_wait %}src="/media/video/{{ v.id }}{% if ts_status.status == 'error' %}?timestamps=raw{% endif %}"{% endif %} type="{{ mime_type }}" playsinline preload="metadata" tabindex="0">
       {% set ns = namespace(found=false) %}{% for sub in subtitles %}{% if sub.web_supported %}{% set is_default = (v.subtitle_path_manual == sub.path) or (not v.subtitle_path_manual and not ns.found) %}{% if is_default %}{% set ns.found = true %}{% endif %}<track kind="subtitles" data-path="{{ sub.path }}" src="/video_subtitle/{{ v.id }}/{{ loop.index0 }}" label="{{ sub.name }}" {% if is_default %}default{% endif %}>{% endif %}{% endfor %}
     </video>
     {% if ts_wait %}<div class="ts-gate" id="video-ts-gate" role="status">
-      <p id="video-ts-text" aria-live="polite">首次播放，正在检查这部片的播放时间戳…</p>
-      <p class="hint">这部文件的封装缺少播放时刻表，直接播放画面可能来回抽动。TGL 只读取原片算出修正用的时刻表，播放时临时套用：不改原片、不生成副本、不转码。每部片只检查一次，结果存在工具目录，之后打开即播。</p>
+      <p id="video-ts-text" aria-live="polite">正在读取播放时间戳检查状态…</p>
+      <span class="mono" id="video-ts-wait-clock"></span>
+      <progress class="ts-progress" id="video-ts-wait-progress" hidden aria-label="时间戳检查帧进度"></progress>
+      <p class="hint">只读原片，检查完成后在播放时临时套用修正表。不改原片、不生成副本、不转码。</p>
       <div class="opsrow"><button class="mini" type="button" id="video-ts-play-now" title="不等待检查，直接按原片播放；检查仍会在后台完成，下次打开自动使用修正结果">直接播放，不等待检查</button></div>
     </div>{% endif %}
     <div class="player-timeline" id="player-timeline">
@@ -42,6 +44,15 @@
     <div class="opsrow" id="ab-loop-status" hidden><span class="mono" id="ab-loop-range"></span><span class="hint" id="ab-loop-hint"></span></div>
     <p class="hint">空格=播放/暂停；←/→=±{{ seek_seconds.short }} 秒；Ctrl+←/→=±{{ seek_seconds.medium }} 秒；Shift+←/→=±{{ seek_seconds.long }} 秒；Esc=返回信息页（全屏/灯箱/目录抽屉先退出局部状态，信息页再按 Esc 返回视频墙）；回车/鼠标中键=全屏；M=静音；P/B=添加书签；Shift+\\=A-B 循环（设 A→设 B→清除）。</p>
     <p id="video-status" class="mono" aria-live="polite">准备播放</p>
+    <div id="video-ts-panel" class="ts-feedback">
+      <p id="video-ts-result" role="status"></p>
+      <span class="hint mono" id="video-ts-background-clock"></span>
+      <progress class="ts-progress" id="video-ts-background-progress" hidden aria-label="后台时间戳检查帧进度"></progress>
+      <div class="opsrow">
+        <button class="mini" type="button" id="video-ts-apply" hidden>从当前位置使用修正版</button>
+        <button class="mini" type="button" id="video-ts-retry" hidden>重试时间戳检查</button>
+      </div>
+    </div>
     <table class="info dtable"><tbody>
       <tr><th>时长</th><td>{{ v.duration_seconds | durationfmt }}</td></tr>
       <tr><th>分辨率 / 编码</th><td>{{ '%dx%d' % (v.width, v.height) if v.width else '未知' }} / {{ v.video_codec or '未知' }}</td></tr>
@@ -732,7 +743,15 @@ function startAutomaticPlayback() {
     }
   });
 }
+let restoreTimestampPlayback = null;
 player.addEventListener('loadedmetadata', () => {
+  if (restoreTimestampPlayback) {
+    const {time, wasPlaying} = restoreTimestampPlayback;
+    restoreTimestampPlayback = null;
+    player.currentTime = Math.min(time, player.duration || time);
+    if (wasPlaying) player.play().catch(() => {});
+    return;
+  }
   const saved = Number({{ v.play_seconds or 0 }});
   if (saved > 0 && (!player.duration || saved < player.duration * 0.95) && player.currentTime === 0) player.currentTime = saved;
   statusEl.textContent = allowAutoPlayback ? '已恢复播放进度，正在自动播放…' : '已恢复播放进度；播放与资料设置模式不自动播放';
@@ -1044,31 +1063,158 @@ async function applyScrape(candidate, button) {
 // window 捕获覆盖播放器原生控件焦点；命中后已 stopImmediatePropagation，不再重复监听。
 window.addEventListener('keydown', handleMediaKey, true);
 window.addEventListener('mousedown', handleMediaKey, true);
-// 播放时间戳检查：服务端状态为准；刷新页面会按服务端状态重新进入这里。
-const tsGate = document.getElementById('video-ts-gate');
-if (tsGate) {
-  let tsDone = false;
-  const loadNow = note => {
-    if (tsDone) return; tsDone = true;
-    tsGate.hidden = true; player.src = `/media/video/${vid}`; player.load();
-    if (note) statusEl.textContent = note;
-  };
-  document.getElementById('video-ts-play-now').onclick = () => loadNow('已直接按原片播放；如仍有抽动，可在检查完成后刷新页面');
-  setTimeout(() => loadNow('检查用时较长，已先按原片播放；检查完成后刷新页面即可'), 90000);
-  fetch(`/api/video_timestamps/${vid}/start`, {method:'POST'}).catch(() => {});
-  const pollTs = async () => {
-    if (tsDone) return;
+// 播放器的等待预算与后台任务分离，刷新/重进以服务端累计用时为准。
+(() => {
+  const byId = id => document.getElementById(id);
+  const gate = byId('video-ts-gate');
+  const resultText = byId('video-ts-result');
+  const waitText = byId('video-ts-text');
+  const waitClock = byId('video-ts-wait-clock');
+  const backgroundClock = byId('video-ts-background-clock');
+  const waitProgress = byId('video-ts-wait-progress');
+  const backgroundProgress = byId('video-ts-background-progress');
+  const apply = byId('video-ts-apply');
+  const retry = byId('video-ts-retry');
+  const waitSeconds = {{ ts_wait_seconds }};
+  const base = `/api/video_timestamps/${vid}`;
+  const pageStarted = performance.now();
+  let state = {{ ts_status | tojson }};
+  let observedAt = pageStarted;
+  let gateOpen = !!gate;
+  let raw = !gateOpen && state.status === 'error';
+  let fallback = '';
+  let checkTimer, clockTimer;
+  let starting = false, statusUnavailable = false, startUnconfirmed = false;
+  function loadVideo(useRaw) {
+    raw = useRaw;
+    if (gateOpen) {
+      gateOpen = false;
+      gate.hidden = true;
+      byId('video-stage').classList.remove('ts-wait');
+    }
+    player.src = `/media/video/${vid}${raw ? '?timestamps=raw' : ''}`;
+    player.load();
+  }
+  function playOriginal(note) {
+    if (!gateOpen) return;
+    fallback = note;
+    loadVideo(true);
+    render();
+  }
+  function setText(element, value) {
+    if (element && element.textContent !== value) element.textContent = value;
+  }
+  function render() {
+    const active = state.status === 'analyzing';
+    const waiting = active || state.status === 'candidate' || starting;
+    const elapsed = active ? Number(state.elapsed_seconds || 0) + (performance.now() - observedAt) / 1000 : 0;
+    const budgetUsed = active ? elapsed : (performance.now() - pageStarted) / 1000;
+    const left = Math.max(0, Math.ceil(waitSeconds - budgetUsed));
+    if (gateOpen && left === 0 && (waiting || statusUnavailable)) {
+      playOriginal(waitSeconds === 0 ? '未等待，已加载原片。' : '等待已到上限，已加载原片。');
+      return;
+    }
+    const total = state.frames_total || 0, done = state.frames_done || 0;
+    let headline;
+    if (statusUnavailable) headline = '暂时无法读取检查状态，正在重新连接…';
+    else if (active) {
+      const stage = ({index:'正在读取封装索引', frames:'正在逐帧检查', build:'正在生成修正表'})[state.stage] || '正在检查';
+      headline = `${stage}（${state.source === 'scan' ? '整库任务' : '单片任务'}）`;
+    } else if (starting) headline = '正在启动时间戳检查…';
+    else if (state.status === 'candidate') headline = startUnconfirmed ? '未确认启动；可以重试检查。' : '等待启动时间戳检查…';
+    else if (state.status === 'fix') headline = raw ? '修正表已生成，当前仍使用原片。' : '修正表已就绪，网页播放器使用修正索引；原片未修改。';
+    else if (state.status === 'ok') headline = '检查完成：无需修正。';
+    else headline = `未能修正：${state.reason || '未知原因'}。`;
+    setText(waitText, headline);
+    setText(resultText, `播放时间戳：${fallback && (waiting || statusUnavailable) && !gateOpen ? fallback + ' ' : ''}${headline}${state.cache_warning ? ' ' + state.cache_warning + '。' : ''}`);
+    const idle = Number(state.idle_seconds || 0) + (performance.now() - observedAt) / 1000;
+    const details = active ? `已用 ${Math.floor(elapsed)} 秒${total ? ` · ${done.toLocaleString()} / ${total.toLocaleString()} 帧` : ''}${idle >= 15 ? ` · ${Math.floor(idle)} 秒未更新进度` : ''}`
+      : typeof state.elapsed_seconds === 'number' ? `检查耗时 ${state.elapsed_seconds} 秒` : '';
+    setText(waitClock, [details, `最多再等 ${left} 秒`].filter(Boolean).join(' · '));
+    setText(backgroundClock, details);
+    for (const progress of [waitProgress, backgroundProgress]) {
+      if (!progress) continue;
+      progress.hidden = !active || !total;
+      if (!progress.hidden) { progress.max = total; progress.value = done; }
+    }
+    apply.hidden = state.status !== 'fix' || !raw;
+    retry.hidden = starting || !(state.status === 'error' || (state.status === 'candidate' && startUnconfirmed));
+  }
+  function accept(next) {
+    state = next;
+    observedAt = performance.now();
+    statusUnavailable = false;
+    if (next.status !== 'candidate') startUnconfirmed = false;
+    if (gateOpen && !['candidate', 'analyzing'].includes(next.status)) loadVideo(next.status !== 'fix' && next.status !== 'ok');
+    render();
+  }
+  async function requestState(url, options) {
+    const response = await fetch(url, {cache:'no-store', signal: AbortSignal.timeout(5500), ...options});
+    const next = await response.json();
+    if (!response.ok || !next.ok) throw new Error(next.message || '读取检查状态失败');
+    return next;
+  }
+  function schedule(delay) {
+    clearTimeout(checkTimer);
+    checkTimer = setTimeout(poll, delay);
+  }
+  async function poll() {
     try {
-      const response = await fetch(`/api/video_timestamps/${vid}`); const result = await response.json();
-      if (!response.ok || !result.ok) throw new Error(result.message || '状态读取失败');
-      if (result.status === 'analyzing' || result.status === 'candidate') { setTimeout(pollTs, 700); return; }
-      if (result.status === 'fix') loadNow('已按修正后的播放时刻播放：原片未改动，修正表只存在工具目录');
-      else if (result.status === 'ok') loadNow('检查完成：这部片的播放时间戳正常');
-      else loadNow(`未能生成播放时刻修正（${result.reason || result.status}），已按原片播放`);
-    } catch (error) { if (!tsDone) setTimeout(pollTs, 1500); }
-  };
-  pollTs();
-}
+      const next = await requestState(base);
+      if (next.status === 'candidate') {
+        startUnconfirmed = true;
+        if (gateOpen) playOriginal('未确认检查任务启动，已加载原片。');
+      }
+      accept(next);
+      if (next.status === 'analyzing') schedule(1000);
+      else clearInterval(clockTimer);
+    } catch (_) {
+      statusUnavailable = true;
+      render();
+      schedule(2000);
+    }
+  }
+  async function begin(explicit) {
+    if (starting) return;
+    starting = true;
+    clearTimeout(checkTimer);
+    clearInterval(clockTimer);
+    clockTimer = setInterval(render, 300);
+    render();
+    try {
+      const next = await requestState(base + '/start', {method:'POST', headers:{'Content-Type':'application/json'},
+        body: JSON.stringify({retry:explicit})});
+      starting = false;
+      if (next.status === 'candidate') {
+        startUnconfirmed = true;
+        playOriginal('未能启动检查，已加载原片。');
+      }
+      accept(next);
+      if (next.status === 'analyzing') schedule(700);
+      else clearInterval(clockTimer);
+    } catch (_) {
+      starting = false;
+      statusUnavailable = true;
+      render();
+      schedule(700);  // 仅核对 GET，不自动重放启动请求
+    }
+  }
+  byId('video-ts-play-now')?.addEventListener('click', () => playOriginal('已跳过等待，当前使用原片。'));
+  apply.addEventListener('click', () => {
+    restoreTimestampPlayback = {time:player.currentTime, wasPlaying:!player.paused};
+    autoPlayAttempted = true;
+    fallback = '';
+    loadVideo(false);
+    render();
+  });
+  retry.addEventListener('click', () => begin(true));
+  render();
+  if (state.status === 'candidate') begin(false);
+  else if (state.status === 'analyzing') {
+    clockTimer = setInterval(render, 300);
+    schedule(0);
+  }
+})();
 const proxyPanel = document.getElementById('video-proxy-panel');
 if (proxyPanel) {
   const proxyButton = document.getElementById('video-proxy-start');

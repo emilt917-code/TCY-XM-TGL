@@ -205,3 +205,218 @@ def test_normal_video_has_no_gate_and_scan_reports_counts(tmp_path, monkeypatch,
         time.sleep(0.05)
     assert state["skipped"] == 2 and state["fix"] == 0
     runner.cancel_all()
+
+
+def _wait(predicate, timeout=5):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = predicate()
+        if result:
+            return result
+        time.sleep(0.02)
+    pytest.fail("未达到期望状态")
+
+
+def test_single_joins_scan_and_stop_does_not_discard_current_result(tmp_path, monkeypatch, ffmpeg):
+    import threading
+
+    good, one, two = (tmp_path / name for name in ("good.mp4", "one.mp4", "two.mp4"))
+    _encode(good)
+    _break_timestamps(good, one)
+    _break_timestamps(good, two)
+    app = _app(tmp_path, monkeypatch)
+    client = app.test_client()
+    one_id, two_id = _add(app, one), _add(app, two)
+    release = threading.Event()
+    calls = []
+    real = vt.analyze
+
+    def hold(path, progress):
+        calls.append(path)
+        progress("frames", 37, 100)
+        if not release.wait(6):
+            raise TimeoutError("测试未释放检查")
+        return real(path, progress)
+
+    monkeypatch.setattr(vt, "analyze", hold)
+    assert client.post("/api/video_timestamps/scan/start").json["started"]
+    try:
+        def state():
+            return client.get(f"/api/video_timestamps/{one_id}").json
+
+        def frames_reached():
+            result = state()
+            return result if result.get("frames_done") == 37 else None
+
+        progress = _wait(frames_reached)
+        assert progress["source"] == "scan" and progress["stage"] == "frames"
+        assert progress["frames_total"] == 100
+        assert client.post(f"/api/video_timestamps/{one_id}/start").json["started"] is False
+        assert 'id="video-ts-gate"' in client.get(f"/video/{one_id}").get_data(as_text=True)
+        assert client.post("/api/video_timestamps/scan/stop").json["stopping"]
+        end = one.stat().st_size
+        raw = client.get(f"/media/video/{one_id}?timestamps=raw", headers={"Range": "bytes=-24"})
+        assert raw.data == one.read_bytes()[-24:] and raw.headers["Content-Range"].endswith(f"/{end}")
+    finally:
+        release.set()
+    _wait(lambda: state()["status"] == "fix")
+    _wait(lambda: not client.get("/api/video_timestamps/scan/status").json["running"])
+    scan = client.get("/api/video_timestamps/scan/status").json
+    assert scan["stopped"] and scan["done"] == 1 and scan["fix"] == 1
+    assert client.get(f"/api/video_timestamps/{two_id}").json["status"] == "candidate"
+    assert calls == [str(one)]
+    assert client.head(f"/media/video/{one_id}?timestamps=raw").headers["Content-Length"] == str(end)
+    assert int(client.head(f"/media/video/{one_id}").headers["Content-Length"]) > end
+    # 同一任务有头有尾；不在重进页面时重复记开始。
+    log = (tmp_path / "tool" / "tgl-ops.log").read_text()
+    assert log.count(f"#{one_id} 开始整库逐帧检查") == 1
+    assert f"#{one_id} 整库检查结束：fix" in log
+
+
+def test_single_error_visible_and_retries_only_on_request(tmp_path, monkeypatch, ffmpeg):
+    good, bad = tmp_path / "good.mp4", tmp_path / "bad.mp4"
+    _encode(good)
+    _break_timestamps(good, bad)
+    app = _app(tmp_path, monkeypatch)
+    client = app.test_client()
+    vid = _add(app, bad)
+    url = f"/api/video_timestamps/{vid}"
+    real = vt.analyze
+    calls = []
+
+    def flaky(path, progress):
+        calls.append(path)
+        if len(calls) == 1:
+            raise TypeError("模拟解析出错")
+        return real(path, progress)
+
+    monkeypatch.setattr(vt, "analyze", flaky)
+    assert client.post(url + "/start").json["started"]
+    _wait(lambda: client.get(url).json["status"] == "error")
+    assert "模拟解析出错" in client.get(url).json["reason"]
+    page = client.get(f"/video/{vid}").get_data(as_text=True)
+    assert f'/media/video/{vid}?timestamps=raw' in page and 'id="video-ts-retry"' in page
+    assert not client.post(url + "/start").json["started"]
+    assert client.post(url + "/start", json={"retry": True}).json["started"]
+    _wait(lambda: client.get(url).json["status"] == "fix")
+    log = (tmp_path / "tool" / "tgl-ops.log").read_text()
+    assert log.count(f"#{vid} 开始单片逐帧检查") == 2
+    assert log.index("单片检查结束：error") < log.index("单片检查结束：fix")
+
+
+@pytest.mark.parametrize("faststart", [False, True])
+def test_sparse_large_mp4_without_edit_list(tmp_path, ffmpeg, faststart):
+    """使用真正的 64 位 mdat/co64 和 >10 GiB 的实际样本偏移，不占用同等物理磁盘。"""
+    import os
+    from contextlib import ExitStack, contextmanager
+
+    if os.name == "nt":
+        pytest.skip("此用例用 Unix 稀疏文件，避免在未标 sparse 的 NTFS 实际占用 10 GiB")
+    @contextmanager
+    def sparse_file(path):
+        with path.open("w+b") as out:
+            try:
+                yield out
+            finally:
+                # 本机文件层在最后一次 close 时可能物化空洞；先解除测试文件名。
+                path.unlink()
+
+    with sparse_file(tmp_path / "sparse-probe") as out:
+        out.seek(8 * 1024**2)
+        out.write(b"0")
+        out.flush()
+        if os.fstat(out.fileno()).st_blocks * 512 >= 8 * 1024**2:
+            pytest.skip("测试目录不支持稀疏文件")
+    good, bad = tmp_path / "good.mp4", tmp_path / "bad.mp4"
+    _encode(good)
+    _break_timestamps(good, bad)
+    data = bad.read_bytes()
+    tops = list(_boxes(data, 0, len(data)))
+    moov = next(b for b in tops if b[0] == b"moov")
+    mdat = next(b for b in tops if b[0] == b"mdat")
+    pad = 10 * 1024**3
+    assert mdat[3] == moov[1] and moov[3] == len(data)
+
+    def index(shift, start=moov[1], end=moov[3]):
+        result = b""
+        for kind, off, contents, stop in _boxes(data, start, end):
+            if kind == b"edts":
+                continue
+            if kind == b"stco":
+                count = struct.unpack_from(">I", data, contents + 4)[0]
+                offsets = struct.unpack_from(f">{count}I", data, contents + 8)
+                kind = b"co64"
+                body = data[contents:contents + 8] + struct.pack(f">{count}Q", *(offset + shift for offset in offsets))
+            elif kind in (b"moov", *vt._CONTAINERS):
+                body = index(shift, contents, stop)
+            else:
+                body = data[contents:stop]
+            result += struct.pack(">I4s", len(body) + 8, kind) + body
+        return result
+
+    before = len(index(0)) if faststart else 0
+    source = tmp_path / "large.mp4"
+    with ExitStack() as files:
+        out = files.enter_context(sparse_file(source))
+        out.write(data[:mdat[1]])
+        if faststart:
+            out.write(index(pad + 8 + before))
+        out.write(struct.pack(">I4sQ", 1, b"mdat", mdat[3] - mdat[1] + pad + 8))
+        out.seek(pad, os.SEEK_CUR)
+        out.write(data[mdat[2]:mdat[3]])
+        if not faststart:
+            out.write(index(pad + 8))
+        out.flush()
+        events = []
+        plan = vt.analyze(str(source), lambda *event: events.append(event))
+        assert plan["status"] == "fix" and events[-1] == ("build", plan["frames"], plan["frames"])
+        moov_bytes = vt.patched_moov(str(source), plan)
+        old_offset = vt._Mp4(str(source), sample_index=True).sample_offsets[0]
+        assert old_offset >= pad
+        fixed = tmp_path / "fixed-sparse.mp4"
+        # 用虚拟取流的区间结果重建少数真实字节，其余仍为空洞；FFprobe 验证整个虚拟文件的播放顺序。
+        grow = len(moov_bytes) - plan["moov_len"]
+        hole_start = mdat[1] + 16 + (len(moov_bytes) if faststart else 0)
+        hole_end = hole_start + pad
+        status, headers, pieces = vt.virtual_stream(str(source), moov_bytes, plan["moov_start"],
+                                                      plan["moov_len"], "bytes=0-")
+        assert status == 206 and int(headers["Content-Length"]) > pad
+        try:
+            # 开放式 Range 不能先把数 GiB 的文件积攒成一个 bytes。
+            prefix = [next(pieces) for _ in range(3)]
+            assert all(0 < len(part) <= vt.STREAM_CHUNK_BYTES for part in prefix)
+            assert b"".join(prefix).startswith(data[:mdat[1]])
+        finally:
+            pieces.close()
+        out = files.enter_context(sparse_file(fixed))
+        for a, b in [(0, hole_start - 1), (hole_end, source.stat().st_size + grow - 1)]:
+            status, headers, parts = vt.virtual_stream(str(source), moov_bytes, plan["moov_start"],
+                                                       plan["moov_len"], f"bytes={a}-{b}")
+            assert status == 206 and int(headers["Content-Length"]) == b - a + 1
+            out.seek(a)
+            for part in parts:
+                out.write(part)
+        out.flush()
+        assert _pts(fixed) == _pts(good)
+        assert vt._Mp4(str(source), sample_index=True).sample_offsets[0] == old_offset
+
+
+def test_wait_setting_validation_persistence_and_backup(tmp_path, monkeypatch):
+    import zipfile
+
+    app = _app(tmp_path, monkeypatch)
+    client = app.test_client()
+    field = "video_timestamp_wait_seconds"
+    assert app.config["SETTINGS"].get(field) == 90
+    for bad in (True, -1, "1.5", 3601, None):
+        assert client.post("/api/settings/update", json={"field": field, "value": bad}).status_code == 400
+    assert client.post("/settings", data={field: "125"}).status_code == 302
+    assert client.post("/api/settings/update", json={"field": field, "value": "0"}).json["value"] == 0
+    assert json.loads((tmp_path / "settings.json").read_text())[field] == 0
+    assert 'id="video-ts-wait-seconds"' in client.get("/settings").get_data(as_text=True)
+    assert client.post("/api/export_full").status_code == 200
+    with zipfile.ZipFile(tmp_path / "tool" / "TGL全量导出.zip") as archive:
+        assert json.loads(archive.read("TGL全量导出.json"))["settings"][field] == 0
+    app.config["SETTINGS"].update(**{field: 120})
+    assert client.post("/api/import_full").status_code == 200
+    assert app.config["SETTINGS"].get(field) == 0

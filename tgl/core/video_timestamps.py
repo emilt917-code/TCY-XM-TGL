@@ -17,10 +17,12 @@ import os
 import re
 import struct
 import threading
+import time
 
 PLAN_VERSION = 1
 MAX_MOOV_BYTES = 64 * 1024 * 1024
 MAX_CADENCE_RATIO = 2.0
+STREAM_CHUNK_BYTES = 1024 * 1024
 _CONTAINERS = (b"moov", b"trak", b"mdia", b"minf", b"stbl", b"edts")
 _RANGE = re.compile(r"bytes=(\d*)-(\d*)")
 
@@ -141,7 +143,7 @@ class _Pps:
 class _Mp4:
     """只读解析一个 MP4 的封装索引。"""
 
-    def __init__(self, path: str):
+    def __init__(self, path: str, *, sample_index=False):
         self.path = path
         self.size = os.path.getsize(path)
         self.moov_start = self.mdat_start = -1
@@ -163,7 +165,7 @@ class _Mp4:
                 if size < head_len:
                     break
                 if kind == b"moov" and self.moov_start < 0:
-                    self.moov_start, self.moov_len = pos, size
+                    self.moov_start, self.moov_len, self.moov_header = pos, size, head_len
                 elif kind == b"mdat" and self.mdat_start < 0:
                     self.mdat_start = pos
                 elif kind == b"moof":
@@ -178,10 +180,10 @@ class _Mp4:
             self.moov = f.read(self.moov_len)
         if len(self.moov) != self.moov_len:
             raise Unsupported("封装索引读取不完整")
-        if any(k == b"cmov" for k, *_ in _boxes(self.moov, 8, len(self.moov))):
+        if any(k == b"cmov" for k, *_ in _boxes(self.moov, self.moov_header, len(self.moov))):
             raise Unsupported("压缩索引暂不支持")
         self.nodes = []
-        _walk(self.moov, 8, len(self.moov), self.nodes)
+        _walk(self.moov, self.moov_header, len(self.moov), self.nodes)
         video = [n for n in self.nodes if n[0] == b"trak" and self._handler(n) == b"vide"]
         if len(video) != 1:
             raise Unsupported("视频轨数量不是 1")
@@ -191,11 +193,15 @@ class _Mp4:
         if self.moov[stsd[2] + 12:stsd[2] + 16] not in (b"avc1", b"avc3"):
             raise Unsupported("仅支持 H.264 视频轨")
         self.ctts = self.one(b"ctts")
-        self.timescale = self._u32(self.one(b"mdhd"), 12)
-        self.parameter_nals = self._avcc(stsd)
+        mdhd = self.one(b"mdhd")
+        self.timescale = self._u32(mdhd, 20 if self.moov[mdhd[2]] == 1 else 12)
         stts = self.one(b"stts")
         entries = _table(self.moov, stts)
         self.cadence_ok = _cadence_uniform(entries)
+        self.frame_count = sum(count for count, _delta in entries)
+        if not sample_index:
+            return
+        self.parameter_nals = self._avcc(stsd)
         dts, t = [], 0
         for count, delta in entries:
             dts += [t + k * delta for k in range(count)]
@@ -275,9 +281,9 @@ def quick(path: str) -> dict:
         info = _Mp4(path)
     except Unsupported as e:
         return {"status": "unsupported", "reason": str(e)}
-    except (OSError, ValueError, struct.error, IndexError) as e:
+    except (OSError, ValueError, struct.error, IndexError, TypeError) as e:
         return {"status": "error", "reason": f"读取封装索引失败：{e}"}
-    if info.ctts is not None and len({o for _c, o in _table(info.moov, info.ctts)}) > 1:
+    if info.ctts is not None:
         return {"status": "ok", "reason": "播放时刻偏移表完整"}
     return {"status": "candidate", "reason": "缺少播放时刻偏移表，需要逐帧检查"}
 
@@ -333,9 +339,9 @@ def _sorted_segment(segment):
     return [k for _p, k in sorted(segment)]
 
 
-def analyze(path: str) -> dict:
-    """逐帧分析并生成修正方案。无法处理时抛 Unsupported。"""
-    info = _Mp4(path)
+def analyze(path: str, progress=None) -> dict:
+    """逐帧分析并生成修正方案。原片只读，每个切片头只做一次小范围读取。"""
+    info = _Mp4(path, sample_index=True)
     if not info.dts:
         raise Unsupported("视频轨没有帧")
     if not info.cadence_ok:
@@ -350,32 +356,34 @@ def analyze(path: str) -> dict:
         elif kind == 8:
             parsed = _Pps(nal)
             pps_map[parsed.pps_id] = parsed
+    total = len(info.sizes)
+    if progress:
+        progress("frames", 0, total)
     with open(path, "rb") as f:
-        for off, size in zip(info.sample_offsets, info.sizes):
+        for index, (off, size) in enumerate(zip(info.sample_offsets, info.sizes), 1):
             found = False
             pos = 0
             while pos + 5 <= size:
                 f.seek(off + pos)
-                buf = f.read(min(size - pos, 64))
+                buf = f.read(min(size - pos, 132))
                 if len(buf) < 5:
                     raise Unsupported("样本数据不完整")
                 length = struct.unpack(">I", buf[:4])[0]
                 if length == 0 or pos + 4 + length > size:
                     raise Unsupported("样本内的数据单元长度异常")
                 kind = buf[4] & 31
-                head = buf[4:pos + 4 + length]
+                head = buf[4:4 + length]
                 if kind in (1, 5):
-                    if pos + 5 + length > len(buf):
-                        f.seek(off + pos + 4)
-                        head = f.read(min(length + 1, 128))
-                    st, idr, lsb, bits = _slice_header(kind, head, pps_map, sps_map)
-                    frames.append((st, idr, lsb, bits))
+                    frames.append(_slice_header(kind, head, pps_map, sps_map))
                     found = True
                     break
                 if kind in (7, 8):
-                    if pos + 4 + length > len(buf):
-                        f.seek(off + pos + 4)
-                        head = f.read(length + 1)
+                    if length > len(head):
+                        if length > 65535:
+                            raise Unsupported("参数集过大")
+                        head += f.read(length - len(head))
+                        if len(head) != length:
+                            raise Unsupported("参数集读取不完整")
                     if kind == 7:
                         parsed = _Sps(head)
                         sps_map[parsed.sps_id] = parsed
@@ -385,6 +393,10 @@ def analyze(path: str) -> dict:
                 pos += 4 + length
             if not found:
                 raise Unsupported("有样本不含图像切片")
+            if progress and (index % 256 == 0 or index == total):
+                progress("frames", index, total)
+    if progress:
+        progress("build", total, total)
     b_frames = sum(1 for st, *_ in frames if st % 5 == 1)
     if not b_frames:
         return {"status": "ok", "reason": "没有 B 帧，时间戳无需修正", "frames": len(frames), "b_frames": 0}
@@ -414,25 +426,31 @@ def patched_moov(path: str, plan: dict) -> bytes:
         raise Unsupported("原片已变化，修正方案失效")
     if info.ctts is not None:
         raise Unsupported("原片已有播放时刻偏移表")
-    if sum(c for c, _o in plan["ctts"]) != len(info.dts):
+    if sum(c for c, _o in plan["ctts"]) != info.frame_count:
         raise Unsupported("修正方案与原片帧数不一致")
     ctts = struct.pack(">I4sII", 16 + 8 * len(plan["ctts"]), b"ctts", 0, len(plan["ctts"])) + b"".join(
         struct.pack(">II", c, o) for c, o in plan["ctts"])
-    insertions = [(info.one(b"stts")[3], ctts)]
+    insertions = [(info.one(b"stts"), ctts)]
     elst = info.one(b"elst")
     if elst is None:
-        insertions.append((info.one(b"tkhd")[3], _new_edts(info, plan["shift"])))
-    total = sum(len(d) for _p, d in insertions)
+        insertions.append((info.one(b"tkhd"), _new_edts(info, plan["shift"])))
+    total = sum(len(d) for _anchor, d in insertions)
     out = bytearray(info.moov)
-    for pos, data in sorted(insertions, key=lambda x: x[0], reverse=True):
-        out[pos:pos] = data
+    for anchor, data in sorted(insertions, key=lambda x: x[0][3], reverse=True):
+        out[anchor[3]:anchor[3]] = data
+
+    def shifted(offset):
+        return offset + sum(len(d) for anchor, d in insertions if anchor[3] <= offset)
+
     for kind, o, a, z in info.nodes:
-        grow = sum(len(d) for p, d in insertions if a <= p < z)
+        # 插入点可能恰好是父 box 的结尾；以锚点原来所属的父 box 判断。
+        grow = sum(len(d) for anchor, d in insertions if a <= anchor[1] and anchor[3] <= z)
         if grow:
+            base = shifted(o)
             if info.moov[o:o + 4] == b"\x00\x00\x00\x01":
-                struct.pack_into(">Q", out, o + 8, z - o + grow)
+                struct.pack_into(">Q", out, base + 8, z - o + grow)
             else:
-                struct.pack_into(">I", out, o, z - o + grow)
+                struct.pack_into(">I", out, base, z - o + grow)
     if info.moov[:4] == b"\x00\x00\x00\x01":
         struct.pack_into(">Q", out, 8, len(info.moov) + total)
     else:
@@ -442,14 +460,14 @@ def patched_moov(path: str, plan: dict) -> bytes:
         for kind, o, a, z in info.nodes:
             if kind not in (b"stco", b"co64"):
                 continue
-            base = o + sum(len(d) for q, d in insertions if q <= o)
+            base = shifted(o)
             width = 4 if kind == b"stco" else 8
             fmt = ">I" if width == 4 else ">Q"
             for i in range(struct.unpack(">I", out[base + 12:base + 16])[0]):
                 at = base + 16 + width * i
                 struct.pack_into(fmt, out, at, struct.unpack(fmt, out[at:at + width])[0] + total)
     if elst is not None:
-        base = elst[2] + sum(len(d) for p, d in insertions if p <= elst[2])
+        base = shifted(elst[2])
         version = info.moov[elst[2]]
         count = struct.unpack(">I", out[base + 4:base + 8])[0]
         at = base + 8
@@ -476,9 +494,13 @@ def _new_edts(info, shift):
     else:
         duration = struct.unpack(">Q", info.moov[mdhd[2] + 24:mdhd[2] + 32])[0]
     mvhd = next(n for n in info.nodes if n[0] == b"mvhd")
-    movie_scale = struct.unpack(">I", info.moov[mvhd[2] + 12:mvhd[2] + 16])[0]
-    segment = int(duration * movie_scale / info.timescale)
-    return struct.pack(">I4s", 36, b"edts") + struct.pack(">I4sIIiHH", 28, b"elst", 0, 1, segment, shift, 1, 0)
+    movie_scale = info._u32(mvhd, 20 if info.moov[mvhd[2]] == 1 else 12)
+    segment = duration * movie_scale // info.timescale
+    if segment > 0xffffffff or shift > 0x7fffffff:
+        elst = struct.pack(">I4sIIQqHH", 36, b"elst", 1 << 24, 1, segment, shift, 1, 0)
+    else:
+        elst = struct.pack(">I4sIIIiHH", 28, b"elst", 0, 1, segment, shift, 1, 0)
+    return struct.pack(">I4s", 8 + len(elst), b"edts") + elst
 
 
 def identity_key(path: str) -> str:
@@ -486,10 +508,15 @@ def identity_key(path: str) -> str:
     return hashlib.sha1(f"{os.path.realpath(path)}|{st.st_size}|{st.st_mtime_ns}".encode("utf-8")).hexdigest()
 
 
-def _read(path, offset, length):
+def _file_chunks(path, offset, length):
     with open(path, "rb") as f:
         f.seek(offset)
-        return f.read(length)
+        while length:
+            chunk = f.read(min(length, STREAM_CHUNK_BYTES))
+            if not chunk:
+                break
+            yield chunk
+            length -= len(chunk)
 
 
 def virtual_stream(path: str, moov: bytes, moov_start: int, moov_len: int, range_header: str = ""):
@@ -525,35 +552,37 @@ def virtual_stream(path: str, moov: bytes, moov_start: int, moov_len: int, range
         a, b = start, start + length
         head = min(b, moov_start) - a
         if head > 0:
-            yield _read(path, a, head)
+            yield from _file_chunks(path, a, head)
             a += head
         mid = min(b, moov_start + len(moov)) - max(a, moov_start)
         if mid > 0:
-            yield moov[max(a, moov_start) - moov_start:max(a, moov_start) - moov_start + mid]
+            offset = max(a, moov_start) - moov_start
+            for pos in range(offset, offset + mid, STREAM_CHUNK_BYTES):
+                yield moov[pos:min(offset + mid, pos + STREAM_CHUNK_BYTES)]
             a = max(a, moov_start) + mid
         tail_start = moov_start + len(moov)
         if b > tail_start:
             a = max(a, tail_start)
             if b > a:
-                yield _read(path, a - len(moov) + moov_len, b - a)
+                yield from _file_chunks(path, a - len(moov) + moov_len, b - a)
 
     return (206 if partial else 200), headers, pieces()
 
 
 def _public(plan: dict) -> dict:
     """给页面看的摘要；修正表本身留在缓存，不随每次状态查询传输。"""
-    keys = ("status", "reason", "frames", "b_frames", "delay_ms")
+    keys = ("status", "reason", "frames", "b_frames", "delay_ms", "elapsed_seconds", "cache_warning")
     return {k: plan[k] for k in keys if k in plan} | {"fix": plan["status"] == "fix"}
 
 
 class VideoTimestampRunner:
     """按需分析（每部片一次）与可选的整库后台补全。状态以服务端为准。"""
 
-    def __init__(self, data_file_fn, on_result=None, on_scan_done=None):
+    def __init__(self, data_file_fn, on_result=None, on_scan_done=None, on_start=None):
         self._data_file = data_file_fn
-        self._on_result, self._on_scan_done = on_result, on_scan_done   # 由应用层写操作日志
+        self._on_start, self._on_result, self._on_scan_done = on_start, on_result, on_scan_done
         self._lock = threading.RLock()
-        self._jobs = {}
+        self._jobs = {}  # 文件身份，不按播放页或入口区分
         self._memory = {}
         self._moov_cache = []
         self._scan = {"running": False, "done": 0, "total": 0, "fix": 0, "skipped": 0, "failed": 0, "stopped": False}
@@ -562,98 +591,159 @@ class VideoTimestampRunner:
     def _cache_path(self, key):
         return self._data_file(os.path.join("video_timestamps", key + ".json"))
 
-    def _load(self, path):
-        key = identity_key(path)
+    def _load_key(self, key):
         with self._lock:
             if key in self._memory:
-                return key, self._memory[key]
-        plan = None
-        try:
-            with open(self._cache_path(key), "r", encoding="utf-8") as f:
-                plan = json.load(f)
-            if not isinstance(plan, dict) or plan.get("v") != PLAN_VERSION:
-                plan = None
-        except (OSError, ValueError):
+                return self._memory[key]
             plan = None
-        with self._lock:
+            try:
+                with open(self._cache_path(key), "r", encoding="utf-8") as f:
+                    plan = json.load(f)
+                if not isinstance(plan, dict) or plan.get("v") != PLAN_VERSION or plan.get("status") not in (
+                        "ok", "fix", "unsupported"):
+                    plan = None
+            except (OSError, ValueError):
+                plan = None
             self._memory[key] = plan
-        return key, plan
+            return plan
+
+    def _load(self, path):
+        key = identity_key(path)
+        return key, self._load_key(key)
 
     def _save(self, key, plan):
+        if plan["status"] in ("fix", "ok", "unsupported"):
+            target = self._cache_path(key)
+            try:
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                temp = target + ".tmp"
+                with open(temp, "w", encoding="utf-8") as f:
+                    json.dump({"v": PLAN_VERSION, **plan}, f, ensure_ascii=False)
+                os.replace(temp, target)
+            except OSError:
+                plan["cache_warning"] = "工具目录缓存写入失败；结果仅在本次运行有效"
         with self._lock:
             self._memory[key] = plan
-        target = self._cache_path(key)
-        os.makedirs(os.path.dirname(target), exist_ok=True)
-        temp = target + ".tmp"
-        with open(temp, "w", encoding="utf-8") as f:
-            json.dump({"v": PLAN_VERSION, **plan}, f, ensure_ascii=False)
-        os.replace(temp, target)
+
+    @staticmethod
+    def _job_status(job):
+        now = time.monotonic()
+        return {"status": "analyzing", "stage": job["stage"], "source": job["source"],
+                "frames_done": job["frames_done"], "frames_total": job["frames_total"],
+                "elapsed_seconds": round(now - job["start"], 1),
+                "idle_seconds": round(now - job["updated"], 1), "fix": False}
 
     def status(self, video) -> dict:
         path = str(video.get("path") or "")
-        if not path or not os.path.isfile(path):
-            return {"status": "missing", "reason": "视频文件不存在", "fix": False}
-        with self._lock:
-            if video.get("id") in self._jobs:
-                return {"status": "analyzing", "reason": "正在逐帧检查播放时间戳", "fix": False}
         try:
-            key, plan = self._load(path)
-        except OSError:
-            return {"status": "error", "reason": "无法读取视频文件信息", "fix": False}
+            key = identity_key(path)
+        except (FileNotFoundError, NotADirectoryError):
+            return {"status": "missing", "reason": "视频文件不存在", "fix": False}
+        except OSError as exc:
+            return {"status": "error", "reason": f"无法读取视频文件信息：{exc}", "fix": False}
+        with self._lock:
+            if key in self._jobs:
+                return self._job_status(self._jobs[key])
+            plan = self._load_key(key)
         if plan is None:
-            plan = quick(path)
-            if plan["status"] == "candidate":
-                return {**plan, "fix": False}
-            self._save(key, plan)
+            probed = quick(path)
+            with self._lock:
+                if key in self._jobs:
+                    return self._job_status(self._jobs[key])
+                plan = self._load_key(key)
+                if plan is None:
+                    plan = probed
+                    if plan["status"] in ("ok", "unsupported"):
+                        self._save(key, plan)
+                    else:
+                        self._memory[key] = plan   # 不让轮询一遍遍读取索引
+        if plan["status"] == "fix" and self.patched(video) is None:
+            with self._lock:
+                plan = self._load_key(key) if key not in self._jobs else plan
+            if plan["status"] == "fix":
+                return {"status": "error", "reason": "修正索引不可用，可能是原片已变化；请重新检查", "fix": False}
         return _public(plan)
 
     def cancel_all(self):
+        # 单片与当前整库项均为 daemon；停库只阻止派发下一项，不清除在途状态。
         self.stop_scan()
-        with self._lock:
-            self._jobs.clear()
 
-    def start(self, video) -> bool:
-        path = str(video.get("path") or "")
-        vid = video.get("id")
-        if not path or not os.path.isfile(path):
-            return False
-        with self._lock:
-            if vid in self._jobs:
-                return False
+    @staticmethod
+    def _notify(callback, *args, **kwargs):
+        if callback:
             try:
-                key, plan = self._load(path)
-            except OSError:
-                return False
-            if plan is not None and plan["status"] != "candidate":
-                return False
-            self._jobs[vid] = path
-        threading.Thread(target=self._run, args=(vid, path), daemon=True, name=f"video-ts-{vid}").start()
+                callback(*args, **kwargs)
+            except Exception:
+                pass  # 日志故障不影响任务
+
+    def _claim(self, key, source, *, retry=False):
+        with self._lock:
+            if source == "scan" and self._scan_stop.is_set():
+                return None, False
+            if key in self._jobs:
+                return self._jobs[key], False
+            plan = self._load_key(key)
+            if plan and plan["status"] != "candidate" and not (retry and plan["status"] == "error"):
+                return None, False
+            now = time.monotonic()
+            job = {"source": source, "start": now, "updated": now, "stage": "index",
+                   "frames_done": 0, "frames_total": 0, "finished": threading.Event()}
+            self._jobs[key] = job
+            return job, True
+
+    def start(self, video, *, retry=False) -> bool:
+        path = str(video.get("path") or "")
+        try:
+            key = identity_key(path)
+        except OSError:
+            return False
+        job, claimed = self._claim(key, "single", retry=retry)
+        if not claimed:
+            return False
+        vid = video.get("id")
+        try:
+            threading.Thread(target=self._run, args=(vid, path, key, job), daemon=True, name=f"video-ts-{vid}").start()
+        except RuntimeError as exc:
+            self._notify(self._on_start, vid, "single")
+            self._finish(vid, key, job, {"status": "error", "reason": f"无法启动检查：{exc}"})
+            return False
         return True
 
-    def _run(self, vid, path):
+    def _finish(self, vid, key, job, plan):
+        plan["elapsed_seconds"] = round(time.monotonic() - job["start"], 2)
         try:
-            plan = self._analyze_and_save(path)
-            if self._on_result:
-                try:
-                    self._on_result(vid, plan)
-                except Exception:
-                    pass
+            self._save(key, plan)
+            self._notify(self._on_result, vid, plan, job["source"])
         finally:
             with self._lock:
-                self._jobs.pop(vid, None)
+                self._jobs.pop(key, None)
+                job["result"] = plan
+                job["finished"].set()
 
-    def _analyze_and_save(self, path):
+    def _run(self, vid, path, key, job):
+        def progress(stage, done, total):
+            with self._lock:
+                job.update(stage=stage, frames_done=done, frames_total=total, updated=time.monotonic())
+
+        self._notify(self._on_start, vid, job["source"])
         try:
-            plan = analyze(path)
-        except Unsupported as e:
-            plan = {"status": "unsupported", "reason": str(e)}
-        except (OSError, ValueError, struct.error, IndexError) as e:
-            plan = {"status": "error", "reason": f"逐帧检查失败：{e}"}
-        try:
-            self._save(identity_key(path), plan)
-        except OSError:
-            pass
-        return plan
+            plan = analyze(path, progress=progress)
+            if plan["status"] == "fix":
+                moov = patched_moov(path, plan)  # 真正能构建取流索引才算完成
+            if identity_key(path) != key:
+                raise OSError("源文件在检查期间发生变化")
+            if plan["status"] == "fix":
+                self._remember_moov(key, plan, moov)
+        except Unsupported as exc:
+            plan = {"status": "unsupported", "reason": str(exc)}
+        except Exception as exc:
+            plan = {"status": "error", "reason": f"检查失败：{type(exc).__name__}：{exc}"}
+        self._finish(vid, key, job, plan)
+
+    def _remember_moov(self, key, plan, moov):
+        with self._lock:
+            self._moov_cache.insert(0, ((key, plan["moov_len"]), moov))
+            del self._moov_cache[4:]
 
     def patched(self, video):
         """已生成修正方案时返回 (修正后的索引, 原索引位置, 原索引长度)，否则 None。"""
@@ -666,18 +756,19 @@ class VideoTimestampRunner:
             return None
         if not plan or plan.get("status") != "fix":
             return None
-        cache_key = (key, plan["moov_len"])
-        with self._lock:
-            for stored, moov in self._moov_cache:
-                if stored == cache_key:
-                    return moov, plan["moov_start"], plan["moov_len"]
         try:
+            cache_key = (key, plan["moov_len"])
+            with self._lock:
+                for stored, moov in self._moov_cache:
+                    if stored == cache_key:
+                        return moov, plan["moov_start"], plan["moov_len"]
             moov = patched_moov(path, plan)
-        except (Unsupported, OSError, ValueError, struct.error, IndexError):
+        except (Unsupported, OSError, ValueError, struct.error, IndexError, KeyError, TypeError) as exc:
+            with self._lock:
+                if self._memory.get(key) is plan:
+                    self._memory[key] = {"status": "error", "reason": f"修正索引构建失败：{exc}"}
             return None
-        with self._lock:
-            self._moov_cache.insert(0, (cache_key, moov))
-            del self._moov_cache[4:]
+        self._remember_moov(key, plan, moov)
         return moov, plan["moov_start"], plan["moov_len"]
 
     def start_scan(self, videos) -> bool:
@@ -692,25 +783,31 @@ class VideoTimestampRunner:
 
     def _scan_loop(self, videos):
         try:
-            for _vid, path in videos:
+            for vid, path in videos:
                 if self._scan_stop.is_set():
-                    with self._lock:
-                        self._scan["stopped"] = True
                     break
                 outcome = "skipped"
                 try:
-                    if os.path.isfile(path):
-                        key, plan = self._load(path)
-                        if plan is not None and plan["status"] != "candidate":
-                            outcome = "skipped"      # 之前已检查过，不重复逐帧读取
-                        else:
-                            plan = quick(path) if plan is None else plan
-                            if plan["status"] == "candidate":
-                                plan = self._analyze_and_save(path)
-                            else:
-                                self._save(key, plan)
-                            outcome = ("fix" if plan["status"] == "fix"
-                                       else "failed" if plan["status"] in ("error", "unsupported") else "skipped")
+                    key = identity_key(path)
+                    state = self.status({"id": vid, "path": path})
+                    if self._scan_stop.is_set():
+                        break
+                    if state["status"] in ("candidate", "analyzing", "error"):
+                        job, claimed = self._claim(key, "scan", retry=True)
+                        if job is None and self._scan_stop.is_set():
+                            break
+                        if claimed:
+                            self._run(vid, path, key, job)
+                        elif job:
+                            while not job["finished"].wait(0.2) and not self._scan_stop.is_set():
+                                pass
+                            if not job["finished"].is_set():
+                                break  # 等的是单片任务，停止扫库不影响它
+                        if job:
+                            result = job["result"]["status"]
+                            outcome = "fix" if result == "fix" else "failed" if result in ("error", "unsupported") else "skipped"
+                    elif state["status"] == "missing":
+                        outcome = "failed"
                 except OSError:
                     outcome = "failed"
                 with self._lock:
@@ -718,17 +815,16 @@ class VideoTimestampRunner:
                     self._scan[outcome] += 1
         finally:
             with self._lock:
+                self._scan["stopped"] = self._scan_stop.is_set()
                 self._scan["running"] = False
                 final = dict(self._scan)
-            if self._on_scan_done:
-                try:
-                    self._on_scan_done(final)
-                except Exception:
-                    pass
+            self._notify(self._on_scan_done, final)
 
     def scan_status(self):
         with self._lock:
-            return dict(self._scan)
+            return {**self._scan, "stopping": self._scan["running"] and self._scan_stop.is_set()}
 
     def stop_scan(self):
-        self._scan_stop.set()
+        with self._lock:
+            if self._scan["running"]:
+                self._scan_stop.set()

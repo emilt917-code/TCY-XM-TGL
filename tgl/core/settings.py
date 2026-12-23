@@ -42,6 +42,29 @@ def validated_image_thumb_cache_limit(value) -> int:
     return normalized
 
 
+DEFAULT_VIDEO_TIMESTAMP_WAIT_SECONDS = 90
+MAX_VIDEO_TIMESTAMP_WAIT_SECONDS = 3600
+
+
+def validated_video_timestamp_wait(value) -> int:
+    if not isinstance(value, (int, str)) or isinstance(value, bool):
+        raise ValueError("时间戳检查等待须为整数秒")
+    try:
+        seconds = int(value)
+    except ValueError:
+        raise ValueError("时间戳检查等待须为整数秒") from None
+    if not 0 <= seconds <= MAX_VIDEO_TIMESTAMP_WAIT_SECONDS:
+        raise ValueError(f"时间戳检查等待须在 0–{MAX_VIDEO_TIMESTAMP_WAIT_SECONDS} 秒之间")
+    return seconds
+
+
+def video_timestamp_wait(value) -> int:
+    try:
+        return validated_video_timestamp_wait(value)
+    except ValueError:
+        return DEFAULT_VIDEO_TIMESTAMP_WAIT_SECONDS
+
+
 DEFAULTS = {
     "scan_root": "",        # 单根（旧版兼容；scan_roots 优先）
     "scan_roots": [],       # 多扫描根目录（TCY 2026-11-30：正版库等特殊目录单独收录）
@@ -63,6 +86,7 @@ DEFAULTS = {
     "video_preview_volume": 0,      # 墙内预览默认静音，用户可开启 0-100
     "video_auto_pip": True,         # 播放中滚出播放器视口时自动进入画中画
     "video_seek_seconds": {"short": 2, "medium": 5, "long": 10},  # 普通/Ctrl/Shift 方向键
+    "video_timestamp_wait_seconds": DEFAULT_VIDEO_TIMESTAMP_WAIT_SECONDS,  # 0=不等待，后台照查
     "video_proxy_cache_limit_mb": DEFAULT_VIDEO_PROXY_CACHE_LIMIT_MB,  # 可重建代理缓存；0=不限制
     "image_scan_roots": [],             # 图片库 A 只读扫描根
     "comic_detection_mode": "auto",     # auto=兼容旧行为；roots=仅漫画根与人工指定

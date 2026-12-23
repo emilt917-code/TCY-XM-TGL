@@ -42,7 +42,8 @@ from tgl.core import parser as parser_mod
 from tgl.core.scan_runner import ScanRunner
 from tgl.core.delete_runner import DeleteRunner
 from tgl.core.scanner import scan_scope_warning
-from tgl.core.settings import Settings, validated_video_proxy_cache_limit, validated_image_thumb_cache_limit
+from tgl.core.settings import (Settings, validated_video_proxy_cache_limit, validated_image_thumb_cache_limit,
+                               validated_video_timestamp_wait, video_timestamp_wait, MAX_VIDEO_TIMESTAMP_WAIT_SECONDS)
 from tgl.core.image_db import ImageDB
 from tgl.core.image_scanner import ImageScanRunner
 from tgl.core.image_thumbs import ImageThumbRunner
@@ -325,15 +326,22 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
     ensure_thumbnail_cache_version(settings, vdb)
     app.config["VIDEO_BATCH_SCRAPER"] = video_batch_scraper
     app.config["VIDEO_PROXY_RUNNER"] = video_proxy_runner
-    def _video_ts_result(video_id, plan):
-        if plan["status"] != "ok":   # 正常文件不逐条记日志，避免刷屏
-            oplog.log("VIDEO-TS", f"#{video_id} 播放时间戳逐帧检查：{plan['status']}（{plan['reason']}）；原片未修改")
+    def _video_ts_start(video_id, source):
+        origin = "整库" if source == "scan" else "单片"
+        oplog.log("VIDEO-TS", f"#{video_id} 开始{origin}逐帧检查；只读原片")
+
+    def _video_ts_result(video_id, plan, source):
+        origin = "整库" if source == "scan" else "单片"
+        result = f"{plan['status']}（{plan['reason']}），耗时 {plan['elapsed_seconds']:g} 秒"
+        warning = f"；{plan['cache_warning']}" if plan.get("cache_warning") else ""
+        oplog.log("VIDEO-TS", f"#{video_id} {origin}检查结束：{result}{warning}；原片未修改")
 
     def _video_ts_scan_done(final):
         oplog.log("VIDEO-TS-SCAN", f"整库播放时间戳检查结束：共 {final['done']}/{final['total']}，需修正 {final['fix']}，"
                                   f"跳过 {final['skipped']}，失败 {final['failed']}{'，已手动停止' if final['stopped'] else ''}；原片未修改")
 
-    video_timestamps_runner = VideoTimestampRunner(data_file, on_result=_video_ts_result, on_scan_done=_video_ts_scan_done)
+    video_timestamps_runner = VideoTimestampRunner(data_file, on_result=_video_ts_result,
+                                                    on_scan_done=_video_ts_scan_done, on_start=_video_ts_start)
     app.config["VIDEO_TIMESTAMPS_RUNNER"] = video_timestamps_runner
     _video_scan_runner = VideoScanRunner(vdb, settings)
     @app.context_processor
@@ -2058,6 +2066,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                seek_seconds=validated_seek_seconds(settings.get("video_seek_seconds")),
                                proxy_needed=browser_may_need_proxy(video), proxy_status=video_proxy_runner.status(video_id),
                                ts_status=video_timestamps_runner.status(video),
+                               ts_wait_seconds=video_timestamp_wait(settings.get("video_timestamp_wait_seconds")),
                                default_scrape_provider=(vdb.library(video.get("library_id") or 0) or {}).get("default_provider", ""),
                                smart_folders=vdb.smart_folders(), video_nav_data=video_nav_data,
                                capabilities=capabilities(),
@@ -2771,7 +2780,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         if not video or not os.path.isfile(video["path"]):
             return jsonify({"ok": False, "message": "视频文件不存在"}), 404
         mimetype = mimetypes.guess_type(video["path"])[0] or "application/octet-stream"
-        patched = video_timestamps_runner.patched(video)
+        patched = None if request.args.get("timestamps") == "raw" else video_timestamps_runner.patched(video)
         if patched:
             moov, moov_start, moov_len = patched
             status, headers, chunks = virtual_stream(video["path"], moov, moov_start, moov_len,
@@ -2863,7 +2872,9 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         video = vdb.get(video_id)
         if not video:
             return jsonify({"ok": False, "message": "视频不存在"}), 404
-        started = video_timestamps_runner.start(video)
+        payload = request.get_json(silent=True)
+        retry = isinstance(payload, dict) and payload.get("retry") is True
+        started = video_timestamps_runner.start(video, retry=retry)
         return jsonify({"ok": True, "started": started, **video_timestamps_runner.status(video)})
 
     @app.route("/api/video_proxy/cache")
@@ -3134,6 +3145,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             except ValueError:
                 preview_volume = 0
             try:
+                ts_wait_seconds = validated_video_timestamp_wait(request.form.get(
+                    "video_timestamp_wait_seconds", video_timestamp_wait(settings.get("video_timestamp_wait_seconds"))))
                 proxy_cache_limit = validated_video_proxy_cache_limit(
                     request.form.get("video_proxy_cache_limit_mb", settings.get("video_proxy_cache_limit_mb")))
                 image_page_size = max(12, min(500, int(request.form.get("image_page_size", settings.get("image_page_size") or 60))))
@@ -3169,6 +3182,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 video_preview_volume=preview_volume,
                 video_auto_pip=request.form.get("video_auto_pip") == "1",
                 video_proxy_cache_limit_mb=proxy_cache_limit,
+                video_timestamp_wait_seconds=ts_wait_seconds,
                 image_scan_roots=image_roots,
                 **comic_updates,
                 image_page_size=image_page_size,
@@ -3197,6 +3211,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                       or ([settings.get("scan_root")] if settings.get("scan_root") else []))
         from tgl.core import image_trash, video_trash
         return render_template("settings.html", s=settings.data,
+                               ts_wait_seconds=video_timestamp_wait(settings.get("video_timestamp_wait_seconds")),
+                               ts_wait_max=MAX_VIDEO_TIMESTAMP_WAIT_SECONDS,
                                roots_show=roots_show,
                                github_repo_url=f"https://github.com/{_GITHUB_REPO}",
                                bg_custom=bg_custom,
@@ -3273,6 +3289,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                 normalized = validated_image_thumb_cache_limit(value)
             elif field == "video_proxy_cache_limit_mb":
                 normalized = validated_video_proxy_cache_limit(value)
+            elif field == "video_timestamp_wait_seconds":
+                normalized = validated_video_timestamp_wait(value)
             elif field == "video_preview_volume":
                 normalized = integer(0, 100)
             elif field == "video_auto_pip":
@@ -4667,7 +4685,7 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                  "port", "cover_exts", "active_library", "video_scan_roots",
                                  "video_preview_volume", "video_auto_pip", "mpv_path", "library_platforms",
                                  "steam_client_roots", "media_shortcuts", "video_seek_seconds", "batch_platforms",
-                                 "page_size", "video_proxy_cache_limit_mb",
+                                 "page_size", "video_proxy_cache_limit_mb", "video_timestamp_wait_seconds",
                                  "image_scan_roots", "comic_detection_mode", "comic_scan_roots", "comic_include_paths", "comic_exclude_paths",
                                  "image_page_size", "image_thumb_cache_limit_mb") + cred_keys
                                 if settings.get(k) is not None}}
@@ -4790,13 +4808,18 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     os.replace(temporary, target)
         st = payload.get("settings") or {}
         if st:
+            if "video_timestamp_wait_seconds" in st:
+                try:
+                    st["video_timestamp_wait_seconds"] = validated_video_timestamp_wait(st["video_timestamp_wait_seconds"])
+                except ValueError:
+                    st.pop("video_timestamp_wait_seconds")  # 坏字段不覆盖本机设置
             settings.update(**{k: v for k, v in st.items()
                                if k in ("scan_root", "scan_roots", "whitelist_extra", "mtool_path",
                                         "port", "dlsite_cookie", "proxy", "cover_exts",
                                         "active_library", "video_scan_roots", "video_preview_volume", "video_auto_pip",
                                         "mpv_path", "library_platforms", "steam_client_roots",
                                         "media_shortcuts", "video_seek_seconds", "batch_platforms",
-                                        "page_size", "video_proxy_cache_limit_mb",
+                                        "page_size", "video_proxy_cache_limit_mb", "video_timestamp_wait_seconds",
                                         "image_scan_roots", "comic_detection_mode", "comic_scan_roots", "comic_include_paths", "comic_exclude_paths",
                                         "image_page_size", "image_thumb_cache_limit_mb")})
         by_path = {g["path"]: g for g in db.list_games()}

@@ -90,9 +90,11 @@
       <span class="hint" id="video-proxy-cache-usage">正在读取缓存占用…</span>
     </div>
     <div class="field">
-      <span class="field-title">播放时间戳检查</span>
+      <label class="field-title" for="video-ts-wait-seconds">播放时间戳检查：最多等待（秒）</label>
+      <input type="number" id="video-ts-wait-seconds" name="video_timestamp_wait_seconds" min="0" max="{{ ts_wait_max }}" step="1" required value="{{ ts_wait_seconds }}" aria-describedby="video-ts-wait-hint">
+      <span class="hint" id="video-ts-wait-hint">从本次检查开始计时。到点先播原片，检查在后台继续；填 0 直接播原片、不等待。设置在下次打开播放页时生效。</span>
       <div class="opsrow"><button class="mini" type="button" id="video-ts-scan-start" title="让 TGL 在后台依次检查片库里每部视频的播放时间戳，只读原片；检查过的视频打开即播">后台检查整个片库</button><button class="mini b-gray" type="button" id="video-ts-scan-stop" hidden>停止检查</button></div>
-      <span class="hint">部分 MP4 的播放时刻表有误，网页播放会丢帧或来回抽动。TGL 只读取原片算出修正表，播放时临时套用：不改原片、不生成副本、不转码，修正表只存工具目录。每部视频第一次打开时会自动检查一次（通常几秒），这里可以让 TGL 一次查完全库，之后全部打开即播。</span>
+      <span class="hint">部分 MP4 的播放时刻表有误，网页播放会丢帧或来回抽动。TGL 只读取原片算出修正表，播放时临时套用：不改原片、不生成副本、不转码，修正表只存工具目录。首次打开会自动检查，长片和慢盘用时可能较长。也可以在这里后台检查整库；停止时让正在查的这部完成，不再开始下一部。</span>
       <span class="hint" id="video-ts-scan-status" aria-live="polite">正在读取检查状态…</span>
     </div>
     <div class="field">
@@ -731,9 +733,9 @@ pollOps();
     if (!tsScanStatus || !state) return;
     clearTimeout(tsScanTimer); tsScanTimer = null;
     const running = !!state.running;
-    tsScanStart.disabled = running; tsScanStop.hidden = !running;
+    tsScanStart.disabled = running; tsScanStop.hidden = !running; tsScanStop.disabled = !!state.stopping;
     tsScanStatus.textContent = running
-      ? `正在检查：${state.done} / ${state.total}，需修正 ${state.fix}，失败 ${state.failed}`
+      ? `${state.stopping ? "收到停止请求，当前片完成后停止" : "正在检查"}：${state.done} / ${state.total}，需修正 ${state.fix}，失败 ${state.failed}`
       : state.total
         ? `上次检查 ${state.done} / ${state.total} 部：需修正 ${state.fix}，无需修正或已检查 ${state.skipped}，失败 ${state.failed}${state.stopped ? '，已手动停止' : ''}。原片未修改。`
         : '尚未做过整库检查。每部视频第一次打开时会自动单独检查。';
@@ -750,7 +752,19 @@ pollOps();
       try { const response = await fetch('/api/video_timestamps/scan/start', {method:'POST'}); const result = await response.json(); if (!response.ok || !result.ok) throw new Error(result.message || '启动失败'); renderTsScan(result); }
       catch (e) { tsScanStatus.textContent = e.message; tsScanStart.disabled = false; }
     };
-    tsScanStop.onclick = async () => { await fetch('/api/video_timestamps/scan/stop', {method:'POST'}); pollTsScan(); };
+    tsScanStop.onclick = async () => {
+      tsScanStop.disabled = true;
+      try {
+        const response = await fetch('/api/video_timestamps/scan/stop', {method:'POST'});
+        const result = await response.json();
+        if (!response.ok || !result.ok) throw new Error('停止请求失败');
+        renderTsScan(result);
+      } catch (_) {
+        tsScanStatus.textContent = '暂时无法确认是否已停止，正在核对服务端状态…';
+        clearTimeout(tsScanTimer);
+        tsScanTimer = setTimeout(pollTsScan, 1500);
+      }
+    };
   }
 
   window.addEventListener('pagehide', () => {

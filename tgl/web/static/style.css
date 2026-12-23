@@ -1529,7 +1529,17 @@ body.library-image .icon-btn:disabled { opacity:.4;cursor:not-allowed;transform:
 .ts-gate { position: absolute; inset: 0 0 var(--timeline-h, 56px) 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; padding: 16px; text-align: center; background: rgba(0, 0, 0, 0.72); color: #eee; border-radius: inherit; z-index: 3; }
 .ts-gate[hidden] { display: none; }
 /* 窄屏下视频区较矮，等待提示覆盖整个播放区（此时尚未加载视频，时间轴本就不可用） */
-@media (max-width:700px) { .video-stage.ts-wait .ts-gate { inset:0; z-index:5; overflow:auto; justify-content:flex-start; padding-top:24px; } }
+@media (max-width:700px) { .video-stage.ts-wait .ts-gate { inset:0; z-index:5; background:#111014; overflow:auto; justify-content:flex-start; padding-top:24px; } }
 .ts-gate p { margin: 0; max-width: 640px; }
 .ts-gate .hint { color: #bbb; font-size: 13px; line-height: 1.5; }
 .ts-gate .opsrow { justify-content: center; flex-wrap: wrap; }
+
+
+.ts-feedback { display:grid; gap:4px; margin:8px 0; min-width:0; overflow-wrap:anywhere; }
+.ts-feedback p { margin:0; font-weight:600; }
+.ts-feedback .opsrow:has(> button:not([hidden])) { margin-top:4px; }
+.video-player-layout:has(.ts-wait) .ts-feedback,
+.ts-feedback .opsrow:not(:has(> button:not([hidden]))),
+.ts-feedback .mono:empty { display:none; }
+.ts-progress { width:min(100%, 360px); max-width:100%; }
+.ts-progress[hidden], .ts-feedback [hidden] { display:none; }
