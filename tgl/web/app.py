@@ -1891,6 +1891,8 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
             return jsonify({"ok": True, "status": video_batch_scraper.status()})
         except (ValueError, TypeError) as e:
             return jsonify({"ok": False, "message": str(e)}), 400
+        except Exception as e:
+            return jsonify({"ok": False, "message": f"批量预览失败：{e}"}), 500
 
     @app.route("/api/video_batch_scrape/status")
     def api_video_batch_scrape_status():

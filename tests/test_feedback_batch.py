@@ -112,6 +112,8 @@ def test_auto_jav_poster_uses_official_hosts_and_correct_headers(tmp_path):
 
 def test_auto_jav_normalizes_unique_code_and_rating_failure_is_diagnosed(tmp_path):
     assert normalize_media_title("ADN-476 example.mp4", "auto_jav") == "ADN-476"
+    assert normalize_media_title("[1080p] Movie Name (2020)", "tmdb_movie") == "Movie Name (2020)"
+    assert "[Studio]" in normalize_media_title("[Studio] Movie Name", "tmdb_movie")
     auto = AutoJavScraper(None)
 
     class Broken:

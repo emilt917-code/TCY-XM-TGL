@@ -26,7 +26,8 @@ def normalize_media_title(value: str, provider: str = "", parent: str = "") -> s
             return code
     name = EPISODE_MARKERS.sub(" ", name)
     name = TECH_PHRASES.sub(" ", name)
-    name = re.sub(r"[\[({](?:[^\])}]+)[\])}]", lambda m: " " if QUALITY.fullmatch(m.group(1).strip()) else m.group(0), name)
+    # 括号内必须是捕获组；(?:...) 没有 group(1)，标题一带括号整次刮削就崩溃。
+    name = re.sub(r"[\[({]([^\])}]+)[\])}]", lambda m: " " if QUALITY.fullmatch(m.group(1).strip()) else m.group(0), name)
     tokens = [token for token in re.split(r"[\s._\-–—]+", name) if token and not QUALITY.fullmatch(token)]
     return " ".join(tokens).strip()
 
