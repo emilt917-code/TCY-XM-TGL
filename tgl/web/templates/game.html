@@ -918,8 +918,7 @@ document.getElementById('btn-launch').onclick = () => tglBusy(
     const r = await fetch(`/api/launch/${gid}`, {method: 'POST',
       headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body});
     const j = await r.json();
-    document.getElementById('launch-msg').textContent =
-      j.ok ? '<span class="ic" data-icon="ph:rocket-launch"></span> ' + j.message : '<span class="ic" data-icon="ph:x"></span> ' + j.message;
+    document.getElementById('launch-msg').textContent = j.message || '';
     if (!j.ok) tglToast('✗ ' + j.message, false);
   });
 document.getElementById('btn-diagnose').onclick = () => tglBusy(

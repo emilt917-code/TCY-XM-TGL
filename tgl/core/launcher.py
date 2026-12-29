@@ -137,17 +137,92 @@ def _spawn_env() -> dict:
     return env
 
 
+class _WinProcess:
+    """ShellExecuteEx 返回的进程句柄。兼容 is_running/poll 和时长跟踪。"""
+
+    def __init__(self, handle, pid: int):
+        self._handle = handle
+        self.pid = int(pid)
+        self.returncode = None
+
+    def poll(self):
+        if self.returncode is not None:
+            return self.returncode
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        if kernel32.WaitForSingleObject(self._handle, 0) != 0:
+            return None
+        code = ctypes.c_ulong()
+        kernel32.GetExitCodeProcess(self._handle, ctypes.byref(code))
+        self.returncode = int(code.value)
+        kernel32.CloseHandle(self._handle)
+        return self.returncode
+
+
+def _spawn_windows(args: list, cwd: str):
+    """用资源管理器同款方式启动。
+
+    MTool 在系统里勾了「以管理员身份运行」。CreateProcess 不会弹 UAC，
+    直接报 WinError 740。ShellExecute 的默认打开才会弹出确认。
+    """
+    import ctypes
+    from ctypes import wintypes
+
+    class ShellExecuteInfo(ctypes.Structure):
+        _fields_ = [
+            ("cbSize", wintypes.DWORD),
+            ("fMask", ctypes.c_ulong),
+            ("hwnd", ctypes.c_void_p),
+            ("lpVerb", ctypes.c_wchar_p),
+            ("lpFile", ctypes.c_wchar_p),
+            ("lpParameters", ctypes.c_wchar_p),
+            ("lpDirectory", ctypes.c_wchar_p),
+            ("nShow", ctypes.c_int),
+            ("hInstApp", ctypes.c_void_p),
+            ("lpIDList", ctypes.c_void_p),
+            ("lpClass", ctypes.c_wchar_p),
+            ("hkeyClass", ctypes.c_void_p),
+            ("dwHotKey", wintypes.DWORD),
+            ("hIcon", ctypes.c_void_p),
+            ("hProcess", ctypes.c_void_p),
+        ]
+
+    info = ShellExecuteInfo()
+    info.cbSize = ctypes.sizeof(info)
+    info.fMask = 0x00000040  # SEE_MASK_NOCLOSEPROCESS
+    info.lpFile = args[0]
+    info.lpParameters = subprocess.list2cmdline(args[1:]) if len(args) > 1 else None
+    info.lpDirectory = cwd
+    info.nShow = 1  # SW_SHOWNORMAL
+    shell32 = ctypes.WinDLL("shell32", use_last_error=True)
+    shell32.ShellExecuteExW.argtypes = [ctypes.POINTER(ShellExecuteInfo)]
+    shell32.ShellExecuteExW.restype = wintypes.BOOL
+    if not shell32.ShellExecuteExW(ctypes.byref(info)):
+        err = ctypes.get_last_error()
+        if err == 1223:
+            raise LaunchError("已取消管理员确认，MTool 没有启动")
+        raise LaunchError(f"无法启动：Windows 错误 {err}")
+    if not info.hProcess:
+        class _Untracked:
+            pid = None
+
+            def poll(self):
+                return 0
+        return _Untracked()
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetProcessId.argtypes = [ctypes.c_void_p]
+    kernel32.GetProcessId.restype = wintypes.DWORD
+    return _WinProcess(info.hProcess, int(kernel32.GetProcessId(info.hProcess)))
+
+
 def _spawn(args: list, cwd: str):
-    """启动外部程序。打包成无控制台 exe 时，继承无效标准句柄会直接失败。"""
-    kwargs = {"cwd": cwd, "env": _spawn_env(),
-              "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
-              "stderr": subprocess.DEVNULL}
+    """启动外部程序。Windows 走 ShellExecute，才能处理「以管理员身份运行」。"""
     if sys.platform == "win32":
-        info = subprocess.STARTUPINFO()
-        info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-        kwargs["startupinfo"] = info
+        return _spawn_windows(list(args), cwd)
     try:
-        return subprocess.Popen(list(args), **kwargs)
+        return subprocess.Popen(list(args), cwd=cwd, env=_spawn_env(),
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL)
     except OSError as exc:
         raise LaunchError(f"无法启动：{exc}") from exc
 
