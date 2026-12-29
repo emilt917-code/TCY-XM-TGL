@@ -3749,10 +3749,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                     db._set(g["id"], exe_candidates=json.dumps(cands))
         # B 边界（TCY 2026-12-01）：同款已在运行中禁止二次启动——
         # steam 式单款单实例；多款异游戏各自可开（字典+独立线程天然支持）
-        if launcher_mod.is_running(game_id):
-            return jsonify({"ok": False,
-                            "message": "该游戏已在运行中（时长统计进行中），先关闭再启动"}), 409
         try:
+            if launcher_mod.is_running(game_id):
+                return jsonify({"ok": False,
+                                "message": "该游戏已在运行中（时长统计进行中），先关闭再启动"}), 409
             def on_running(proc):
                 db.record_play(game_id)
                 oplog.log("LAUNCH", f"游戏 #{game_id} 真实进程已连接，开始计时")
@@ -3777,6 +3777,10 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
         except launcher_mod.LaunchError as e:
             oplog.log("LAUNCH", f"启动失败 #{game_id}：{e}")
             return jsonify({"ok": False, "message": str(e)}), 400
+        except Exception as e:
+            import traceback
+            oplog.log("LAUNCH", "异常 " + traceback.format_exc().replace("\n", " | ")[:800])
+            return jsonify({"ok": False, "message": f"启动异常：{e}"}), 500
 
     @app.route("/api/open_folder/<int:game_id>", methods=["POST"])
     def api_open_folder(game_id: int):

@@ -190,6 +190,29 @@ def test_associated_open_keeps_file_directory_as_cwd(tmp_path, monkeypatch):
     assert calls == [( ["open", str(html)], {"cwd": str(tmp_path)} )]
 
 
+def test_mtool_spawn_failure_is_a_visible_launch_error(tmp_path, monkeypatch):
+    mtool = tmp_path / "MTool.exe"
+    mtool.write_bytes(b"MZ")
+    g = _game(tmp_path, exe="Game.exe", launch_mode="mtool")
+    def boom(*args, **kwargs):
+        raise OSError("[WinError 6] The handle is invalid")
+    monkeypatch.setattr(launcher.subprocess, "Popen", boom)
+    with pytest.raises(LaunchError, match="无法启动"):
+        launch(g, FakeSettings(str(mtool)))
+
+
+def test_spawn_env_removes_frozen_extract_dir(tmp_path, monkeypatch):
+    pack = tmp_path / "pack"
+    other = tmp_path / "other"
+    pack.mkdir(); other.mkdir()
+    monkeypatch.setattr(launcher.sys, "_MEIPASS", str(pack), raising=False)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(pack), str(other)]))
+    env = launcher._spawn_env()
+    parts = [os.path.normcase(os.path.abspath(p)) for p in env["PATH"].split(os.pathsep) if p]
+    assert os.path.normcase(str(other)) in parts
+    assert os.path.normcase(str(pack)) not in parts
+
+
 def test_shell_execute_sets_working_directory(monkeypatch):
     import ctypes
     seen = {}

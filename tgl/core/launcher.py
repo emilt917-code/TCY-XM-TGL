@@ -113,6 +113,45 @@ def _open_associated(path: str) -> None:
     subprocess.Popen([opener, path], cwd=folder)
 
 
+def _spawn_env() -> dict:
+    """打包态会把解压目录放进 PATH，外部程序会加载到错误的 DLL。
+
+    只在子进程环境里拿掉这段，不改 TGL 自己的搜索路径。
+    """
+    env = os.environ.copy()
+    meipass = getattr(sys, "_MEIPASS", "") or ""
+    if not meipass:
+        return env
+    skip = os.path.normcase(os.path.abspath(meipass))
+    kept = []
+    for item in env.get("PATH", "").split(os.pathsep):
+        if not item:
+            continue
+        try:
+            if os.path.normcase(os.path.abspath(item)) == skip:
+                continue
+        except OSError:
+            pass
+        kept.append(item)
+    env["PATH"] = os.pathsep.join(kept)
+    return env
+
+
+def _spawn(args: list, cwd: str):
+    """启动外部程序。打包成无控制台 exe 时，继承无效标准句柄会直接失败。"""
+    kwargs = {"cwd": cwd, "env": _spawn_env(),
+              "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+              "stderr": subprocess.DEVNULL}
+    if sys.platform == "win32":
+        info = subprocess.STARTUPINFO()
+        info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        kwargs["startupinfo"] = info
+    try:
+        return subprocess.Popen(list(args), **kwargs)
+    except OSError as exc:
+        raise LaunchError(f"无法启动：{exc}") from exc
+
+
 def resolve_exe(game: dict) -> str:
     """决定要启动的文件：手动指定 > 候选第一个 > 实时扫描兜底。
 
@@ -182,7 +221,7 @@ def launch(game: dict, settings, exe: str | None = None, on_process=None,
         # 手动模式只拉起 MTool 主页，游戏由用户在 MTool 里选，退出即回主页不重启。
         if not mtool or not os.path.isfile(mtool):
             raise LaunchError("未配置 MTool 路径或路径无效（设置页填写）")
-        proc = subprocess.Popen([mtool], cwd=os.path.dirname(mtool))
+        proc = _spawn([mtool], os.path.dirname(mtool))
         if game.get("id"):
             # 时长跟踪盯 MTool 进程（0.3.0.2 实锤修复）：mode=mtool 下游戏是 MTool
             # 子进程/手动自选，TGL 拿不到游戏句柄——盯 MTool 开着=在用，不丢时长
@@ -210,7 +249,7 @@ def launch(game: dict, settings, exe: str | None = None, on_process=None,
     if mode == "mtool":
         if not mtool or not os.path.isfile(mtool):
             raise LaunchError("未配置 MTool 路径或路径无效（设置页填写）")
-        proc = subprocess.Popen([mtool, game_exe], cwd=os.path.dirname(mtool))
+        proc = _spawn([mtool, game_exe], os.path.dirname(mtool))
         if game.get("id"):
             _ACTIVE_PROCS[int(game["id"])] = proc   # 盯 MTool（游戏是其子进程）
             save_session(int(game["id"]), proc, mtool)
