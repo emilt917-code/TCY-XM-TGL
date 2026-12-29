@@ -95,6 +95,8 @@ def dir_size_bytes(path: str) -> int:
 
 _EXE_EXCLUDE = ("unins", "setup", "crash", "redist", "dotnet", "dxsetup",
                 "vcredist", "unitycrash", "install")
+# 只认这个精确文件名。说明书、鉴赏、index.html 都不是启动器。
+_HTML_LAUNCH_NAMES = {"gamestart.html"}
 
 
 def _exe_ok(name: str) -> bool:
@@ -102,9 +104,17 @@ def _exe_ok(name: str) -> bool:
     return low.endswith(".exe") and not any(k in low for k in _EXE_EXCLUDE)
 
 
+def _html_launch_ok(name: str) -> bool:
+    return os.path.basename(name).lower() in _HTML_LAUNCH_NAMES
+
+
 def _exe_candidates(path: str) -> list[str]:
-    """可执行文件候选：顶层 + 一层子目录（排除安装类）。"""
+    """启动候选：顶层加两层子目录。exe 在前，精确文件名 GameStart.html 附在后面。
+
+    有 exe 时第一个仍是 exe，html 不抢默认。其他 html 不进候选。
+    """
     out: list[str] = []
+    htmls: list[str] = []
     try:
         for dirpath, dirnames, filenames in os.walk(path):
             depth = dirpath[len(path):].count(os.sep)
@@ -112,11 +122,14 @@ def _exe_candidates(path: str) -> list[str]:
                 dirnames[:] = []
                 continue
             for f in sorted(filenames):
+                rel = os.path.relpath(os.path.join(dirpath, f), path)
                 if _exe_ok(f):
-                    out.append(os.path.relpath(os.path.join(dirpath, f), path))
+                    out.append(rel)
+                elif _html_launch_ok(f):
+                    htmls.append(rel)
     except OSError:
         pass
-    return out
+    return out + htmls
 
 
 def find_game_root(top: str, codes: dict) -> str:

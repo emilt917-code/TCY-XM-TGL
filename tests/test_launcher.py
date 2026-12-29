@@ -120,6 +120,101 @@ def test_existing_process_wrapper_is_compatible_with_watch(tmp_path, monkeypatch
     assert proc.exe==exe
 
 
+def test_html_launcher_candidate_is_exact_name_and_does_not_steal_exe(tmp_path):
+    from tgl.core.scanner import _exe_candidates
+    (tmp_path / "Game.exe").write_bytes(b"MZ")
+    (tmp_path / "readme.html").write_text("<p>manual</p>", encoding="utf-8")
+    (tmp_path / "index.html").write_text("<p>index</p>", encoding="utf-8")
+    (tmp_path / "GAMESTART.HTML").write_text("<p>start</p>", encoding="utf-8")
+    (tmp_path / "note.html").write_text("<p>note</p>", encoding="utf-8")
+    nested = tmp_path / "a" / "b"
+    nested.mkdir(parents=True)
+    (nested / "GameStart.html").write_text("<p>nested</p>", encoding="utf-8")
+    deep = tmp_path / "a" / "b" / "c"
+    deep.mkdir()
+    (deep / "GameStart.html").write_text("<p>too deep</p>", encoding="utf-8")
+    cands = _exe_candidates(str(tmp_path))
+    assert cands[0] == "Game.exe"
+    assert "GAMESTART.HTML" in cands
+    assert os.path.join("a", "b", "GameStart.html") in cands
+    assert all(not name.lower().endswith(("readme.html", "index.html", "note.html")) for name in cands)
+    assert not any("c" + os.sep + "GameStart.html" in name for name in cands)
+    only = tmp_path / "htmlonly"
+    only.mkdir()
+    (only / "GameStart.html").write_text("<p>only</p>", encoding="utf-8")
+    (only / "manual.html").write_text("<p>no</p>", encoding="utf-8")
+    assert _exe_candidates(str(only)) == ["GameStart.html"]
+
+
+def test_html_launch_uses_association_not_popen(tmp_path, monkeypatch):
+    html = tmp_path / "readme.html"
+    html.write_text("<p>manual</p>", encoding="utf-8")
+    g = {"id": 7, "path": str(tmp_path), "exe_candidates": [],
+         "exe_override": "readme.html", "launch_mode": "direct"}
+    opened = []
+    monkeypatch.setattr(launcher, "_open_associated", lambda path: opened.append(path))
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda *a, **k: (_ for _ in ()).throw(AssertionError("html 不能当 exe 拉起")))
+    msg = launch(g, FakeSettings())
+    assert opened == [str(html)]
+    assert "系统关联" in msg and "不统计浏览器时长" in msg
+    assert launcher.take_untracked_launch(7) is True
+    assert launcher.take_untracked_launch(7) is False
+
+
+def test_html_launch_rejects_mtool_and_outside_path(tmp_path, monkeypatch):
+    html = tmp_path / "game" / "GameStart.html"
+    html.parent.mkdir()
+    html.write_text("<p>start</p>", encoding="utf-8")
+    mtool = tmp_path / "MTool.exe"
+    mtool.write_bytes(b"MZ")
+    g = {"path": str(html.parent), "exe_candidates": ["GameStart.html"],
+         "exe_override": "", "launch_mode": "mtool"}
+    with pytest.raises(LaunchError, match="不能交给 MTool"):
+        launch(g, FakeSettings(str(mtool)))
+    outside = tmp_path / "outside.html"
+    outside.write_text("<p>no</p>", encoding="utf-8")
+    g["launch_mode"] = "direct"
+    g["exe_override"] = str(outside)
+    monkeypatch.setattr(launcher, "_open_associated", lambda path: (_ for _ in ()).throw(AssertionError("目录外不应打开")))
+    with pytest.raises(LaunchError, match="游戏目录内"):
+        launch(g, FakeSettings())
+
+
+def test_associated_open_keeps_file_directory_as_cwd(tmp_path, monkeypatch):
+    html = tmp_path / "GameStart.html"
+    html.write_text("<p>start</p>", encoding="utf-8")
+    calls = []
+    monkeypatch.setattr(launcher.sys, "platform", "darwin")
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda args, **kw: calls.append((args, kw)))
+    launcher._open_associated(str(html))
+    assert calls == [( ["open", str(html)], {"cwd": str(tmp_path)} )]
+
+
+def test_shell_execute_sets_working_directory(monkeypatch):
+    import ctypes
+    seen = {}
+
+    class Shell:
+        def ShellExecuteW(self, *args):
+            seen["args"] = args
+            return 42
+
+    monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": Shell()})(), raising=False)
+    launcher._shell_execute(r"C:\game\GameStart.html", r"C:\game")
+    hwnd, verb, path, params, folder, show = seen["args"]
+    assert verb == "open" and path.endswith("GameStart.html")
+    assert params is None and folder == r"C:\game" and show == 1
+    seen.clear()
+
+    class Fail:
+        def ShellExecuteW(self, *args):
+            return 2
+
+    monkeypatch.setattr(ctypes, "windll", type("W", (), {"shell32": Fail()})(), raising=False)
+    with pytest.raises(LaunchError, match="系统无法打开"):
+        launcher._shell_execute(r"C:\game\GameStart.html", r"C:\game")
+
+
 def test_steam_process_matches_actual_candidate_not_arbitrary_process(tmp_path, monkeypatch):
     import time
     import psutil

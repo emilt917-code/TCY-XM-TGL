@@ -3765,10 +3765,14 @@ def create_app(db_path: str | None = None, settings_path: str | None = None) -> 
                                         force_native=force_native)
             oplog.log("LAUNCH", f"启动游戏 #{game_id}：{detail}")
             # Steam 官方启动先请求客户端，找到真实游戏进程才计次数与时长。
-            proc = launcher_mod.get_tracked(game_id)
-            if proc is not None:
+            # HTML 没有可跟踪的游戏进程：只记一次运行，不计浏览器时长。
+            if launcher_mod.take_untracked_launch(game_id):
                 db.record_play(game_id)
-                _start_watch(game_id, proc)
+            else:
+                proc = launcher_mod.get_tracked(game_id)
+                if proc is not None:
+                    db.record_play(game_id)
+                    _start_watch(game_id, proc)
             return jsonify({"ok": True, "message": detail})
         except launcher_mod.LaunchError as e:
             oplog.log("LAUNCH", f"启动失败 #{game_id}：{e}")

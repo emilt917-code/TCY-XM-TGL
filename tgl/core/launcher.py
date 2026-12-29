@@ -69,11 +69,56 @@ def _resolve_full(game: dict, game_exe: str) -> str:
     return game_exe
 
 
+_ASSOCIATED_SUFFIXES = {".html", ".htm"}
+_UNTRACKED_LAUNCHES: set[int] = set()
+
+
+def _is_associated_document(path: str) -> bool:
+    """手填或候选里的 html/同类文件。自动扫描仍只收 GameStart.html。"""
+    return os.path.splitext(path)[1].lower() in _ASSOCIATED_SUFFIXES
+
+
+def take_untracked_launch(game_id: int) -> bool:
+    """HTML 已打开但没有可跟踪的游戏进程。取走一次，避免重复记次。"""
+    gid = int(game_id)
+    if gid not in _UNTRACKED_LAUNCHES:
+        return False
+    _UNTRACKED_LAUNCHES.discard(gid)
+    return True
+
+
+def _shell_execute(path: str, folder: str) -> None:
+    import ctypes
+    fn = ctypes.windll.shell32.ShellExecuteW
+    # 64 位下不设 restype 会把成功句柄截成 32 位，可能被误判成失败。
+    try:
+        fn.argtypes = [
+            ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_wchar_p,
+            ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_int]
+        fn.restype = ctypes.c_void_p
+    except AttributeError:
+        pass
+    rc = fn(None, "open", path, None, folder, 1) or 0
+    if int(rc) <= 32:
+        raise LaunchError(f"系统无法打开 {os.path.basename(path)}（错误码 {int(rc)}）")
+
+
+def _open_associated(path: str) -> None:
+    """按系统关联打开。工作目录固定为该文件所在目录，相对资源才找得到。"""
+    folder = os.path.dirname(os.path.abspath(path)) or "."
+    if sys.platform == "win32":
+        _shell_execute(path, folder)
+        return
+    opener = "open" if sys.platform == "darwin" else "xdg-open"
+    subprocess.Popen([opener, path], cwd=folder)
+
+
 def resolve_exe(game: dict) -> str:
-    """决定要启动的 exe：手动指定 > 候选第一个 > 实时扫描兜底。
+    """决定要启动的文件：手动指定 > 候选第一个 > 实时扫描兜底。
 
     兜底场景：记录由旧版代码扫描入库，exe_candidates 字段为空，
     但文件实际存在（诊断能扫到）。实时扫描复用 scanner 的候选逻辑。
+    候选里 exe 始终排在 GameStart.html 前面。
     """
     exe = game.get("exe_override") or ""
     if exe:
@@ -86,7 +131,7 @@ def resolve_exe(game: dict) -> str:
         from tgl.core.scanner import _exe_candidates
         cands = _exe_candidates(root) if root and os.path.isdir(root) else []
     if not cands:
-        raise LaunchError("目录下未找到可执行文件（或被排除规则滤掉）")
+        raise LaunchError("目录下未找到可执行文件或 GameStart.html（其他 html 不会自动当启动器）")
     return os.path.join(root, cands[0])
 
 
@@ -146,7 +191,7 @@ def launch(game: dict, settings, exe: str | None = None, on_process=None,
         return "MTool 启动（手动模式：请在 MTool 里选择游戏）"
     game_exe = _resolve_full(game, exe or resolve_exe(game))
     if not os.path.isfile(game_exe):
-        raise LaunchError(f"exe 不存在: {game_exe}（游戏根目录: "
+        raise LaunchError(f"启动文件不存在: {game_exe}（游戏根目录: "
                           f"{game.get('game_root') or game.get('path')}）")
     base = _effective_root(game)
     # 议题#1（2026-11-30）：exe 参数/exe_override 绝对路径此前直通 Popen，
@@ -154,7 +199,14 @@ def launch(game: dict, settings, exe: str | None = None, on_process=None,
     # 可触发任意程序启动。边界判断必须覆盖 exe 参数、exe_override、候选拼接
     # 三条路径——统一在 game_exe 解析完成后拦（mtool_path 是设置页用户自配，不受限）。
     if not path_within(game_exe, base):
-        raise LaunchError("exe 必须位于游戏目录内：" + game_exe)
+        raise LaunchError("启动文件必须位于游戏目录内：" + game_exe)
+    if _is_associated_document(game_exe):
+        if mode == "mtool":
+            raise LaunchError("HTML 启动器不能交给 MTool，请改用 direct")
+        _open_associated(game_exe)
+        if game.get("id"):
+            _UNTRACKED_LAUNCHES.add(int(game["id"]))
+        return f"已按系统关联打开: {game_exe}（记一次运行，不统计浏览器时长）"
     if mode == "mtool":
         if not mtool or not os.path.isfile(mtool):
             raise LaunchError("未配置 MTool 路径或路径无效（设置页填写）")
